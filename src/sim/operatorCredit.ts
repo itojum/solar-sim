@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { loanBalance, setLoanBalance } from './loanLedger'
 import type { prepareRepayments } from './creditWasm'
 import type { World, Base, Business } from './types'
@@ -15,7 +16,7 @@ export function operatingGap(p: Workshop, l: Lot) {
   if (
     l.stopped ||
     l.operating ||
-    e.state === '閉鎖' ||
+    jobFields.state(e) === '閉鎖' ||
     e.badDebt ||
     (e.delinquent ?? 0) >= 3 ||
     !(l.sales > 0 && l.result > 0)

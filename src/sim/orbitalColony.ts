@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { orbitFunding, fundColonies, type ColonyOffer } from './orbitalFunding'
@@ -50,7 +51,7 @@ function value(p: Base, goods: Goods) {
 }
 function customer(p: Base) {
   const x = p.businesses?.太陽光パネル群
-  return x?.state === '稼働' && !x.arrears && x.reserves > 0 ? x : undefined
+  return jobFields.state(x) === '稼働' && !x.arrears && x.reserves > 0 ? x : undefined
 }
 // The buyer retains at least 35% of fuel savings. Competitive bids
 // limit the price to operating costs plus a margin and capital recovery.
@@ -323,7 +324,7 @@ function planSites(w: World, occupied: Set<string>) {
           Number(canExport(w, p)),
           localTech(p, f).life,
           Number(occupied.has(key)),
-          Number(buyer.state === '稼働'),
+          Number(jobFields.state(buyer) === '稼働'),
           Number(!!buyer.arrears),
           buyer.reserves,
           p.grid!.fuel,

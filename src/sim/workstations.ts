@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { efficiencyGrade } from '../data/efficiency'
 import type { Base } from './types'
 
@@ -72,7 +73,7 @@ export function operatorPremium(
   b: Base,
   name: string,
   scope: number,
-  automation = b.equipment?.[name]?.levels.automation ?? 1,
+  automation = jobFields.automation(b.equipment?.[name]?.levels) ?? 1,
 ) {
   if (scope <= 1) return scope
   const grade = efficiencyGrade(automation)

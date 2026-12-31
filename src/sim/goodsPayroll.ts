@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { settleBooks } from './goodsPayWasm'
@@ -81,7 +82,7 @@ function paySite(
     e.capacity = (branchFacts.capacity(x) ?? 0) * rights
     e.subsidy = (x.subsidy ?? 0) * output
     e.losses = e.profit < 0 ? e.losses + 1 : 0
-    e.state = l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
+    jobFields.setState(e, l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働')
     settleCash(
       b,
       e,

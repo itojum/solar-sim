@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { engine as wasm } from '../wasm/engine'
 import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
@@ -466,7 +467,7 @@ export function roundTrip(
           0.03 *
           staffingRatio(
             '貨物輸送',
-            from.equipment?.造船所?.levels.automation ?? 1,
+            jobFields.automation(from.equipment?.造船所?.levels) ?? 1,
           )
     return {
       freighter: h,

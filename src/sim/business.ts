@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { goodsJobs } from './goodsPayWasm'
@@ -87,7 +88,7 @@ export function settleCash(
     if (!x.disbursed)
       l.paidWorkers = Math.max(
         0,
-        (l.paidWorkers ?? l.employed) - (x.workers ?? 0),
+        (l.paidWorkers ?? l.employed) - (jobFields.workers(x) ?? 0),
       )
   }
 }
@@ -118,7 +119,7 @@ export function settleBusiness(
     losses: 0,
     reason: '',
   }))
-  if (x.state === '閉鎖') return x
+  if (jobFields.state(x) === '閉鎖') return x
   if (x.newHire) {
     x.reserves = unit * 12
     x.newHire = undefined
@@ -193,7 +194,7 @@ export function settleBusiness(
       return
     }
     const losses = branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)
-    const action = operatingAction(x.rate, x.state === '休止', profit,
+    const action = operatingAction(x.rate, jobFields.state(x) === '休止', profit,
       losses, x.reserves, unit, flags)
     if (action === Action.hearing) {
       // A pending hearing can still be averted by a new contract or rescue.
@@ -205,7 +206,7 @@ export function settleBusiness(
     }
     x.rate = nextRate(x.rate, action)
     x.reason = decisionReason(action, x.reason)
-    x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
+    jobFields.setState(x, x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働')
   }
   if (pending && engine?.world)
     goodsJobs.set(finish, {
@@ -269,7 +270,7 @@ export function close(
   const displaced = dismiss(b, x)
   x.closedDay = w.day
   x.recoveryShares = undefined
-  x.state = '閉鎖'
+  jobFields.setState(x, '閉鎖')
   x.reason = reason
   record(
     w,
@@ -301,7 +302,7 @@ export function reviewClosures(w: World) {
     if (
       !x ||
       b.status === 'abandoned' ||
-      x.state !== '休止' ||
+      jobFields.state(x) !== '休止' ||
       deferred(w, x) ||
       x.reserves > 0 ||
       branchFacts.losses(x) < 24

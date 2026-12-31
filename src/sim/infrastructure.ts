@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { retainContract } from './contractWork'
 import { products } from './products'
@@ -103,7 +104,7 @@ export function settleInfrastructure(b: Base) {
   if (x.privateCost > 0) {
     b.merchants! -= x.privateCost
     const office = b.businesses?.商社
-    if (office && office.state !== '閉鎖') {
+    if (office && jobFields.state(office) !== '閉鎖') {
       branchFacts.setCost(
         office,
         (branchFacts.cost(office) ?? 0) + x.privateCost,

@@ -40,6 +40,8 @@ function link(target: object, row: Row) {
   Object.defineProperty(target, position, { value: row, writable: true })
 }
 
+export function state(shop: Business): Business['state']
+export function state(shop?: Business): Business['state'] | undefined
 export function state(shop?: Business) {
   const row = (shop as Business & Partial<View>)?.[position]
   return row ? states[row.columns.state[row.id]] : shop?.state
@@ -106,6 +108,8 @@ export function setTrainedLimit(shop: Business, value: number | undefined) {
   return value
 }
 
+export function automation(levels: Levels): number
+export function automation(levels?: Levels): number | undefined
 export function automation(levels?: Levels) {
   const row = (levels as Levels & Partial<View>)?.[position]
   if (!row) return levels?.automation
@@ -120,7 +124,7 @@ export function setAutomation(levels: Levels, value: number | undefined) {
     columns.automation[id] = value ?? 0
     if (value === undefined) columns.present[id] &= ~8
     else columns.present[id] |= 8
-  } else levels.automation = value
+  } else levels.automation = value!
   return value
 }
 
@@ -214,4 +218,10 @@ export class WorkplaceColumns implements WorkplaceBinding {
     }
     a.generation[id] = 0
   }
+}
+
+export function adjustWorkers(shop: Business, delta: number) {
+  const row = workplaceRow(shop)
+  if (row) row.columns.workers[row.id] += delta
+  else shop.workers! += delta
 }

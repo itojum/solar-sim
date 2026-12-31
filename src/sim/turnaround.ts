@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { farmTrial } from './farmTrial'
 import { clearGoodsClaims, separateWorkout } from './servicePlots'
@@ -72,7 +73,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
   const slot = b.factories?.indexOf(name) ?? -1
   const basic = basicItems(name)[0]
   const yard = name === '造船所'
-  const entry = x.state === '閉鎖'
+  const entry = jobFields.state(x) === '閉鎖'
   // Public institutions and shared infrastructure have no commercial market.
   if (
     slot < 0 &&
@@ -159,7 +160,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
         ? '再生融資'
         : entry
           ? '新規参入'
-          : x.investor === sponsor || (!x.investor && x.state !== '休止')
+          : x.investor === sponsor || (!x.investor && jobFields.state(x) !== '休止')
             ? '追加出資'
             : '事業買収'
     if (bid) invest(bid.x, amount)
@@ -173,7 +174,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     branchFacts.setLosses(x, 0)
     x.closedDay = undefined
     x.rate = Math.max(x.rate, 0.35)
-    x.state = x.rate < 1 ? '減産' : '稼働'
+    jobFields.setState(x, x.rate < 1 ? '減産' : '稼働')
     x.reason = sponsor + 'が' + kind
     record(
       w,

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { writeCash, writePayroll, postCash, postPayroll } from './businessWasm'
 import { firmBranches, type Branch } from './firmBranches'
@@ -170,7 +171,7 @@ export function settleBooks(live: Live, firms: Firm[]) {
           f ? 1 : t ? 2 : 0,
           x.losses,
           x.rate,
-          +(x.state === '休止'),
+          +(jobFields.state(x) === '休止'),
           f?.overhead ?? 0,
           t ? t.trial : +!!f?.opportunity,
           +!!f?.protectedOrder,
@@ -230,7 +231,7 @@ export function settleBooks(live: Live, firms: Firm[]) {
     let i = start + lotWords * first
     for (const l of p.lots) {
       const e = l.employer!
-      e.workers = data[i + 28]
+      jobFields.setWorkers(e, data[i + 28])
       e.disbursed = e.payroll = data[i + 16]
       l.made = data[i + 12]
       e.revenue = l.sales = data[i + 8]
@@ -240,7 +241,7 @@ export function settleBooks(live: Live, firms: Firm[]) {
       e.capacity = data[i + 14]
       e.subsidy = data[i + 21]
       e.losses = data[i + 11]
-      e.state = l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
+      jobFields.setState(e, l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働')
       e.arrears = data[i + 22]
       e.delinquent = data[i + 23]
       i = postCash(data, i + 16, site, e, job.x, job.b)
@@ -266,6 +267,6 @@ export function settleBooks(live: Live, firms: Firm[]) {
           ? '期限付き公共サービス・' + x.grant!.reason
           : reasons[reason]
     if (reason === 10) job.factory!.hearing()
-    else x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
+    else jobFields.setState(x, x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働')
   }
 }

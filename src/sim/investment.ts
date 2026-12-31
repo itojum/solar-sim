@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { invalidateWorkplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
@@ -23,7 +24,7 @@ export function investor(b: Base, needed: number, except: string) {
     if (key === except || key === '商社') continue
     const x = b.businesses[key]
     if (
-      x.state !== '稼働' ||
+      jobFields.state(x) !== '稼働' ||
       branchFacts.profit(x) <= 0 ||
       x.arrears ||
       x.subsidy
@@ -88,7 +89,7 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
     (x.turnaround &&
       x.turnaround.kind !== '新規参入' &&
       w.day - x.turnaround.day < 360) ||
-    x.state !== '休止' ||
+    jobFields.state(x) !== '休止' ||
     branchFacts.losses(x) < 12 ||
     x.reserves > 0 ||
     !firmCapacity
@@ -108,7 +109,7 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
     branchFacts.setLosses(x, 0)
     x.rate = 0.5
   }
-  x.state = '減産'
+  jobFields.setState(x, '減産')
   x.reason = bid.name + 'が買収し再建'
   record(
     w,
@@ -222,7 +223,7 @@ export function expandPlant(b: Base) {
 // operating buffer. Arrears stay payable through settleCash, never forgiven.
 export function sponsorYard(b: Base, shop: Business, conversion: number) {
   const firmCapacity = branchFacts.capacity(shop)
-  if (shop.state === '閉鎖' || !firmCapacity || !b.facilities[5]?.level)
+  if (jobFields.state(shop) === '閉鎖' || !firmCapacity || !b.facilities[5]?.level)
     return false
   const required = Math.max(
     0,
@@ -236,7 +237,7 @@ export function sponsorYard(b: Base, shop: Business, conversion: number) {
   shop.investor = bid.name
   branchFacts.setLosses(shop, 0)
   shop.rate = Math.max(shop.rate, 0.5)
-  if (shop.state === '休止') shop.state = '減産'
+  if (jobFields.state(shop) === '休止') jobFields.setState(shop, '減産')
   shop.reason = bid.name + 'が機関更新に出資'
   return true
 }

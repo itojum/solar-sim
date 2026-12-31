@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { trainingThresholds } from '../data/technology'
 import { appendSpecialists } from './migrationSkills'
 import type { Base, Business, World } from './types'
@@ -14,8 +15,8 @@ const width = 54
 
 function department(rows: number[], x: Business) {
   rows.push(
-    x.workers ?? NaN,
-    x.trainedLimit ?? Infinity,
+    jobFields.workers(x) ?? NaN,
+    jobFields.trainedLimit(x) ?? Infinity,
     x.jobs ?? Infinity,
     +!!x.jobs,
     x.payroll ?? 0,
@@ -32,7 +33,7 @@ function postDepartment(data: Float64Array, i: number, x: Business) {
   x.revenue = x.cost = data[i + 7]
   x.profit = x.losses = x.reserves = 0
   x.rate = data[i + 8]
-  x.state = states[data[i + 9]]
+  jobFields.setState(x, states[data[i + 9]])
   x.reason = reasons[data[i + 10]]
 }
 

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import type { liveWorld } from '../wasm/live'
 import type { Client } from './building'
@@ -36,7 +37,7 @@ export function buildPayment(
   const holder = opening
     ? project
     : x &&
-        x.state !== '閉鎖' &&
+        jobFields.state(x) !== '閉鎖' &&
         !x.arrears &&
         (branchFacts.earningsTrend(x) ?? 0) > 0
       ? x
@@ -87,7 +88,7 @@ export function buildPayment(
     rows.push(
       o.reserves,
       branchFacts.capacity(o) ?? 0,
-      +(o.state === '稼働' && !o.arrears),
+      +(jobFields.state(o) === '稼働' && !o.arrears),
       0,
     )
   for (const fund of funds)

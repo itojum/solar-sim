@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { completeValues, valuesOf } from './companyValues'
 import { startEmployer, employerObserver } from './servicePlots'
@@ -60,9 +61,9 @@ function write(
       d.set(
         [
           p.lots.length,
-          prior ?? x.workers ?? 0,
+          prior ?? jobFields.workers(x) ?? 0,
           x.payroll ?? 0,
-          +(x.state === '閉鎖'),
+          +(jobFields.state(x) === '閉鎖'),
           x.reserves,
           x.arrears ?? 0,
           x.delinquent ?? 0,
@@ -75,7 +76,7 @@ function write(
           0,
           p.item,
           offset ?? 0,
-          x.trainedLimit ?? Infinity,
+          jobFields.trainedLimit(x) ?? Infinity,
           0,
         ],
         k,
@@ -98,14 +99,14 @@ function write(
             e?.reserves ?? 0,
             e?.arrears ?? 0,
             e?.delinquent ?? 0,
-            e?.workers ?? 0,
+            jobFields.workers(e) ?? 0,
             e?.payroll ?? 0,
             e?.advanced ?? 0,
             e?.customerFunds ?? 0,
             e?.merchantDue ?? 0,
             e?.float ?? 0,
             e?.capacity ?? 0,
-            +!!(e?.wageClaim || e?.subsidy || e?.state === '閉鎖'),
+            +!!(e?.wageClaim || e?.subsidy || jobFields.state(e) === '閉鎖'),
             +!!(f && !f.closed),
             +!!(f?.overdue || f?.defaulted),
             v?.sharing ?? 50,
@@ -153,7 +154,7 @@ function post(d: Float64Array, sites: Site[], mode: number, w?: World) {
         if (e.arrears != null || d[at + 9]) e.arrears = d[at + 9]
         if (e.delinquent != null || !e.arrears || d[at + 10])
           e.delinquent = d[at + 10]
-        e.workers = d[at + 11]
+        jobFields.setWorkers(e, d[at + 11])
         if (mode === dispute) {
           e.quitRemainder = d[at + 27]
           e.strike = d[at + 28]
@@ -307,7 +308,7 @@ export function fundWorkplaces(live: Live, w: World, shops: OperatingShop[]) {
         const locked = !!(
           l.operating ||
           e?.badDebt ||
-          e?.state === '閉鎖' ||
+          jobFields.state(e) === '閉鎖' ||
           (l.owner && (!c || c.closed || c.defaulted || c.overdue))
         )
         d.set(

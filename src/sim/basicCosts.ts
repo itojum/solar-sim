@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import data from '../data/economy.json'
 import { efficiencyGrade } from '../data/efficiency'
@@ -91,7 +92,7 @@ export function basicCosts(
       rows.push(
         diggingAt(b, i),
         b.facilities[i]?.level ?? 1,
-        efficiencyGrade(gear?.levels.automation ?? levels.automation ?? 1),
+        efficiencyGrade(jobFields.automation(gear?.levels) ?? jobFields.automation(levels) ?? 1),
         bodies[b.bodyId]?.yield[i] ?? 1,
         +(x?.payroll !== undefined),
         x?.payroll ?? 0,

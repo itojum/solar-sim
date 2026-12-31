@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { trackEntry } from './entry'
@@ -24,7 +25,7 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
     for (let i = 0; i < activities.length; i++) {
       const name = activities[i],
         x = b.businesses[name]
-      if (!x || x.state === '閉鎖') continue
+      if (!x || jobFields.state(x) === '閉鎖') continue
       const sales = branchFacts.revenue(x) ?? 0
       if (!(sales > 0) && !plots[name]) continue
       const existing = plots[name]
@@ -50,7 +51,7 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       p.streak =
         sales > 0 &&
         branchFacts.profit(x) > 0 &&
-        x.state === '稼働' &&
+        jobFields.state(x) === '稼働' &&
         !x.arrears &&
         !x.subsidy
           ? p.streak + 1

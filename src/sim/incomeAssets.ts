@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { incomeLedger } from './incomeWasm'
 import { baseIndex } from './baseIndex'
@@ -154,7 +155,7 @@ export function readClaims(
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
     for (const { shop: x } of workplaces(b.businesses)) {
-      if (!x.recoveryShares || x.state === '閉鎖') continue
+      if (!x.recoveryShares || jobFields.state(x) === '閉鎖') continue
       for (const { site, owner, amount } of householdClaims(x.recoveryShares)) {
         if (typeof owner !== 'number') continue
         const row = w.bases[site]?.households?.groups[owner]?.incomeRecord

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base, Faction, FactoryProject } from './types'
 import { factoryFor, factoryItems, firstFactory } from './factories'
@@ -166,7 +167,7 @@ export function investDistrict(live: Live, sites: Base[]) {
           i = factoryItems(name)[0]
         rows.set(
           [
-            Number(x.state === '休止'),
+            Number(jobFields.state(x) === '休止'),
             x.losses,
             x.arrears ?? 0,
             x.reserves,
@@ -176,7 +177,7 @@ export function investDistrict(live: Live, sites: Base[]) {
                 !x.arrears &&
                 !x.wageClaim &&
                 !x.subsidy &&
-                x.state !== '閉鎖' &&
+                jobFields.state(x) !== '閉鎖' &&
                 x.rate >= 1 &&
                 !!x.capacity,
             ),

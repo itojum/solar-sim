@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { resources } from './core'
 import { usage } from './households'
@@ -78,9 +79,9 @@ export function utilityBid(
     !f.budget ||
     f.budget.stress ||
     !(f.budget.reserves > 0) ||
-    !(x.workers && x.workers > 0) ||
+    !(jobFields.workers(x) && jobFields.workers(x) > 0) ||
     x.arrears ||
-    x.state === '閉鎖' ||
+    jobFields.state(x) === '閉鎖' ||
     !b.facilities[i]?.level
   )
     return

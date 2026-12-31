@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
@@ -195,7 +196,7 @@ export function closePlots(w: World, shared?: PlotBatch) {
         profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
-        x.state === '稼働' &&
+        jobFields.state(x) === '稼働' &&
         b.plant.made[item] > 0
           ? p.streak + 1
           : 0

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { available, fundImport } from './importFunds'
 import type { Base, Ship, World } from './types'
@@ -212,11 +213,11 @@ export function reviewSlots(
       b.ownerId === t.buyer
     const drop =
       market &&
-      (b.businesses?.商社?.state === '閉鎖' || !(demand(b, l.item) > 0))
+      (jobFields.state(b.businesses?.商社) === '閉鎖' || !(demand(b, l.item) > 0))
     const failed =
       market &&
       !drop &&
-      (a.businesses?.商社?.state === '閉鎖' ||
+      (jobFields.state(a.businesses?.商社) === '閉鎖' ||
         (a.merchants ?? 0) < 0 ||
         w.day > t.next + 30)
     if (!failed && market && !drop && w.day <= t.until + 30) continue
@@ -362,9 +363,9 @@ function settleSlots(
       account(t.from, t.seller),
       account(t.to, t.buyer),
       +market,
-      +(b?.businesses?.商社?.state === '閉鎖'),
+      +(jobFields.state(b?.businesses?.商社) === '閉鎖'),
       market ? demand(b, l.item) : 0,
-      +(a?.businesses?.商社?.state === '閉鎖'),
+      +(jobFields.state(a?.businesses?.商社) === '閉鎖'),
       t.next,
       t.until,
       t.count,

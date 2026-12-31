@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Household } from './households'
 import type { liveWorld } from '../wasm/live'
 import type { Company } from './companies'
@@ -55,8 +56,8 @@ function reportInputs(
         l.stopped ? 0 : p.active,
         Number(!!e),
         x.profit,
-        e?.workers ?? x.workers ?? 0,
-        Number(e?.workers != null),
+        jobFields.workers(e) ?? jobFields.workers(x) ?? 0,
+        Number(jobFields.workers(e) != null),
         Number(r.name === f.specialty),
         Number(r.name === '受託研究' || r.name === '研究所'),
         e?.cost ?? x.cost ?? 0,

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import {
   efficiencyGrade,
   efficiencyLabel,
@@ -32,7 +33,7 @@ function automatic(b: Base, f: Faction) {
     : Math.min(
         0.96,
         0.1 +
-          (efficiencyGrade(installedTech(b, 1, f).automation ?? 1) - 1) * 0.2 +
+          (efficiencyGrade(jobFields.automation(installedTech(b, 1, f)) ?? 1) - 1) * 0.2 +
           (moons[b.bodyId]?.parent === 'jupiter' ? 0.05 : 0),
       )
 }
@@ -95,7 +96,7 @@ export function slipTonnes(b: Base) {
 // which all work at this pace.
 export function shipyardLevel(b: Base) {
   const shop = b.businesses?.造船所
-  if (shop?.state === '閉鎖' || shop?.state === '休止') return 0
+  if (jobFields.state(shop) === '閉鎖' || jobFields.state(shop) === '休止') return 0
   return yardPotential(b) * (shop?.rate ?? 1) * laborEfficiency(b, '造船所')
 }
 
@@ -163,7 +164,7 @@ export function processYield(b: Base, f: Faction, r: Resource) {
   }
   if (moons[b.bodyId]?.parent === 'jupiter')
     return r === 'metal'
-      ? 1 + 0.12 * efficiencyGrade(installedTech(b, 1, f).automation ?? 1)
+      ? 1 + 0.12 * efficiencyGrade(jobFields.automation(installedTech(b, 1, f)) ?? 1)
       : r === 'water' && b.bodyId !== 'io'
         ? 1.16
         : 1
@@ -237,7 +238,7 @@ export function industrialExpansion(b: Base, f: Faction) {
     local *
     (1.04 +
       (room < 0.83
-        ? (efficiencyGrade(installedTech(b, 1, f).automation ?? 1) - 1) * scale
+        ? (efficiencyGrade(jobFields.automation(installedTech(b, 1, f)) ?? 1) - 1) * scale
         : 0))
   return demand > n * 1.04 ? Math.min(n * 0.35, demand - n) : 0
 }

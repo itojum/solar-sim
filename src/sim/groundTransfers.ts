@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Quote, Supply } from './ground'
 import { workshop, type Manifest } from './ownerStock'
 import { stock } from './portQuotes'
@@ -26,7 +27,7 @@ export function appendTransfer(
   data.push(
     previous,
     p.salePrice?.[item] || p.price[item] || q.columns.price[q.id],
-    +(!!firm && firm.state !== '閉鎖'),
+    +(!!firm && jobFields.state(firm) !== '閉鎖'),
     firm?.payroll ?? 0,
     firm?.arrears ?? 0,
     stock(from, item),

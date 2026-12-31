@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { writePayroll, writeCash, postPayroll, postCash } from './businessWasm'
 import { retainContract } from './contractWork'
@@ -32,7 +33,7 @@ export function settleServices(
     const providers: Provider[] = []
     for (const name of services) {
       const x = b.businesses[name]
-      if (!x || x.state === '閉鎖') continue
+      if (!x || jobFields.state(x) === '閉鎖') continue
       const p = b.plots?.[name]
       const lots = p?.item === -1 && p.lots.length >= 2 ? p.lots : undefined
       if (x.newHire) {
@@ -127,10 +128,10 @@ export function settleServices(
           e.profit = lot.result = data[i + 11]
           e.subsidy = data[i + 12]
           e.losses = data[i + 4]
-          e.workers = data[i + 25]
+          jobFields.setWorkers(e, data[i + 25])
           e.arrears = data[i + 19]
           e.delinquent = data[i + 20]
-          e.state = lot.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
+          jobFields.setState(e, lot.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働')
           i = postCash(data, i + 13, b, e, x)
         }
       }
@@ -138,7 +139,7 @@ export function settleServices(
         learnProcedures(b, name, data[k + 24], fields?.[name])
       x.losses = data[k + 14]
       x.rate = data[k + 22]
-      x.state = !data[k + 21] ? '休止' : x.rate < 1 ? '減産' : '稼働'
+      jobFields.setState(x, !data[k + 21] ? '休止' : x.rate < 1 ? '減産' : '稼働')
       x.reason = reasons[data[k + 23]]
     }
   }

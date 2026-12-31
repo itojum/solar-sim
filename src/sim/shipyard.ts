@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { surveyHulls, suppliers, orderHull, ferryQuote } from './shipSupplyWasm'
 import { engine as wasm } from '../wasm/engine'
 import { recoveredMetal } from './orbitalService'
@@ -503,7 +504,7 @@ export function requestFreighter(
   // one viable design per closed dock, not a backlog of speculative sales.
   if (
     port.kind === 'colony' &&
-    port.businesses?.造船所?.state === '閉鎖' &&
+    jobFields.state(port.businesses?.造船所) === '閉鎖' &&
     port.yardActivity?.quoted === w.day &&
     port.yardActivity.prospect?.day !== w.day
   ) {
@@ -523,7 +524,7 @@ export function requestFreighter(
   // A mine without its own slip can also signal demand back to its home yard.
   if (
     closed &&
-    port.businesses?.造船所?.state !== '閉鎖' &&
+    jobFields.state(port.businesses?.造船所) !== '閉鎖' &&
     transfer(w, closed.bodyId, port.bodyId, f)
   )
     quoteYard(w, closed)
@@ -621,7 +622,7 @@ function suppliersTS(
     if (
       !closed &&
       b.ownerId === port.ownerId &&
-      b.businesses?.造船所?.state === '閉鎖'
+      jobFields.state(b.businesses?.造船所) === '閉鎖'
     )
       closed = b
     if (

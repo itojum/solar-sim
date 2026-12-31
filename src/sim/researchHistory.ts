@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { plantLines } from './pitLines'
 import type { World } from './types'
 import { methodGroups, retrofitRate } from './methods'
@@ -40,12 +41,12 @@ export function researchSnapshot(w: World) {
       goods = 0
     for (const name in b.equipment) {
       const shop = b.businesses?.[name]
-      if (!shop || shop.state === '閉鎖') continue
+      if (!shop || jobFields.state(shop) === '閉鎖') continue
       const units = (b.industry ?? 1) * plantLines(b, shop)
       capacity += units
       const levels = b.equipment[name].levels
       if (
-        shop.state !== '休止' &&
+        jobFields.state(shop) !== '休止' &&
         methodGroups(name).some((t) => levels[t] > 1)
       )
         modern +=

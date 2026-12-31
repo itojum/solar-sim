@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { sharedNetwork, type SharedShop } from './servicePayWasm'
 import { serviceRoutes } from './serviceRoutes'
@@ -37,7 +38,7 @@ export function allocateNetwork(
     for (const name of names) {
       const p = b.plots?.[name],
         x = b.businesses![name]
-      if (x && x.state !== '閉鎖' && p?.item === -1 && p.lots.length >= 2)
+      if (x && jobFields.state(x) !== '閉鎖' && p?.item === -1 && p.lots.length >= 2)
         shops.push({ p, x })
     }
   }

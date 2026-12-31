@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { YEAR, resources } from './core'
 import { cargoContext, type Bank } from './credit'
@@ -72,7 +73,7 @@ export function cargoFunds(w: World, sites: Base[]) {
       if (
         !x ||
         !x.rate ||
-        (x.state !== '稼働' && x.state !== '減産') ||
+        (jobFields.state(x) !== '稼働' && jobFields.state(x) !== '減産') ||
         b.enterpriseStock?.paid?.[i]
       )
         continue

@@ -1,3 +1,4 @@
+import * as jobFields from '../sim/workplaceColumns'
 // Node-only recorder. Capture the actual stage-2 order book before each close.
 import { START_DAY, createWorld, intervene, step } from '../sim'
 import { observeArrivals } from './arrival-tape'
@@ -39,7 +40,7 @@ function orderInput(w: World, b: Base, last: number[]) {
     h = b.households,
     f = w.factions[b.ownerId]
   const farm = b.businesses?.[b.facilities[3]?.type]
-  const open = farm && farm.state !== '閉鎖' && !farm.arrears
+  const open = farm && jobFields.state(farm) !== '閉鎖' && !farm.arrears
   const values = new Float64Array(106)
   for (let i = 0; i < 40; i++) {
     values[i] = b.supplyOrders?.[i] ?? 0

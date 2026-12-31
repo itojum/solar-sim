@@ -1,3 +1,4 @@
+import * as jobFields from '../sim/workplaceColumns'
 import * as branchFacts from '../sim/branchFacts'
 import { productivityClosing } from '../sim/industryProductivity'
 import { housingOutput } from '../sim/housing'
@@ -212,12 +213,12 @@ export function captureClosing(w: World) {
       rows['insurance:' + id] = [b.insurance.premiums, b.insurance.payouts]
     if (b.labor) {
       const row = pick(b.labor, staff)
-      row.push(b.businesses?.農場?.workers ?? 0)
+      row.push(jobFields.workers(b.businesses?.農場) ?? 0)
       rows['l' + id] = row
     }
     for (const name in b.businesses) {
       const x = b.businesses[name]
-      if (x.state !== '閉鎖')
+      if (jobFields.state(x) !== '閉鎖')
         rows[id + ':' + name] = workshop.map((k) =>
           Number(
             (k === 'profit' || k === 'revenue' || k === 'cost'
@@ -384,7 +385,7 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
     if (b.businesses) {
       const shops = (b.businesses = { ...b.businesses })
       for (const name in shops)
-        if (shops[name].state !== '閉鎖')
+        if (jobFields.state(shops[name]) !== '閉鎖')
           shops[name] = patch(shops[name], workshop, r[id + ':' + name])
     }
   }

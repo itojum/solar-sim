@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { invalidateWorkplaces } from './workplaces'
 import { corporateTax } from './tax'
@@ -23,12 +24,12 @@ export function beginContracts(b: Base) {
   if (!b.plots || !b.businesses) return
   for (const name of contractors) {
     const x = b.businesses[name]
-    if (!x || x.state === '閉鎖') continue
+    if (!x || jobFields.state(x) === '閉鎖') continue
     x.rate = 0
     branchFacts.setCost(x, 0)
     branchFacts.setProfit(x, 0)
     branchFacts.setRevenue(x, 0)
-    x.state = '休止'
+    jobFields.setState(x, '休止')
     x.reason = '受注待ち'
   }
 }
@@ -55,7 +56,7 @@ export function retainContract(b: Base, name: Contractor, fee: number) {
     losses: 0,
     reason: '業務委託',
   }))
-  if (x.state === '閉鎖') return 0
+  if (jobFields.state(x) === '閉鎖') return 0
   // An idle owner cannot claim deliveries. Local workers do the remainder.
   const sale = fee * (b.plots[name]?.active ?? 1)
   if (!(sale > 0)) return 0
@@ -72,7 +73,7 @@ export function retainContract(b: Base, name: Contractor, fee: number) {
   branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + sale - profit)
   branchFacts.setProfit(x, branchFacts.profit(x) + profit)
   x.rate = 1
-  x.state = '稼働'
+  jobFields.setState(x, '稼働')
   x.reason = '受託業務の入金'
   // Limit fluctuations from lumpy commissions. Three months of billings
   // finance future work. Excess goes to the original local beneficiaries.

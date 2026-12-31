@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { retainContract } from './contractWork'
 import { dismiss } from './employment'
@@ -41,9 +42,9 @@ export function planOffice(b: Base, day: number) {
   if (active) o.idle = 0
   else o.idle++
   if (!staffed || (o.idle >= 6 && !x?.arrears)) {
-    if (x && x.state !== '閉鎖') {
+    if (x && jobFields.state(x) !== '閉鎖') {
       dismiss(b, x)
-      x.state = '閉鎖'
+      jobFields.setState(x, '閉鎖')
       x.reason = staffed ? '半年間の取扱なし' : '現地雇用なし'
       x.closedDay = day
       x.rate = 0
@@ -53,8 +54,8 @@ export function planOffice(b: Base, day: number) {
   }
   if (active || o.posts) {
     o.posts = Math.max(1, Math.ceil(work / 15))
-    if (x?.state === '閉鎖' && x.turnaround?.kind !== '破産清算') {
-      x.state = '稼働'
+    if (jobFields.state(x) === '閉鎖' && x.turnaround?.kind !== '破産清算') {
+      jobFields.setState(x, '稼働')
       x.closedDay = undefined
       x.rate = 1
     }
@@ -67,7 +68,7 @@ export function procurementShare(b: Base) {
   const x = b.businesses?.商社
   if (x?.turnaround?.kind === '破産清算') return 0
   if (!b.office?.posts || !x?.jobs || b.unmanned) return 1
-  return 0.25 + 0.75 * Math.min(1, (x.workers ?? 0) / x.jobs)
+  return 0.25 + 0.75 * Math.min(1, (jobFields.workers(x) ?? 0) / x.jobs)
 }
 
 export function payOffice(b: Base, sales: number) {
@@ -77,7 +78,7 @@ export function payOffice(b: Base, sales: number) {
   row.sales += sales
   o.current = flows()
   const x = b.businesses?.商社
-  if (!x || x.state === '閉鎖') return
+  if (!x || jobFields.state(x) === '閉鎖') return
   const due = x.payroll ?? 0
   const owed = x.arrears ?? 0
   const cash = Math.max(0, b.merchants ?? 0)
@@ -94,7 +95,7 @@ export function payOffice(b: Base, sales: number) {
     if (!paid)
       l.paidWorkers = Math.max(
         0,
-        (l.paidWorkers ?? l.employed) - (x.workers ?? 0),
+        (l.paidWorkers ?? l.employed) - (jobFields.workers(x) ?? 0),
       )
   }
   // Rent is a transfer to local owners, subordinate to back pay.
@@ -126,7 +127,7 @@ export function settleSpaceFreight(b: Base) {
   const x = b.businesses?.商社
   if (
     !x ||
-    x.state === '閉鎖' ||
+    jobFields.state(x) === '閉鎖' ||
     x.arrears ||
     !b.plots ||
     b.unmanned ||
@@ -169,9 +170,9 @@ export function postOffices(sites: Base[], day: number, data: Float64Array) {
       action = data[i * 10 + 8]
     o.idle = data[i * 10 + 4]
     if (action < 0) {
-      if (x && x.state !== '閉鎖') {
+      if (x && jobFields.state(x) !== '閉鎖') {
         dismiss(b, x)
-        x.state = '閉鎖'
+        jobFields.setState(x, '閉鎖')
         x.reason = action === -1 ? '半年間の取扱なし' : '現地雇用なし'
         x.closedDay = day
         x.rate = 0
@@ -179,8 +180,8 @@ export function postOffices(sites: Base[], day: number, data: Float64Array) {
       b.office = undefined
     } else if (action === 1) {
       o.posts = data[i * 10 + 9]
-      if (x?.state === '閉鎖' && x.turnaround?.kind !== '破産清算') {
-        x.state = '稼働'
+      if (jobFields.state(x) === '閉鎖' && x.turnaround?.kind !== '破産清算') {
+        jobFields.setState(x, '稼働')
         x.closedDay = undefined
         x.rate = 1
       }

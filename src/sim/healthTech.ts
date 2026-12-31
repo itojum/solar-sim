@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Base, Faction } from './types'
 import { localTech } from './localTech'
 
@@ -11,7 +12,7 @@ const digital = [0, 0, 0.19, 0.38, 0.58, 0.78, 0.83, 0.88, 0.92, 0.96, 1]
 export function medicalEfficiency(b: Base) {
   const gear = b.equipment?.医療?.levels
   return (
-    0.55 * digital[gear?.automation ?? 1] + 0.45 * clinical[gear?.medicine ?? 1]
+    0.55 * digital[jobFields.automation(gear) ?? 1] + 0.45 * clinical[gear?.medicine ?? 1]
   )
 }
 export type HealthTech = Readonly<{
@@ -29,7 +30,7 @@ export function healthTech(b: Base, f: Faction): HealthTech {
   const gear = b.equipment
   const hospital = gear?.医療?.levels
   const med = hospital?.medicine ?? 1
-  const automation = hospital?.automation ?? 1
+  const automation = jobFields.automation(hospital) ?? 1
   const water = (gear?.浄水施設 ?? gear?.冷却水再生装置)?.levels.life ?? 1
   // Air handling and shielding are built into the homes themselves.
   const habitat = Math.max(1, Math.min(local.life, b.habitat?.level ?? 1))

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { payWorkplaces } from './servicePayWasm'
 import { emergencyAid } from './companyWasm'
@@ -66,7 +67,7 @@ export function supplementWages(w: World, b: Base) {
   let total = 0
   for (const { plot: p, shop: x } of operatingSites(b)) {
     if (!p || p.item < -1 || p.lots.length < 2) continue
-    if (!x.workers || !x.payroll || x.state === '閉鎖') {
+    if (!jobFields.workers(x) || !x.payroll || jobFields.state(x) === '閉鎖') {
       for (const l of p.lots) l.premium = undefined
       continue
     }
@@ -75,7 +76,7 @@ export function supplementWages(w: World, b: Base) {
     for (const l of p.lots) {
       const f = w.companies[l.owner], e = l.employer!
       if (!f || f.closed || f.overdue || f.defaulted || l.stopped ||
-          !(l.result > 0) || !e.workers || !e.payroll || e.arrears) continue
+          !(l.result > 0) || !jobFields.workers(e) || !e.payroll || e.arrears) continue
       const free = availableCash(x, l, p) - 2 * e.payroll
       if (!(free > 0)) continue
       const share = valuesOf(w.seed, f).sharing / 100

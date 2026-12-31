@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
@@ -53,9 +54,9 @@ function pressure(x: Business) {
   const jobs = x.jobs ?? 0
   if (!jobs) return 0
   const withdrawn =
-    x.state === '休止'
+    jobFields.state(x) === '休止'
       ? 1
-      : unit(1 - Math.min(x.rate, (x.openings ?? jobs) / jobs))
+      : unit(1 - Math.min(x.rate, (jobFields.openings(x) ?? jobs) / jobs))
   const unpaid = x.payroll ? unit((x.arrears ?? 0) / x.payroll) : 0
   return unit(
     0.65 * withdrawn + 0.2 * unit(branchFacts.losses(x) / 6) + 0.15 * unpaid,
@@ -103,13 +104,13 @@ function accumulate(
     local.stock[i] += current
     local.target[i] += target
     local.bids[i] += demand * p.price[i]
-    if (b.blockade || shop?.state === '閉鎖' || siteRestriction(b, f, i))
+    if (b.blockade || jobFields.state(shop) === '閉鎖' || siteRestriction(b, f, i))
       continue
     if (shop?.jobs && !b.unmanned) {
       local.jobs[i] += shop.jobs
       local.cuts[i] += shop.jobs * pressure(shop)
     }
-    if (!(room > 0) || shop?.state === '休止') continue
+    if (!(room > 0) || jobFields.state(shop) === '休止') continue
     local.capacity[i] += room
     if (exporting) local.tradable[i] += room
     // Do not let an importer with no domestic line establish an artificial
@@ -258,7 +259,7 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
         const shop = name ? b.businesses?.[name] : undefined
         const room = p.available?.[i] ?? p.made[i]
         const blocked =
-          !!b.blockade || shop?.state === '閉鎖' || !!siteRestriction(b, f, i)
+          !!b.blockade || jobFields.state(shop) === '閉鎖' || !!siteRestriction(b, f, i)
         d[k++] = p.used[i]
         d[k++] = p.forecast?.[i] ?? 0
         d[k++] = b.supplyOrders?.[i] ?? 0
@@ -267,15 +268,15 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
         d[k++] = p.price[i]
         d[k++] = Number(blocked)
         d[k++] = b.unmanned ? 0 : (shop?.jobs ?? 0)
-        d[k++] = Number(shop?.state === '休止')
+        d[k++] = Number(jobFields.state(shop) === '休止')
         d[k++] = shop?.rate ?? 0
-        d[k++] = shop?.openings ?? shop?.jobs ?? 0
+        d[k++] = jobFields.openings(shop) ?? shop?.jobs ?? 0
         d[k++] = shop?.payroll ?? 0
         d[k++] = shop?.arrears ?? 0
         d[k++] = branchFacts.losses(shop) ?? 0
         d[k++] = room
         d[k++] = p.made[i]
-        d[k++] = !blocked && room > 0 && shop?.state !== '休止' ? cost(b, i) : 0
+        d[k++] = !blocked && room > 0 && jobFields.state(shop) !== '休止' ? cost(b, i) : 0
       }
     }
   })

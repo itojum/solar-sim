@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { unencumbered } from './branchCash'
 import { marketAccess } from './tradeAccess'
 import { relationKey } from './core'
@@ -93,7 +94,7 @@ function append(w: World, l: Loan, row: number[]) {
     const x = b?.businesses?.[l.name]
     if (
       !x ||
-      x.state === '閉鎖' ||
+      jobFields.state(x) === '閉鎖' ||
       b.status === 'abandoned' ||
       b.factoryProjects?.some((p) => p.name === l.name)
     )
@@ -361,7 +362,7 @@ export function rankSites<T extends { b: Base }>(
     const k = input.length
     input.push(0)
     for (const { shop: x } of workplaces(b.businesses)) {
-      if (x.state === '閉鎖') continue
+      if (jobFields.state(x) === '閉鎖') continue
       input[k]++
       input.push(x.earningsTrend ?? x.profit, x.turnoverTrend ?? x.revenue ?? 0)
     }

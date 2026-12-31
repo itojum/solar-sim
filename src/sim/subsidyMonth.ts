@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import data from '../data/economy.json'
 import { basicItems } from './basicCatalog'
@@ -129,12 +130,12 @@ export function subsidyMonth(w: World, bases: Base[]) {
       0,
       site,
       slot,
-      x.state === '閉鎖' ? 0 : x.state === '休止' ? 1 : 2,
+      jobFields.state(x) === '閉鎖' ? 0 : jobFields.state(x) === '休止' ? 1 : 2,
       branchFacts.profit(x),
       x.reserves,
       branchFacts.losses(x),
       branchFacts.revenue(x) ?? 0,
-      x.workers ?? 0,
+      jobFields.workers(x) ?? 0,
       x.payroll ?? 0,
       +air,
       basicItems(name).length,

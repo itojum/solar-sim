@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { facilityName, factoryFor, firstFactory } from './factories'
 import { batchQuote } from './products'
@@ -75,7 +76,7 @@ export function localCapital(w: World, b: Base, name: string, wanted: number) {
 
 function spareCapital(x: Business) {
   if (
-    x.state !== '稼働' ||
+    jobFields.state(x) !== '稼働' ||
     branchFacts.profit(x) <= 0 ||
     x.arrears ||
     x.subsidy ||
@@ -118,7 +119,7 @@ export function fundProcessing(b: Base) {
     if (
       !x ||
       !x.rate ||
-      x.state === '閉鎖' ||
+      jobFields.state(x) === '閉鎖' ||
       x.arrears ||
       x.badDebt ||
       x.subsidy

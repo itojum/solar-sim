@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { workplaces } from './workplaces'
 import { pitShare, plantLines } from './pitLines'
@@ -101,7 +102,7 @@ function seedBook(x: Business) {
 // A delivered replacement is booked by the procurement ledger, never again
 // in private pending. First restore worn plant, then equip additional lines.
 export function replacement(b: Base, x: Business, amount: number) {
-  if (!(amount > 0) || x.state === '閉鎖') return
+  if (!(amount > 0) || jobFields.state(x) === '閉鎖') return
   seedBook(x)
   const a = ledger(b)
   const repair = Math.min(
@@ -153,14 +154,14 @@ export function depreciate(b: Base) {
   for (const { name: key, shop: x } of workplaces(b.businesses)) {
     poolLegacyPit(b, x)
     const c = x.capital
-    if (x.state !== '閉鎖') seedBook(x)
+    if (jobFields.state(x) !== '閉鎖') seedBook(x)
     const aged = wearRobots(x, wear, shock)
     a.legacyWear += aged
     a.legacyStock += x.robots?.value ?? 0
     const base = x.capitalBase ?? 0
     if (base) {
       const left =
-        x.state === '閉鎖' ? 0 : base * (1 - shock) * (1 - 0.015 * wear)
+        jobFields.state(x) === '閉鎖' ? 0 : base * (1 - shock) * (1 - 0.015 * wear)
       x.capitalBase = left
       a.legacyStock += left
       a.legacyWear += base - left
@@ -170,7 +171,7 @@ export function depreciate(b: Base) {
       continue
     }
     const before = c.structure + c.machines + c.digital + c.transport
-    const survival = x.state === '閉鎖' ? 0 : 1 - shock
+    const survival = jobFields.state(x) === '閉鎖' ? 0 : 1 - shock
     c.structure *= survival * (1 - 0.005 * wear)
     c.machines *= survival * (1 - 0.02 * wear)
     c.digital *= survival * (1 - 0.04 * wear)

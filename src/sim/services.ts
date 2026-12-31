@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { withServiceRoutes } from './serviceRoutes'
 import { remoteMarkets } from './clientServicesWasm'
@@ -179,7 +180,7 @@ export function prepareServices(b: Base) {
     const shop = b.businesses?.[name]
     const wage = shop?.wage
     const gear = b.equipment?.[name]
-    const automation = efficiencyGrade(gear?.levels.automation ?? 1)
+    const automation = efficiencyGrade(jobFields.automation(gear?.levels) ?? 1)
     const field = i < 3 ? 'medicine' : 'navigation'
     const installed = gear?.levels
     const technique =
@@ -299,7 +300,7 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
         (name === '医療'
           ? 1 + 0.52 * medicalEfficiency(b)
           : 1 + 0.025 * skill)) /
-        staffingRatio(name, gear?.levels.automation ?? 1)) *
+        staffingRatio(name, jobFields.automation(gear?.levels) ?? 1)) *
         equipmentRate(gear) *
         (1 / (1 - (shop?.robots?.share ?? 0))) *
         (1 + (shop?.expansion ?? 0)) *
@@ -386,7 +387,7 @@ function allocate(b: Base) {
     const price = m.price || (b.labor.reference * unitPrice[name]) / baseWage
     const output = visitOutput(b, name, price, m.quality ?? 1, x?.hours ?? 40)
     m.capacity =
-      x && x.state !== '閉鎖'
+      x && jobFields.state(x) !== '閉鎖'
         ? (serviceStaff(b, name, x) * output * (1 - b.damage)) / m.price
         : 0
     // The treasury guarantees basic appointments first. Bill only care delivered.
@@ -436,7 +437,7 @@ function clearNetwork(
     allocateNetwork(live, bases, w, services, (b, name, shared) => {
       const m = b.serviceMarket![name],
         x = b.businesses![name]
-      if (!x || x.state === '閉鎖') return [-1, 0]
+      if (!x || jobFields.state(x) === '閉鎖') return [-1, 0]
       const price = m.price || (b.labor!.reference * unitPrice[name]) / baseWage
       const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40)
       return [shared ? 0 : serviceStaff(b, name, x), output]
@@ -583,7 +584,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
   if (!b.serviceMarket || !b.businesses) return
   for (const name of services) {
     const x = b.businesses[name]
-    if (!x || x.state === '閉鎖') continue
+    if (!x || jobFields.state(x) === '閉鎖') continue
     const m = b.serviceMarket[name]
     const revenue =
       (m.served - m.remoteIn) * m.price +
@@ -631,7 +632,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
       branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
     )
     x.rate = demand ? (losses >= 3 ? 0.8 : 1) : 0
-    x.state = !demand ? '休止' : x.rate < 1 ? '減産' : '稼働'
+    jobFields.setState(x, !demand ? '休止' : x.rate < 1 ? '減産' : '稼働')
     x.reason = !demand
       ? '家計の注文待ち'
       : losses >= 3

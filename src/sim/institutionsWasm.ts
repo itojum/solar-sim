@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import type { liveWorld } from '../wasm/live'
 import { accounts, recordDefault } from './institutions'
@@ -75,7 +76,7 @@ function post(live: Live, w: World, regions: Region[]) {
         row[i + 9] = b.identity
         row[i + 10] = b.unrest
         row[i + 11] = tech.medicine
-        row[i + 12] = b.businesses!.医療?.workers ?? 0
+        row[i + 12] = jobFields.workers(b.businesses!.医療) ?? 0
         row[i + 13] = b.damage
         row[i + 14] = school.force
         row[i + 15] = school.engineers
@@ -88,10 +89,10 @@ function post(live: Live, w: World, regions: Region[]) {
         row[i + 22] = a.cohort?.people ?? -1
         row[i + 23] = a.cohort?.due ?? 0
         row[i + 24] = a.ai
-        row[i + 26] = b.businesses!.情報通信?.workers ?? 0
+        row[i + 26] = jobFields.workers(b.businesses!.情報通信) ?? 0
         row[i + 27] =
-          tech.automation >= matchingEfficiency[3]
-            ? efficiencyGrade(tech.automation)
+          jobFields.automation(tech) >= matchingEfficiency[3]
+            ? efficiencyGrade(jobFields.automation(tech))
             : -1
         row[i + 28] = b.plant!.stock[24]
         row[i + 29] = Number(!!loan)
@@ -124,11 +125,11 @@ function post(live: Live, w: World, regions: Region[]) {
         }
         row[j++] = roles.get(name) ?? 0
         row[j++] =
-          x.state === '稼働'
+          jobFields.state(x) === '稼働'
             ? 1
-            : x.state === '減産'
+            : jobFields.state(x) === '減産'
               ? 2
-              : x.state === '閉鎖'
+              : jobFields.state(x) === '閉鎖'
                 ? 3
                 : 0
         row[j++] = x.profit
@@ -138,7 +139,7 @@ function post(live: Live, w: World, regions: Region[]) {
         row[j++] = x.badDebt ?? -1
         row[j++] = x.capacity ?? 0
         row[j++] = x.losses
-        row[j++] = x.workers ?? 0
+        row[j++] = jobFields.workers(x) ?? 0
         row[j++] = x.cost ?? 0
       }
       i = j

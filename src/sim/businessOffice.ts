@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { matchOffices, settleOffices } from './businessOfficeWasm'
@@ -147,13 +148,13 @@ export function clearOffices(
     o.requests = requests
     o.demand = pending
     const x = b.businesses?.オフィス
-    if (x && x.state !== '閉鎖') staffed.push(b)
+    if (x && jobFields.state(x) !== '閉鎖') staffed.push(b)
     if (live) {
       pendingSites.push(b)
       continue
     }
-    if (x && x.state !== '閉鎖' && b.labor && b.stock.energy > 0) {
-      const staff = Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity)
+    if (x && jobFields.state(x) !== '閉鎖' && b.labor && b.stock.energy > 0) {
+      const staff = Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity)
       o.capacity =
         staff *
         officeWork(b, b.labor.reference, x.hours ?? 40).output *
@@ -217,7 +218,7 @@ export function clearOffices(
       branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
     )
     x.rate = orders ? (branchFacts.losses(x) >= 3 ? 0.8 : 1) : 0
-    x.state = !orders ? '休止' : x.rate < 1 ? '減産' : '稼働'
+    jobFields.setState(x, !orders ? '休止' : x.rate < 1 ? '減産' : '稼働')
     x.reason = !orders
       ? '企業の発注待ち'
       : x.rate < 1

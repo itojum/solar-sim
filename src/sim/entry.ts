@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { investable } from './investmentCash'
 import { availableCash } from './branchCash'
@@ -89,7 +90,7 @@ export function entryYield(b: Base, name: string, day: number) {
   if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
   const fraction = 2 / l.units
   const normal = Math.min(l.result, Math.min(...t.years) / 12)
-  const workers = l.employer?.workers ?? (x.workers ?? 0) * l.units / 10
+  const workers = jobFields.workers(l.employer) ?? (jobFields.workers(x) ?? 0) * l.units / 10
   const fee = managementFee(cost, fraction * l.sales, fraction * workers)
   return (fraction * normal - fee) / cost
 }

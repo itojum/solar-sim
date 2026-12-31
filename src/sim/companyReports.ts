@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { reportCompany } from './companyWasm'
@@ -69,7 +70,7 @@ export function captureResults(w: World, f: Company) {
     taxes += employer
       ? corporateTax(l.result)
       : corporateTax(branchFacts.profit(x)) * fraction
-    report.workers += employer?.workers ?? (x.workers ?? 0) * fraction
+    report.workers += jobFields.workers(employer) ?? (jobFields.workers(x) ?? 0) * fraction
     if (r.name === f.specialty) report.specialtySales += l.sales
     if (r.name === '受託研究' || r.name === '研究所')
       research +=

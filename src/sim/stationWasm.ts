@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { efficiencyGrade } from '../data/efficiency'
 import { resources as demand } from '../data/economy.json'
 import { boost } from '../orbit/drive'
@@ -32,7 +33,7 @@ function writeStation(rows: number[], w: World, b: Base, sites: Base[]) {
     t.shipbuilding ?? 1,
     t.navigation ?? 1,
     escapeSpeed(b.bodyId),
-    efficiencyGrade(installedTech(b, 1, f).automation ?? 1),
+    efficiencyGrade(jobFields.automation(installedTech(b, 1, f)) ?? 1),
     b.visitors ?? 0,
     b.growth,
     b.households?.basicScale ?? 1,

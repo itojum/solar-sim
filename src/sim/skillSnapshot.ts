@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { specialistShare } from './employment'
 import { academic } from './labs'
 import { operatorEntry } from './occupations'
@@ -79,10 +80,10 @@ function snapshot(
         }
       } else {
         for (const name in gear) {
-          const jobs = shops[name]?.workers
+          const jobs = jobFields.workers(shops[name])
           if (!jobs) continue
           values[i++] = jobs
-          levels[j++] = gear[name].levels.automation
+          levels[j++] = jobFields.automation(gear[name].levels)
         }
       }
     }
@@ -102,11 +103,11 @@ function snapshot(
           if (gap <= 0 || columns.state[id] === closedState) continue
           automation = columns.automation[id] || 1
         } else {
-          if (!x.openings || x.state === '閉鎖') continue
+          if (!jobFields.openings(x) || jobFields.state(x) === '閉鎖') continue
           gap =
-            x.openings - Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity)
+            jobFields.openings(x) - Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity)
           if (gap <= 0) continue
-          automation = gear?.[name]?.levels.automation ?? 1
+          automation = jobFields.automation(gear?.[name]?.levels) ?? 1
         }
         if (academic(name) || serviceHiringDelay(b.plots?.[name], x) >= 3)
           continue

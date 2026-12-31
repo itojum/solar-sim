@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { initializeCosts } from './costing'
 import { products } from './products'
 import type { Base } from './types'
@@ -54,12 +55,12 @@ export function reclaimMonth(sites: Base[]) {
       p.stock[2],
       p.used[2],
       p.inputs[2],
-      shop?.workers ?? 0,
+      jobFields.workers(shop) ?? 0,
       shop?.rate ?? 0,
-      shop?.trainedLimit ?? Infinity,
+      jobFields.trainedLimit(shop) ?? Infinity,
       shop?.strike ?? 0,
       shop?.wage ?? 0,
-      +(shop?.state === '閉鎖' || shop?.state === '休止' || !!shop?.arrears),
+      +(jobFields.state(shop) === '閉鎖' || jobFields.state(shop) === '休止' || !!shop?.arrears),
       b.equipment?.電子部品工場?.levels.navigation ?? 1,
       p.made[24],
       p.available?.[24] ?? 0,

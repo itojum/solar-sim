@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
@@ -387,7 +388,7 @@ export function layOutBusiness(x?: Business): Business {
     serviceOffer: NaN,
     clientCost: x?.clientCost,
     serviceCoverage: x?.serviceCoverage,
-    state: x ? x.state : '休止',
+    state: x ? jobFields.state(x) : '休止',
     rate: NaN,
     // These slots become empty on migration. Seed both with the empty
     // representation before filling them below, including for pooled firms.
@@ -400,11 +401,11 @@ export function layOutBusiness(x?: Business): Business {
     payroll: x?.payroll,
     capacity: x && branchFacts.capacity(x),
     wage: x?.wage,
-    workers: x?.workers,
+    workers: jobFields.workers(x),
     jobs: x?.jobs,
-    openings: x?.openings,
+    openings: jobFields.openings(x),
     specialists: x?.specialists,
-    trainedLimit: x?.trainedLimit,
+    trainedLimit: jobFields.trainedLimit(x),
     manualShift: x?.manualShift,
     hours: x?.hours,
     method: x?.method,

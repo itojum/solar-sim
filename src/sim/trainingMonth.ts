@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { efficiencyGrade } from '../data/efficiency'
 import type { liveWorld } from '../wasm/live'
 import { START_DAY } from './core'
@@ -12,16 +13,16 @@ import { operatingSites } from './workplaces'
 function writeVacancies(rows: number[], b: Base) {
   let count = 0
   for (const { name, shop: x, gear, plot } of operatingSites(b)) {
-    if (academic(name) || x.state === '閉鎖' || !x.openings) continue
-    const level = gear?.levels.automation ?? 1
+    if (academic(name) || jobFields.state(x) === '閉鎖' || !jobFields.openings(x)) continue
+    const level = jobFields.automation(gear?.levels) ?? 1
     const lots =
       plot && plot.item >= -1 && plot.lots.length >= 2 ? plot.lots : undefined
     // The base shares come from the occupation catalogue. The current
     // automation, scale and medical specialization are applied in Zig.
     rows.push(
-      x.openings,
-      x.workers ?? 0,
-      x.trainedLimit ?? Infinity,
+      jobFields.openings(x),
+      jobFields.workers(x) ?? 0,
+      jobFields.trainedLimit(x) ?? Infinity,
       specialistShare(name),
       operatorShare(name, 1),
       level,

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { collectExternal } from './externalCredit'
 import { payOffice, settleSpaceFreight } from './merchantOffice'
@@ -189,7 +190,7 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
         const name = facilityName(b, i)
         const x = name ? b.businesses?.[name] : undefined
         const amount = cargo.sold * (p.salePrice?.[i] || p.price[i])
-        if (x?.state === '閉鎖') settleEstate(b, f, name!, x, amount)
+        if (jobFields.state(x) === '閉鎖') settleEstate(b, f, name!, x, amount)
         else sales += amount
       }
       if (s.paid?.[i]) {
@@ -207,7 +208,7 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
   const desk = b.businesses?.商社
   if (
     desk &&
-    desk.state !== '閉鎖' &&
+    jobFields.state(desk) !== '閉鎖' &&
     branchFacts.profit(desk) > 0 &&
     !desk.arrears
   ) {

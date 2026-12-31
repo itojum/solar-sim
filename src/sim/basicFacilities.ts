@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { goodsJobs, settleBooks } from './goodsPayWasm'
@@ -32,7 +33,7 @@ function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
     opportunity, x.arrears ?? 0, mandateFor(x))
   x.rate = nextRate(x.rate, action, x.utility?.minimumRate)
   x.reason = decisionReason(action, x.reason, x.grant?.reason)
-  x.state = x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止'
+  jobFields.setState(x, x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止')
 }
 
 // Public-service support is posted separately from revenue and capped by
@@ -90,7 +91,7 @@ export function reviewBasics(
       reason: '',
     }))
     // An explicit decommissioning is not an economic pause.
-    if (x.state === '閉鎖') continue
+    if (jobFields.state(x) === '閉鎖') continue
     const id = plans?.ids[name]
     const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
     recordSales(x, sales)
@@ -121,7 +122,7 @@ function basicJobs(b: Base) {
     if (!facility?.level || item === 5) continue
     const name = facility.type,
       x = b.businesses?.[name]
-    if (!x || x.state === '閉鎖') continue
+    if (!x || jobFields.state(x) === '閉鎖') continue
     const trial = item === 3 && !x.rate ? (farmTrial(b) ?? 0) : 0
     bills.push({
       b,
@@ -174,7 +175,7 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     const site = b.facilities[j]
     if (!site?.level || j === 5) continue
     const x = b.businesses?.[site.type]
-    if (!x || x.state === '閉鎖') continue
+    if (!x || jobFields.state(x) === '閉鎖') continue
     const id = plans?.ids[site.type] ?? -1
     const before = id >= 0 ? plans!.columns.rate[id] : x.rate
     const infrastructure = !basicItems(site.type).length

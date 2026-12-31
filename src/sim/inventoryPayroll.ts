@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { inventoryDebt, type Bank } from './credit'
 import { borrower } from './firmBranches'
@@ -75,7 +76,7 @@ export function inventoryPayroll(w: World, bases: Base[]) {
         branchFacts.losses(shop),
         +!!shop.badDebt,
         +!!shop.arrears,
-        +(shop.state === '閉鎖' || !!site.blockade || debt.split),
+        +(jobFields.state(shop) === '閉鎖' || !!site.blockade || debt.split),
         +debt.missed,
         +debt.ordinary,
         0,

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base, World } from './types'
 import { channels, blankClientFlow } from './clientServices'
@@ -54,9 +55,9 @@ export function reserveMarkets(live: Live, w: World, bases: Base[]) {
       for (const { name, shop: x, gear } of shops) {
         const eligible =
           !x.newHire &&
-          x.state !== '閉鎖' &&
-          x.state !== '休止' &&
-          !!x.workers &&
+          jobFields.state(x) !== '閉鎖' &&
+          jobFields.state(x) !== '休止' &&
+          !!jobFields.workers(x) &&
           name !== '大学' &&
           name !== '研究所' &&
           name !== '商社'
@@ -70,9 +71,9 @@ export function reserveMarkets(live: Live, w: World, bases: Base[]) {
         d.set(
           [
             1,
-            x.workers ?? 0,
+            jobFields.workers(x) ?? 0,
             x.payroll ?? 0,
-            gear?.levels.automation ?? 1,
+            jobFields.automation(gear?.levels) ?? 1,
             x.turnoverTrend ?? x.revenue ?? 0,
             c?.machines ?? 0,
             c?.digital ?? 0,

@@ -1,3 +1,4 @@
+import * as jobFields from '../sim/workplaceColumns'
 import { bodyIndex } from './navigation'
 import { resources } from '../sim/core'
 // Only the Node recorder observes the reference world. Each port supplies
@@ -303,7 +304,7 @@ export function observeArrivals(w: World, local: Base) {
         Number(!!c.purchase),
         refund,
         from.plant?.salePrice?.[i] || from.plant?.price[i] || 0,
-        x?.state === '閉鎖' ? 0 : available(from),
+        jobFields.state(x) === '閉鎖' ? 0 : available(from),
         c.cost,
         surface ? (surface.immediate ? 2 : 3) : 0,
         freight.get(c) ?? 0,

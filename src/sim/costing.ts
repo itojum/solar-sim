@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Region } from '../wasm/engine'
 import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
@@ -260,7 +261,7 @@ function calculateCost(
   const machinery = 1 + 0.055 * (level - 1)
   const name = facilityName(b, i)
   const gear = line ? line.gear : b.equipment?.[name ?? '']
-  const automation = gear?.levels.automation ?? localTech(b, f).automation ?? 1
+  const automation = jobFields.automation(gear?.levels) ?? localTech(b, f).automation ?? 1
   const resource = i < 5 ? clamp(bodies[b.bodyId]?.yield[i] ?? 1, 2, 0.3) : 1
   // Each unit from poorer ground occupies the same crew and machines for longer.
   const factor =
@@ -351,7 +352,7 @@ export function prepareCosts(
     const name = facilityName(b, i)
     const rate = name ? payrollRate(b, name, shop) : undefined
     const automation =
-      gear?.levels.automation ?? localTech(b, f).automation ?? 1
+      jobFields.automation(gear?.levels) ?? localTech(b, f).automation ?? 1
     c.enabled[i] = 1
     c.price[i] = item.price
     c.digging[i] = i < 15 ? diggingAt(b, i) : 1

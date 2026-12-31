@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { withdrawal } from './returnStudy'
 import { foodCover } from './spoilage'
 import { localTech } from './localTech'
@@ -272,7 +273,7 @@ export function abandon(w: World, b: Base, reason: string, evacuated = 0) {
   b.serviceMarket = undefined
   b.serviceDemand = undefined
   for (const x of Object.values(b.businesses ?? {}))
-    x.workers = x.jobs = x.payroll = x.openings = 0
+    jobFields.setWorkers(x, x.jobs = x.payroll = jobFields.setOpenings(x, 0))
   b.stability = 0
   b.population =
     b.growth =

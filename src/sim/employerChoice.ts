@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Base, Business, World } from './types'
 import type { Lot } from './plots'
 
@@ -43,8 +44,8 @@ function appeal(w: World, l: Lot, retained: number) {
   // A thinly staffed shift has less cover for leave. A new employer
   // without a prior roster starts neutral rather than at zero.
   const cover =
-    retained && e.workers
-      ? unit((5 * e.workers) / (retained * (l.weight ?? l.units)))
+    retained && jobFields.workers(e)
+      ? unit((5 * jobFields.workers(e)) / (retained * (l.weight ?? l.units)))
       : 0.5
   return [
     0.75 * bonus + 0.25 * ((values?.sharing ?? 50) / 100),

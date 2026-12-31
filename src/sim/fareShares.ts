@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { clamp } from './core'
 import type { Base, Faction } from './types'
@@ -95,7 +96,7 @@ export function recruiters(b: Base) {
       branchFacts.profit(x) > 0 &&
       x.reserves > 0 &&
       !x.arrears &&
-      x.state !== '閉鎖'
+      jobFields.state(x) !== '閉鎖'
     ) {
       shops.push(x)
       cash += x.reserves

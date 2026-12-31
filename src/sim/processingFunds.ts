@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { resources } from './core'
 import { projectShare } from './equity'
@@ -42,8 +43,8 @@ export function processingFunds(sites: Base[]) {
       x.float ?? 0,
       branchFacts.profit(x),
       x.rate,
-      +(x.state === '稼働'),
-      +(x.state === '閉鎖'),
+      +(jobFields.state(x) === '稼働'),
+      +(jobFields.state(x) === '閉鎖'),
       x.arrears ?? 0,
       x.badDebt ?? 0,
       x.subsidy ?? 0,

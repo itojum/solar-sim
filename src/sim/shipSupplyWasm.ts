@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Route } from '../orbit'
 import { orbitalRadius } from '../orbit/kepler'
@@ -265,7 +266,7 @@ export function suppliers(
     )
       continue
     const closed =
-      b.ownerId === port.ownerId && b.businesses?.造船所?.state === '閉鎖'
+      b.ownerId === port.ownerId && jobFields.state(b.businesses?.造船所) === '閉鎖'
     const parked = b.parked?.length ?? 0,
       potential = yardPotential(b)
     if (!closed && parked < 2 && !potential) continue

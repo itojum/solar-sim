@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { allowed, spinOff, type Company } from './companies'
 import { splitCompany } from './companyDivision'
@@ -64,7 +65,7 @@ export function acquireBusinesses(api: Live, w: World, live: Company[]) {
             f.stake ||
             restricted.has(f.id) ||
             !origin ||
-            origin.state === '閉鎖' ||
+            jobFields.state(origin) === '閉鎖' ||
             !allowed(w, f, home)
           ),
         ),
@@ -95,7 +96,7 @@ export function acquireBusinesses(api: Live, w: World, live: Company[]) {
           p.last !== w.day ||
           p.pledged ||
           !allowed(w, f, b) ||
-          x.state === '閉鎖' ||
+          jobFields.state(x) === '閉鎖' ||
           x.arrears ||
           x.customerFunds ||
           x.advanced ||
@@ -187,7 +188,7 @@ export function annualReview(
         t.units ?? 10,
         l.sales,
         l.result,
-        l.employer?.workers ?? ((x.workers ?? 0) * l.units) / 10,
+        jobFields.workers(l.employer) ?? ((jobFields.workers(x) ?? 0) * l.units) / 10,
         +(p.lots.length > 1),
         availableCash(x, l, p),
         l.employer?.reserves ?? 0,
@@ -279,7 +280,7 @@ export function divideBusinesses(
         l.operating ||
         l.stopped ||
         !x ||
-        x.state === '閉鎖' ||
+        jobFields.state(x) === '閉鎖' ||
         x.arrears ||
         l.employer?.arrears ||
         x.customerFunds ||
@@ -293,8 +294,8 @@ export function divideBusinesses(
         ids.get(r.base) ?? 0,
         +locked,
         r.cost,
-        l?.employer?.workers ??
-          (p && l ? (x?.workers ?? 0) * shareOf(p, l) : 0),
+        jobFields.workers(l?.employer) ??
+          (p && l ? (jobFields.workers(x) ?? 0) * shareOf(p, l) : 0),
         l?.sales ?? 0,
         l?.result ?? 0,
       )

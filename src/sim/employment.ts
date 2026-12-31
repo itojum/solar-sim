@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Base, Business } from './types'
 // Share of posts requiring an engineer or equivalent professional credential.
 // Universities and labs draw separately from the scientists pool in labs.ts.
@@ -34,9 +35,9 @@ export const specialistShare = (name: string, b?: Base) => {
     !b.openingContracts &&
     (name === '商業・生活支援' || name === '情報通信')
   ) {
-    const automation = b.equipment?.[name]?.levels.automation ?? 1
+    const automation = jobFields.automation(b.equipment?.[name]?.levels) ?? 1
     const scale =
-      (b.businesses?.[name]?.workers ?? 0) / Math.max(1, b.labor?.force ?? 0)
+      (jobFields.workers(b.businesses?.[name]) ?? 0) / Math.max(1, b.labor?.force ?? 0)
     return (
       (professional[name] ?? 0) +
       Math.min(
@@ -77,9 +78,9 @@ export function dispute(x: Business, staff: number) {
 }
 
 export function dismiss(b: Base, x: Business) {
-  const count = x.workers ?? 0
+  const count = jobFields.workers(x) ?? 0
   x.dismissed = (x.dismissed ?? 0) + count
-  x.workers = x.openings = x.specialists = x.jobs = 0
+  jobFields.setWorkers(x, jobFields.setOpenings(x, x.specialists = x.jobs = 0))
   x.exitRemainder = x.strike = x.quitRemainder = 0
   if (b.labor && count) {
     b.labor.employed = Math.max(0, b.labor.employed - count)

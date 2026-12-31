@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { phases, projects } from '../data/engineering'
 import { environments } from '../data/environments'
 import { resources, record } from './core'
@@ -105,8 +106,8 @@ export function projectBuild(w: World, sites: Base[]) {
       g.maintenance,
       b.normalEnergy,
       yard?.rate ?? 1,
-      +(yard?.state === '閉鎖' || yard?.state === '休止'),
-      +(!seller || seller.state === '閉鎖' || seller.state === '休止'),
+      +(jobFields.state(yard) === '閉鎖' || jobFields.state(yard) === '休止'),
+      +(!seller || jobFields.state(seller) === '閉鎖' || jobFields.state(seller) === '休止'),
       seller?.arrears ?? 0,
       seller?.reserves ?? 0,
       seller?.reinvested ?? 0,

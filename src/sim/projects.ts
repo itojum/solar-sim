@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { baseIndex } from './baseIndex'
 import { localTech } from './localTech'
 import { environments } from '../data/environments'
@@ -45,8 +46,8 @@ function pay(b: Base, bill: Bill, investment = false) {
   }
   if (
     !s ||
-    s.state === '閉鎖' ||
-    s.state === '休止' ||
+    jobFields.state(s) === '閉鎖' ||
+    jobFields.state(s) === '休止' ||
     s.arrears ||
     s.reserves < cost
   )

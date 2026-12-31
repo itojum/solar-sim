@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { postCash, cooperativeOwner } from './branchCash'
 import { allowed, note, type Company } from './companies'
@@ -64,7 +65,7 @@ function sell(w: World, target: Company, buyers: Company[], blocked: Set<string>
   ) return false
   const home = w.bases[target.home],
     origin = home?.businesses?.[target.specialty]
-  if (!origin || origin.state === '閉鎖' || !allowed(w, target, home))
+  if (!origin || jobFields.state(origin) === '閉鎖' || !allowed(w, target, home))
     return false
   const owners = new Set<string>()
   let price = 0,
@@ -83,7 +84,7 @@ function sell(w: World, target: Company, buyers: Company[], blocked: Set<string>
       p.last !== w.day ||
       p.pledged ||
       !allowed(w, target, b) ||
-      x.state === '閉鎖' ||
+      jobFields.state(x) === '閉鎖' ||
       x.arrears ||
       x.customerFunds ||
       x.advanced ||

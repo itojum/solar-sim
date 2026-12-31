@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { utilityBid, type SupplyReview } from './utilityService'
 import { YEAR, resources } from './core'
@@ -65,7 +66,7 @@ function apply(
   if (!x) return
   x.subsidy = 0
   x.grant = undefined
-  if (x.state === '閉鎖') return
+  if (jobFields.state(x) === '閉鎖') return
   const id = plans?.ids[name] ?? -1
   const a = id >= 0 ? plans!.columns : undefined
   const profit = a ? a.profit[id] : branchFacts.profit(x)
@@ -83,7 +84,7 @@ function apply(
       return
     }
   }
-  if (x.state === '休止') return
+  if (jobFields.state(x) === '休止') return
   const deficit = Math.max(0, -profit - 0.15 * x.reserves)
   if (!deficit) return
   const losses = (a ? a.losses[id] : branchFacts.losses(x)) + 1
@@ -135,7 +136,7 @@ function apply(
     }
   }
   if (!vital && !infra && stage > 0) {
-    const demand = (branchFacts.revenue(x) ?? 0) > 0 || !!(a ? a.workers[id] : x.workers)
+    const demand = (branchFacts.revenue(x) ?? 0) > 0 || !!(a ? a.workers[id] : jobFields.workers(x))
     const defense = slot === 4 || strategic.has(name)
     if (defense && (demand || pool.war || b.blockade || b.shipOrders?.length)) {
       const offer =

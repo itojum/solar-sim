@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { workplaces } from './workplaces'
 import { residentialCoverage } from './housing'
 import type { Base } from './types'
@@ -8,7 +9,7 @@ export function regularHours(b: Base) {
   // All regular workplaces follow the same hours rule. Sample the previous
   // closing once; grant-funded schools have a separate schedule.
   for (const { name, shop } of workplaces(b.businesses))
-    if (shop.workers && shop.hours && name !== '研究所' && name !== '大学')
+    if (jobFields.workers(shop) && shop.hours && name !== '研究所' && name !== '大学')
       return shop.hours
   return 40
 }

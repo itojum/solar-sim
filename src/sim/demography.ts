@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { localMemory, observeLocal, type AutonomyStudy } from './autonomyStudy'
 import { environments } from '../data/environments'
 import { healthTech } from './healthTech'
@@ -103,7 +104,7 @@ function development(b: Base, f: Faction) {
   const tech = localTech(b, f)
   return clamp(
     ((b.academy?.education ?? 0.52) - 0.52) * 0.64 +
-      0.12 * (efficiencyGrade(tech.automation) - 1) +
+      0.12 * (efficiencyGrade(jobFields.automation(tech)) - 1) +
       0.07 * (tech.medicine - 1),
     1,
   )
@@ -159,7 +160,7 @@ export function populationRow(
     +(b.kind === 'colony'),
     +!!b.blockade,
     b.academy?.education ?? 0.52,
-    efficiencyGrade(t.automation),
+    efficiencyGrade(jobFields.automation(t)),
     t.medicine,
     t.energy,
     t.life,

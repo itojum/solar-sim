@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { factoryBuild } from './factoryBuild'
 import { engine } from '../wasm/engine'
@@ -462,7 +463,7 @@ export function reviewFactories(
       shop.advanced = advanced || undefined
     } else if (shop && !sales.receipts)
       advanceCargo(b, f, name, shop, rate ? batch : 0)
-    if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
+    if (shop && jobFields.state(shop) !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const overhead = report?.overhead ?? fixed * (0.3 + 0.7 * rate)
     const booked = sales.cost + overhead
@@ -472,7 +473,7 @@ export function reviewFactories(
     const profit =
       sales.revenue -
       booked -
-      (shop && shop.state !== '閉鎖'
+      (shop && jobFields.state(shop) !== '閉鎖'
         ? settleInvoices(
             b,
             bills[name],
@@ -505,7 +506,7 @@ export function reviewFactories(
       if (sales.receipts)
         for (const [site, received] of sales.receipts)
           repayCargo(site, f, name, business, received)
-      if (business.state === '閉鎖') {
+      if (jobFields.state(business) === '閉鎖') {
         names.splice(k, 1)
         forfeit(b, factoryItems(name))
         business.inventory = 0
@@ -543,7 +544,7 @@ function reinvestSite(w: World, b: Base, f: Faction) {
   const idle = names.find((name) => {
     const x = b.businesses![name]
     return (
-      x.state === '休止' &&
+      jobFields.state(x) === '休止' &&
       branchFacts.losses(x) >= 12 &&
       !x.arrears &&
       x.reserves > 0
@@ -561,7 +562,7 @@ function convertPlant(w: World, b: Base, f: Faction, idle: string) {
   const old = b.businesses![idle]
   names.splice(names.indexOf(idle), 1)
   dismiss(b, old)
-  old.state = '閉鎖'
+  jobFields.setState(old, '閉鎖')
   old.closedDay = w.day
   old.converted = true
   old.reason = project.name + 'へ業種転換'

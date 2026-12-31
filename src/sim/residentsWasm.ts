@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base, World } from './types'
 import type { District } from './regionalProduction'
@@ -212,7 +213,7 @@ function settleRent(live: Live, w: World, active: Base[]) {
           0,
           0,
           0,
-          +!!(b.plots && b.businesses && x?.state !== '閉鎖'),
+          +!!(b.plots && b.businesses && jobFields.state(x) !== '閉鎖'),
           b.plots?.住宅管理?.active ?? 1,
           b.damage,
           b.maintenancePaid ?? 1,
@@ -276,7 +277,7 @@ function settleRent(live: Live, w: World, active: Base[]) {
         x.revenue = data[k + 28]
         x.cost = data[k + 29]
         x.rate = 1
-        x.state = '稼働'
+        jobFields.setState(x, '稼働')
         x.reason = '受託業務の入金'
       }
     }

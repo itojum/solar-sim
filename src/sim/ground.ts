@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { lotRows, priceRows, type LotRow, type PriceRow } from './groundRows'
 import {
   noSpotFunds,
@@ -1172,7 +1173,7 @@ export function groundMarket(
         available: canExport(w, b),
         // No desk closes or settles past dues during clearing. New cargo
         // has escrow and new external debts mature at least 90 days later.
-        closed: b.businesses?.商社?.state === '閉鎖',
+        closed: jobFields.state(b.businesses?.商社) === '閉鎖',
         eligible: canImport(w, b),
       }
       nodes.set(b.id, depot)

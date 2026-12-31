@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { merchantFlow, procurementShare } from './merchantOffice'
 import { financePurchase, purchaseRoom, settlePurchaseLoan } from './credit'
@@ -177,7 +178,7 @@ function purchasePlan(w: World, orders: Map<Base, Map<number, ExportOrder>>) {
         deal?.last ?? -Infinity,
         deal?.monthly ?? 0,
         deal?.price ?? 0,
-        +(!!x && !x.newHire && x.state !== '閉鎖'),
+        +(!!x && !x.newHire && jobFields.state(x) !== '閉鎖'),
         p.price[i],
         surplus(b, i),
         p.stock[i],
@@ -303,7 +304,7 @@ export function buyForExport(w: World) {
         if (
           !x ||
           x.newHire ||
-          x.state === '閉鎖' ||
+          jobFields.state(x) === '閉鎖' ||
           !(demand > 0 && p.price[i] > 0)
         ) {
           if (deal) delete b.mineAgreements![i]

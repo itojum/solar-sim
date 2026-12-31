@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { dailyBatch } from '../wasm/utilities'
 import { engine } from '../wasm/engine'
 import type { Service } from './services'
@@ -243,12 +244,12 @@ export function calibrateOpening(
         x.hired =
         x.departures =
           0
-      if (x.revenue && x.state !== '閉鎖') x.openingSales = x.revenue
+      if (x.revenue && jobFields.state(x) !== '閉鎖') x.openingSales = x.revenue
       x.revenue = x.cost = x.subsidy = x.tax = 0
       x.closedDay = undefined
       // The backcast has no banks or investors. Firms still in business open
       // with the working capital a new firm would have, not with its losses.
-      if (x.state !== '閉鎖' && x.capacity) {
+      if (jobFields.state(x) !== '閉鎖' && x.capacity) {
         x.reserves = Math.max(x.reserves, x.capacity / 3)
         x.losses = 0
       }

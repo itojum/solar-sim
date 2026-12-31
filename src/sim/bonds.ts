@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { workplaces } from './workplaces'
@@ -119,7 +120,7 @@ function credit(w: World, owner: Holder, amount: number, book: Treasury) {
       }
     } else {
       const x = b.businesses?.[name]
-      if (x && x.state !== '閉鎖') {
+      if (x && jobFields.state(x) !== '閉鎖') {
         x.reserves += amount
         return
       }
@@ -141,7 +142,7 @@ export type AuctionCandidates = Map<Base, Bidder[]>
 // Only eligibility is final at tax assessment. Never snapshot the balance
 // or payroll before the auction, or change the order of bids.
 export function eligibleBidder(x: Business, profit: number) {
-  return x.state !== '閉鎖' && x.state !== '休止' && !(profit <= 0) && !x.arrears
+  return jobFields.state(x) !== '閉鎖' && jobFields.state(x) !== '休止' && !(profit <= 0) && !x.arrears
 }
 
 type Auction = ReturnType<typeof openAuction>

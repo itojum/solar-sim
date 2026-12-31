@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { retail } from './cpi'
 import data from '../data/economy.json'
 import type { Base } from './types'
@@ -53,7 +54,7 @@ export function farmInquiry(b: Base, lines: number) {
     b.kind !== 'colony' ||
     b.balance.food >= 0 ||
     !b.facilities[3]?.level ||
-    !b.businesses?.[b.facilities[3].type]?.workers
+    !jobFields.workers(b.businesses?.[b.facilities[3].type])
   )
     return 0
   return (

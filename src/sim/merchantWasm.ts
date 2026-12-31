@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { retainContract } from './contractWork'
 import { merchantLoan, settleEstate } from './credit'
@@ -55,11 +56,11 @@ function write(
     -(p.ownSales ?? 0),
     b.merchants ?? 0,
     +!!office,
-    +(!!x && x.state !== '閉鎖'),
+    +(!!x && jobFields.state(x) !== '閉鎖'),
     x?.payroll ?? 0,
     x?.arrears ?? 0,
     x?.reserves ?? 0,
-    x?.workers ?? 0,
+    jobFields.workers(x) ?? 0,
     x?.losses ?? 0,
     x?.delinquent ?? 0,
     office?.posts ?? 0,
@@ -118,7 +119,7 @@ function write(
     row[j + 4] = s.aboard?.[i] ?? 0
     row[j + 5] = s.transit?.[i] ?? 0
     row[j + 6] = s.transitValue?.[i] ?? 0
-    row[j + 7] = +(!!name && b.businesses?.[name]?.state === '閉鎖')
+    row[j + 7] = +(!!name && jobFields.state(b.businesses?.[name]) === '閉鎖')
     j += 8
   }
   if (loan?.imports) for (const draw of loan.imports) row[j++] = draw.amount

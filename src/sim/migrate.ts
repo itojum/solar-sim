@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { endMigration } from './movementHistory'
 import { cancelOrders } from './recall'
 import { invalidateBases } from './baseIndex'
@@ -91,7 +92,7 @@ export function dropUnpaidExports(w: World) {
     if (!shipped) continue
     for (let i = 0; i < shipped.length; i++) {
       const maker = b.businesses?.[facilityName(b, i) ?? '']
-      if (!maker || maker.state === '閉鎖') shipped[i] = 0
+      if (!maker || jobFields.state(maker) === '閉鎖') shipped[i] = 0
     }
   }
 }
@@ -110,7 +111,7 @@ export function bookCargoes(w: World) {
     s.transitValue ??= Array(40).fill(0)
     s.aboard![i] += quantity
     const maker = b.businesses?.[facilityName(b, i) ?? '']
-    if (maker && maker.state !== '閉鎖') s.transit![i] += quantity
+    if (maker && jobFields.state(maker) !== '閉鎖') s.transit![i] += quantity
   }
   for (const s of Object.values(w.ships)) {
     if (s.contract) enter(s.originId, s.contract.item, s.contract.quantity)

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base, World, Business, Faction } from './types'
 import {
@@ -79,7 +80,7 @@ function receipts(w: World, live: Live) {
     if (!b.businesses || b.status === 'abandoned') continue
     const count = rows.push(ids.get(b.ownerId)!, 0) - 1
     for (const { shop, plot: p } of operatingSites(b)) {
-      if (shop.state === '閉鎖') continue
+      if (jobFields.state(shop) === '閉鎖') continue
       rows[count]++
       shops.push([shop, rows.length])
       if (

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Base, Business } from './types'
 import { corporateRate, incomeRate } from './tax'
 import { payOwners } from './equity'
@@ -46,7 +47,7 @@ export function writeCash(
   data[k + 9] = x.merchantDue ?? 0
   data[k + 10] = x.advanced ?? 0
   data[k + 11] = x.float ?? 0
-  data[k + 12] = x.workers ?? 0
+  data[k + 12] = jobFields.workers(x) ?? 0
   data[k + 13] = +!!b.households?.groups.length
   data[k + 14] = corporateRate
   data[k + 15] = b.incomeRate ?? incomeRate

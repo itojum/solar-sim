@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { residentialCoverage } from './housing'
 import { invalidateWorkplaces } from './workplaces'
@@ -75,7 +76,7 @@ function bill(
 function automation(b: Base, f: Faction) {
   return (
     1 /
-    (1 + (efficiencyGrade(installedTech(b, 1, f).automation ?? 1) - 1) * 0.085)
+    (1 + (efficiencyGrade(jobFields.automation(installedTech(b, 1, f)) ?? 1) - 1) * 0.085)
   )
 }
 
@@ -290,7 +291,7 @@ export function nextSlip(b: Base): Investment | undefined {
   if (
     !dock?.level ||
     b.unmanned ||
-    shop?.state !== '稼働' ||
+    jobFields.state(shop) !== '稼働' ||
     shop.arrears ||
     (branchFacts.earningsTrend(shop) ?? branchFacts.profit(shop)) <= 0 ||
     (b.yardActivity?.backlog ?? 0) < 0.6

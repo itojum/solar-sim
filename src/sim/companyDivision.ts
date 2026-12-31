@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { allowed, note, type Company, type BranchRight } from './companies'
 import { companyBudget } from './companyCapital'
 import { registerIdentity } from './companyNames'
@@ -72,7 +73,7 @@ export function divideCompany(
       lot.stopped ||
       !(lot.sales > 0 && lot.result > 0) ||
       !x ||
-      x.state === '閉鎖' ||
+      jobFields.state(x) === '閉鎖' ||
       x.arrears ||
       lot.employer?.arrears ||
       x.customerFunds ||
@@ -83,7 +84,7 @@ export function divideCompany(
       account?.arrived
     )
       continue
-    const workers = lot.employer?.workers ?? (x.workers ?? 0) * shareOf(p, lot)
+    const workers = jobFields.workers(lot.employer) ?? (jobFields.workers(x) ?? 0) * shareOf(p, lot)
     if (!(workers > 0 && workers < report.workers && lot.sales < last[0]))
       continue
     const fee = managementFee(1.5 * r.cost, lot.sales, workers)

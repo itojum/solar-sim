@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
@@ -112,7 +113,7 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   const x = producer(from, a.item)
   if (
     !x ||
-    x.state === '閉鎖' ||
+    jobFields.state(x) === '閉鎖' ||
     x.newHire ||
     a.state !== '有効' ||
     a.reprice ||
@@ -233,7 +234,7 @@ export function loadPayment(
 ) {
   const x = producer(from, c.item)
   if (c.resale) return true
-  if (!x || x.newHire || x.state === '閉鎖')
+  if (!x || x.newHire || jobFields.state(x) === '閉鎖')
     return !from.oreLots?.[c.item] || buyOre(w, from, to, c, undefined, 0, a)
   const mine = !!from.enterpriseStock && mineProduct(c.item)
   if (backhaul || !lineDemand(to, c.item))
@@ -339,7 +340,7 @@ function reserveShipment(
   const k = inputs.length,
     item = c.item,
     x = producer(from, item)
-  const active = x && !x.newHire && x.state !== '閉鎖'
+  const active = x && !x.newHire && jobFields.state(x) !== '閉鎖'
   const ore = !!from.enterpriseStock && mineProduct(item)
   const stock = from.oreLots?.[item]
   const prior = a?.payment && !a.reprice ? a.payment : undefined

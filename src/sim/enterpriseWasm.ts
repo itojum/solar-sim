@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { withdraw, note, type Company } from './companies'
 import { cooperativeOwner } from './branchCash'
@@ -135,7 +136,7 @@ function prepare(
       0,
       +orbital,
       carry?.released ?? 0,
-      +(origin?.state === '閉鎖'),
+      +(jobFields.state(origin) === '閉鎖'),
       +!!w.factions[f.country]?.mergedInto,
       ...siteAccess(w, f.country, home),
     )
@@ -168,8 +169,8 @@ function prepare(
         sectors.get(r.name) ?? 0,
         +(r.name === f.specialty),
         +(r.name === '受託研究' || r.name === '研究所'),
-        e?.workers ?? x?.workers ?? 0,
-        +(e?.workers != null),
+        jobFields.workers(e) ?? jobFields.workers(x) ?? 0,
+        +(jobFields.workers(e) != null),
         e?.cost ?? x?.cost ?? 0,
         +(e?.cost != null),
         group(groups),
@@ -180,7 +181,7 @@ function prepare(
       )
       rows.push(
         Number(current),
-        +(x?.state !== '閉鎖'),
+        +(jobFields.state(x) !== '閉鎖'),
         Number(!!l.stopped),
         l.result,
         l.units,
@@ -263,7 +264,7 @@ function funds(input: number[], x?: Business) {
     x?.merchantDue ?? 0,
     x?.advanced ?? 0,
     x?.float ?? 0,
-    Number(!!(x?.arrears || x?.wageClaim || x?.subsidy || x?.state === '閉鎖')),
+    Number(!!(x?.arrears || x?.wageClaim || x?.subsidy || jobFields.state(x) === '閉鎖')),
   )
 }
 

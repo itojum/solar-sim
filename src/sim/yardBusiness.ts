@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { Action, nextRate } from './firmDecisions'
 import { firmDecisions } from './firmBranches'
 import * as branchFacts from './branchFacts'
@@ -43,7 +44,7 @@ export function shouldRebuildYard(b: Base) {
   // a small ship has no credible component supply.
   if (
     !b.plant ||
-    shop?.state !== '閉鎖' ||
+    jobFields.state(shop) !== '閉鎖' ||
     b.yardActivity?.quoted === undefined
   )
     return false
@@ -55,7 +56,7 @@ export function shouldRebuildYard(b: Base) {
 // dismantled dock, bypass a blockade or produce parts the port lacks.
 export function quoteYard(w: World, b: Base) {
   const shop = b.businesses?.造船所
-  if (shop?.state === '閉鎖') {
+  if (jobFields.state(shop) === '閉鎖') {
     activity(b).quoted = w.day
     return 0
   }
@@ -63,8 +64,8 @@ export function quoteYard(w: World, b: Base) {
   activity(b).quoted = w.day
   // An unstaffed yard can still be listed as open. A genuine inquiry can
   // finance the first crew only after former workers have actually been paid.
-  const frozen = shop && !shop.workers && (shop.delinquent ?? 0) >= 3
-  if (shop && (shop.state === '休止' || frozen)) {
+  const frozen = shop && !jobFields.workers(shop) && (shop.delinquent ?? 0) >= 3
+  if (shop && (jobFields.state(shop) === '休止' || frozen)) {
     const a = activity(b)
     if (frozen) repayArrears(b, shop)
     if (
@@ -90,10 +91,10 @@ export function quoteYard(w: World, b: Base) {
     }
     if (frozen && shop.arrears) return 0
     if (branchFacts.losses(shop) >= 24 && shop.reserves <= 0) return 0
-    shop.state = '減産'
+    jobFields.setState(shop, '減産')
     shop.rate = 0.35
     shop.reason = '新規の建造見積により試験操業'
-    if (b.labor && !b.unmanned && (frozen || !shop.openings)) {
+    if (b.labor && !b.unmanned && (frozen || !jobFields.openings(shop))) {
       activity(b).recruiting = w.day
       shop.reason = '新規の建造見積により要員を募集中'
     }
@@ -179,7 +180,7 @@ export function reviewYard(
   // automation reduces staffing needs; damage raises idle maintenance.
   const overhead =
     (0.55 * dock.level * (1 + b.damage)) /
-    (1 + 0.1 * (efficiencyGrade(methodTech(b, '造船所', f).automation) - 1))
+    (1 + 0.1 * (efficiencyGrade(jobFields.automation(methodTech(b, '造船所', f))) - 1))
   const plans = firmDecisions(b)
   const id = plans?.ids.造船所 ?? -1
   const aPlan = id >= 0 ? plans!.columns : undefined
@@ -212,8 +213,8 @@ export function reviewYard(
     if (a?.recruiting !== undefined) {
       if (
         w.day - a.recruiting <= 30 &&
-        (aPlan ? !aPlan.rate[id] : result.state === '休止') &&
-        (aPlan ? aPlan.workers[id] : result.workers) &&
+        (aPlan ? !aPlan.rate[id] : jobFields.state(result) === '休止') &&
+        (aPlan ? aPlan.workers[id] : jobFields.workers(result)) &&
         ((aPlan ? aPlan.losses[id] : branchFacts.losses(result)) < 24 || result.reserves > 0) &&
         yardPotential(b) > 0
       ) {
@@ -221,7 +222,7 @@ export function reviewYard(
           aPlan.rate[id] = nextRate(aPlan.rate[id], Action.recall)
           aPlan.action[id] = Action.recall
         } else {
-          result.state = '減産'
+          jobFields.setState(result, '減産')
           result.rate = 0.35
           result.reason = '要員採用後の試験操業'
         }
@@ -229,7 +230,7 @@ export function reviewYard(
       delete a.recruiting
     }
     if (a) a.cost = a.sales = 0
-    if (result.state === '閉鎖') dock.level = 0
+    if (jobFields.state(result) === '閉鎖') dock.level = 0
   }
   if (pending) pending.push(finish)
   else finish()

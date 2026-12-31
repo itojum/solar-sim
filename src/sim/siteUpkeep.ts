@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { efficiencyGrade } from '../data/efficiency'
 import { YEAR } from './core'
 import { plantSize } from './factories'
@@ -80,7 +81,7 @@ export function siteUpkeep(w: World, sites: Base[]) {
       +!!b.blockade,
       b.population,
       efficiencyGrade(
-        installedTech(b, 1, w.factions[b.ownerId]).automation ?? 1,
+        jobFields.automation(installedTech(b, 1, w.factions[b.ownerId])) ?? 1,
       ),
       b.reserves.metal,
       b.stock.energy,

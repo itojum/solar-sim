@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import {
   industryNames,
   productIndustry,
@@ -40,15 +41,15 @@ export function productivityClosing(w: World) {
     const b = w.bases[id]
     if (b.status === 'abandoned') continue
     // Subsistence output is included in agricultural value added. Growers
-    // occupy full-time posts outside the paid workforce.
+    // occupy full-time posts outside the paid jobFields.
     values[1] += (b.labor?.growers ?? 0) * 40 * (YEAR / 7)
     for (const name in b.businesses) {
       const x = b.businesses[name]
-      if (!x.workers) continue
+      if (!jobFields.workers(x)) continue
       const sector =
         staffGroups.get(name) ?? productIndustry[factoryItems(name)[0]] ?? 11
       if (x.hours == null) values[3 * sector + 2]++
-      else values[3 * sector + 1] += x.workers * x.hours * (YEAR / 7)
+      else values[3 * sector + 1] += jobFields.workers(x) * x.hours * (YEAR / 7)
     }
   }
   return values

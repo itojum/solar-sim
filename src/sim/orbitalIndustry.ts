@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { payOrbitService } from './orbitalOperator'
 import { orbitAccess } from './orbitalAccess'
@@ -17,7 +18,7 @@ export function metrologySite(w: World, b: Base) {
     !a ||
     !p ||
     !fab ||
-    fab.state !== '稼働' ||
+    jobFields.state(fab) !== '稼働' ||
     fab.arrears ||
     d.ownerId !== b.ownerId ||
     !w.factions[d.ownerId]?.budget ||

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { efficiencyGrade } from '../data/efficiency'
 import { localTech } from './localTech'
 import { boost, cruise } from '../orbit/drive'
@@ -75,7 +76,7 @@ export function costForLeg(
     nav = tech.navigation ?? 1
   const life = 1 - 0.135 * (tech.life - 1),
     construction = 1 - 0.1 * (build - 1)
-  const automation = 1 - 0.12 * (efficiencyGrade(tech.automation ?? 1) - 1)
+  const automation = 1 - 0.12 * (efficiencyGrade(jobFields.automation(tech) ?? 1) - 1)
   const industrial = 1 - 0.09 * ((tech.energy ?? 1) - 1)
   const mass =
     (m.payloadMass ?? (m.cargo ? payload(m.cargo) : 0)) +

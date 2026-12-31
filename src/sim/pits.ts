@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { investable } from './investmentCash'
 import { invest } from './investment'
@@ -63,11 +64,11 @@ export function growPit(
     (b.maintenancePaid ?? 1) < 1 ||
     b.status === 'declining' ||
     b.status === 'evacuating' ||
-    (x.state !== '稼働' && !(repeat && x.state === '減産')) ||
+    (jobFields.state(x) !== '稼働' && !(repeat && jobFields.state(x) === '減産')) ||
     x.rate < (repeat ? 0.8 : 1) ||
     x.arrears ||
     (!repeat && !(trend > 0)) ||
-    !((x.workers ?? 0) >= 0.8 * (x.openings ?? 0))
+    !((jobFields.workers(x) ?? 0) >= 0.8 * (jobFields.openings(x) ?? 0))
   )
     return
   // Only a mine that is busy and whose ore is carried away has a reason to grow.

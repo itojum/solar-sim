@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { available } from './importFunds'
 import type { Base } from './types'
 
@@ -10,7 +11,7 @@ function localPrice(b: Base, item: number, price: number) {
 export function exportLimit(b: Base, item: number, price: number) {
   const loss = localPrice(b, item, price) - price
   if (!(loss > 0)) return Infinity
-  const free = b.businesses?.商社?.state === '閉鎖' ? 0 : available(b)
+  const free = jobFields.state(b.businesses?.商社) === '閉鎖' ? 0 : available(b)
   return Math.max(0, (b.merchants ?? 0) + free) / loss
 }
 
@@ -32,7 +33,7 @@ export function postExport(
     margin < 0 &&
     gap > 0 &&
     b.businesses?.商社 &&
-    b.businesses.商社.state !== '閉鎖'
+    jobFields.state(b.businesses.商社) !== '閉鎖'
   ) {
     const draw = Math.min(gap, available(b))
     b.businesses.商社.reserves -= draw

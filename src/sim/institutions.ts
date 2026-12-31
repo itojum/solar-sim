@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { layOutInstitutions } from './shapes'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
@@ -55,7 +56,7 @@ export function underwriting(w: World, s: Ship) {
   if (s.kind !== 'cargo' || s.travel || !s.originId) return
   const b = w.bases[s.originId],
     x = b?.businesses?.[carrier]
-  if (!x || b.ownerId !== s.ownerId || x.arrears || x.state === '閉鎖') return
+  if (!x || b.ownerId !== s.ownerId || x.arrears || jobFields.state(x) === '閉鎖') return
   const a = accounts(b)
   let value =
     (s.contract?.procurement ?? s.quote?.procurement ?? 0) +
@@ -64,7 +65,7 @@ export function underwriting(w: World, s: Ship) {
   const rate = Math.min(0.35, 0.008 + 1.25 * (s.risk ?? 0) + 0.16 * a.risk)
   const coverable = Math.min(
     1,
-    (b.businesses?.['金融・保険']?.workers ?? 0) /
+    (jobFields.workers(b.businesses?.['金融・保険']) ?? 0) /
       Math.max(1, b.population * 0.001),
   )
   const limit = Math.min(
@@ -86,7 +87,7 @@ export function reportLoss(w: World, s: Ship) {
   a.losses++
   if (!s.cover) return
   const x = b.businesses?.[carrier]
-  if (x && x.state !== '閉鎖') {
+  if (x && jobFields.state(x) !== '閉鎖') {
     const payment = Math.min(s.cover.limit, a.pool)
     a.pool -= payment
     a.claims += payment
@@ -122,7 +123,7 @@ function credit(w: World, b: Base, a: Institutions) {
   if (loan) {
     const x = shops[loan.borrower],
       bank = shops[loan.lender]
-    if (x && bank && x.state !== '閉鎖' && bank.state !== '閉鎖') {
+    if (x && bank && jobFields.state(x) !== '閉鎖' && jobFields.state(bank) !== '閉鎖') {
       const interest = loan.balance * 0.0025
       const due = interest + loan.balance / Math.max(1, 36 - loan.months++)
       const paid = x.arrears ? 0 : Math.min(due, Math.max(0, x.reserves) * 0.08)
@@ -149,7 +150,7 @@ function credit(w: World, b: Base, a: Institutions) {
     branchFacts.profit(bank) <= 0 ||
     bank.arrears ||
     bank.subsidy ||
-    bank.state !== '稼働'
+    jobFields.state(bank) !== '稼働'
   )
     return
   for (const name in shops) {
@@ -160,7 +161,7 @@ function credit(w: World, b: Base, a: Institutions) {
       !firmCapacity ||
       x.arrears ||
       x.badDebt ||
-      x.state !== '減産' ||
+      jobFields.state(x) !== '減産' ||
       branchFacts.losses(x) > 5 ||
       x.reserves >= firmCapacity * 0.3
     )
@@ -193,7 +194,7 @@ export function institutions(w: World, b: Base, f: Faction) {
   if (a.autonomy) b.unrest = Math.max(0, b.unrest - 0.15)
   a.safety =
     localTech(b, f).medicine >= 2 &&
-    !!shops['医療']?.workers &&
+    !!jobFields.workers(shops['医療']) &&
     b.stock.energy > 0
   if (a.safety) b.damage = Math.max(0, b.damage - 0.0004)
   credit(w, b, a)
@@ -213,7 +214,7 @@ export function institutions(w: World, b: Base, f: Faction) {
   }
   if (
     !a.cohort &&
-    teacher?.workers &&
+    jobFields.workers(teacher) &&
     branchFacts.profit(employer) > 0 &&
     !employer.arrears &&
     b.labor?.unemployed
@@ -222,7 +223,7 @@ export function institutions(w: World, b: Base, f: Faction) {
     const count = Math.floor(
       Math.min(
         b.labor.unemployed * 0.025,
-        teacher.workers * 0.02,
+        jobFields.workers(teacher) * 0.02,
         (employer.reserves * 0.003) / fee,
         school.force - school.engineers - school.scientists - school.skilled,
       ),
@@ -238,7 +239,7 @@ export function institutions(w: World, b: Base, f: Faction) {
   // Compute infrastructure uses real components, power and qualified staff.
   const prior = a.ai
   const capacity = Math.min(
-    shops.情報通信?.workers ?? 0,
+    jobFields.workers(shops.情報通信) ?? 0,
     school.engineers,
     school.force * 0.002,
   )

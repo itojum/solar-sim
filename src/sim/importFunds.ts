@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import {
   quote,
@@ -52,7 +53,7 @@ function creditRoom(w: World, b: Base, net: number) {
   return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
 }
 export function canImport(w: World, b: Base) {
-  return b.businesses?.商社?.state !== '閉鎖' && cleared(w, b)
+  return jobFields.state(b.businesses?.商社) !== '閉鎖' && cleared(w, b)
 }
 
 // Re-entry funds the old deficit and operating buffer separately.

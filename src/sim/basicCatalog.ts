@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { laborEfficiency } from './staffingFactor'
 import data from '../data/economy.json'
 import { miningFacilities } from './mining'
@@ -35,7 +36,7 @@ export function basicRate(b: Base, i: number) {
   if (!facility?.level || facility.type !== basicName(b, i)) return 0
   const shop = b.businesses?.[facility.type]
   if (!shop) return 1
-  if (shop.state === '休止' || shop.state === '閉鎖') return 0
+  if (jobFields.state(shop) === '休止' || jobFields.state(shop) === '閉鎖') return 0
   return (
     Math.min(1, Math.max(0, shop.rate)) *
     laborEfficiency(b, facility.type) *

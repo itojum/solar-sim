@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base } from './types'
 import type { Branches, Register } from './firmBranches'
@@ -60,10 +61,10 @@ export function poolFirms(
         rows[i + 12] = x.openingSales ?? 0
         rows[i + 13] = x.turnoverTrend ?? x.revenue ?? 0
         // Workforce and installed capital.
-        rows[i + 14] = x.workers ?? 0
+        rows[i + 14] = jobFields.workers(x) ?? 0
         rows[i + 15] = x.strike ?? 0
-        rows[i + 16] = x.openings ?? 0
-        rows[i + 17] = x.trainedLimit ?? x.openings ?? 0
+        rows[i + 16] = jobFields.openings(x) ?? 0
+        rows[i + 17] = jobFields.trainedLimit(x) ?? jobFields.openings(x) ?? 0
         rows[i + 18] = x.hours ?? 0
         rows[i + 19] = x.capitalBase ?? 0
         rows[i + 20] = x.originalBase ?? 0
@@ -106,7 +107,7 @@ export function poolFirms(
     const at = ++i
     x.profit = data[at + 1]
     x.rate = data[at + 2]
-    x.state = x.rate === 1 ? '稼働' : x.rate > 0 ? '減産' : '休止'
+    jobFields.setState(x, x.rate === 1 ? '稼働' : x.rate > 0 ? '減産' : '休止')
     x.reason = first.reason
     x.investor = first.investor
     x.losses = data[at + 3]
@@ -119,17 +120,17 @@ export function poolFirms(
     x.earningsTrend = data[at + 11]
     x.openingSales = data[at + 12] || undefined
     x.turnoverTrend = data[at + 13]
-    x.workers = data[at + 14]
+    jobFields.setWorkers(x, data[at + 14])
     x.strike = data[at + 15]
-    x.openings = data[at + 16]
-    x.trainedLimit = data[at + 17]
+    jobFields.setOpenings(x, data[at + 16])
+    jobFields.setTrainedLimit(x, data[at + 17])
     x.hours = data[at + 18]
     x.capitalBase = data[at + 19]
     x.originalBase = data[at + 20]
     x.expansion = data[at + 21]
     x.delinquent = data[at + 22]
     x.arrears = data[at + 23]
-    x.wage = x.workers ? x.payroll / x.workers : undefined
+    x.wage = jobFields.workers(x) ? x.payroll / jobFields.workers(x) : undefined
     x.newHire = first.newHire
     // Keep optional fields absent if no branch has opened that account.
     for (const part of list) {
@@ -232,7 +233,7 @@ export function postFirms(
         rows[i + 2] = shop.payroll ?? 0
         rows[i + 3] = shop.arrears ?? 0
         rows[i + 4] = revenue ?? 0
-        rows[i + 5] = shop.workers ?? 0
+        rows[i + 5] = jobFields.workers(shop) ?? 0
         rows[i + 6] = ids.get(site)!
         i += branch
       }
@@ -281,7 +282,7 @@ export function postFirms(
       shop.capacity = data[at + 10]
       shop.losses = x.losses
       shop.newHire = x.newHire
-      shop.state = x.state
+      jobFields.setState(shop, jobFields.state(x))
       shop.reason = x.reason
       shop.rate = x.rate
       shop.earningsTrend = data[at + 11]

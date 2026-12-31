@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { operatingSites, workplaces } from './workplaces'
 import type { Base, World } from './types'
@@ -33,7 +34,7 @@ export function postWorkplaceAccounts(
   for (const site of sites) {
     const { shop: facility, plot: p } = site
     if (audit) facility.valueAdded = 0 - (facility.clientCost ?? 0)
-    if (facility.state === '閉鎖') continue
+    if (jobFields.state(facility) === '閉鎖') continue
     const profit = branchFacts.profit(facility)
     if (audit) {
       audit.payroll += (facility.payroll ?? 0) * (YEAR / 30)

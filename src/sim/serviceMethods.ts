@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { roll } from './core'
 import type { Base } from './types'
 import { toolsAt } from './workstations'
@@ -50,7 +51,7 @@ export function learnProcedures(
     !gear ||
     !a?.active ||
     !(a.spent > 0 && a.power > 0 && a.force > 0) ||
-    !x?.workers ||
+    !jobFields.workers(x) ||
     x.arrears ||
     !(load > 0) ||
     !(b.stock.energy > 0)

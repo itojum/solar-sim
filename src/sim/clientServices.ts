@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { operatingSites } from './workplaces'
 import { orbitalCrew } from './orbitalService'
@@ -78,9 +79,9 @@ export function reserveClients(
 
     if (
       x.newHire ||
-      x.state === '閉鎖' ||
-      x.state === '休止' ||
-      !x.workers ||
+      jobFields.state(x) === '閉鎖' ||
+      jobFields.state(x) === '休止' ||
+      !jobFields.workers(x) ||
       name === '大学' ||
       name === '研究所' ||
       name === '商社'
@@ -89,7 +90,7 @@ export function reserveClients(
       continue
     }
     const scale = Math.max(0, x.payroll ?? 0)
-    const level = gear?.levels.automation ?? 1
+    const level = jobFields.automation(gear?.levels) ?? 1
     const sales = Math.max(
       0,
       branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
@@ -137,7 +138,7 @@ export function reserveClients(
     const office =
       name === 'オフィス' || items[0] >= firstFactory
         ? 0
-        : (x.workers * b.labor.reference * 0.012 + 0.0015 * sales) / officeScale
+        : (jobFields.workers(x) * b.labor.reference * 0.012 + 0.0015 * sales) / officeScale
     const need = it + bank + office + license
     if (!(need > 0)) {
       x.serviceCoverage = undefined

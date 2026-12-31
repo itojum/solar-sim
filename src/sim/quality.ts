@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { substrateGrade } from './substrate'
 import { efficiencyGrade } from '../data/efficiency'
 import type { ProductionLine } from './products'
@@ -19,7 +20,7 @@ export function grade(b: Base, i: number, line?: ProductionLine) {
   let improvement = 0
   for (const k of fields)
     improvement +=
-      (k === 'automation' ? efficiencyGrade(gear.levels[k]) : gear.levels[k]) -
+      (k === 'automation' ? efficiencyGrade(jobFields.automation(gear.levels)) : gear.levels[k]) -
       1
   if (!improvement) return 1
   // Performance is embodied in newly produced lots only. A faster chip is

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { automationRate } from './automation'
 import { firmDecisions } from './firmBranches'
 import { addedLines } from './pitLines'
@@ -22,10 +23,10 @@ export function laborEfficiency(
   const lines = (condition + addedLines(b, x)) * equipmentRate(gear)
   if (!b.labor || b.unmanned) return lines
   if (!x) return 0
-  if (!x.openings || !x.workers) return 0
+  if (!jobFields.openings(x) || !jobFields.workers(x)) return 0
   const coverage = Math.min(
     1,
-    Math.min(x.workers, x.trainedLimit ?? Infinity) / x.openings,
+    Math.min(jobFields.workers(x), jobFields.trainedLimit(x) ?? Infinity) / jobFields.openings(x),
   )
   // Only missing work can be recovered. Each trained operator can
   // supervise at most one additional station, even in an advanced plant.
@@ -37,7 +38,7 @@ export function laborEfficiency(
     ? 0
     : automationRate(
         name,
-        gear?.levels.automation ?? b.labor.automation,
+        jobFields.automation(gear?.levels) ?? b.labor.automation,
         id === undefined ? x.robots?.share : plans!.columns.robotShare[id],
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated

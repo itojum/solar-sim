@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { clearRow } from './numericRows'
 import { operatingSites } from './workplaces'
 import { specialistShare } from './employment'
@@ -210,13 +211,13 @@ function distribute(
 export function workplace(b: Base, name: string) {
   const out = vector()
   const shop = b.businesses?.[name]
-  if (!shop?.workers) return out
+  if (!jobFields.workers(shop)) return out
   distribute(
     shop.manualShift
       ? 1
-      : (b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1),
+      : (jobFields.automation(b.equipment?.[name]?.levels) ?? b.labor?.automation ?? 1),
     name,
-    shop.workers,
+    jobFields.workers(shop),
     mainRole(name),
     shop.specialists ?? 0,
     out,
@@ -245,14 +246,14 @@ export function closeOccupations(b: Base) {
   clearRow(o.mismatch)
   o.education = generalEducation(b)
   for (const { name, shop: x, gear } of operatingSites(b)) {
-    if (x.state === '閉鎖') continue
-    const n = x.workers ?? 0
-    const open = Math.max(0, (x.openings ?? 0) - n)
+    if (jobFields.state(x) === '閉鎖') continue
+    const n = jobFields.workers(x) ?? 0
+    const open = Math.max(0, (jobFields.openings(x) ?? 0) - n)
     if (!n && !open) continue
     const role = mainRole(name)
     const level = x.manualShift
       ? 1
-      : (gear?.levels.automation ?? l.automation ?? 1)
+      : (jobFields.automation(gear?.levels) ?? l.automation ?? 1)
     if (n)
       distribute(
         level,
@@ -273,8 +274,8 @@ export function closeOccupations(b: Base) {
         Math.ceil(specialistShare(name, b) * open),
         o.vacancies,
       )
-    if (x.trainedLimit != null)
-      o.mismatch[role] += Math.max(0, n - x.trainedLimit)
+    if (jobFields.trainedLimit(x) != null)
+      o.mismatch[role] += Math.max(0, n - jobFields.trainedLimit(x))
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.

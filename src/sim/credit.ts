@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { regionalBooks } from './regionalBooks'
 import { bindLoan, loanBalance, newLoan, setLoanBalance } from './loanLedger'
 import { branchRow } from './branchLedger'
@@ -844,7 +845,7 @@ function service(
       bank.book[count++] = l
       continue
     }
-    if (!x || b.status === 'abandoned' || x.state === '閉鎖') {
+    if (!x || b.status === 'abandoned' || jobFields.state(x) === '閉鎖') {
       bank.writeOff += loanBalance(l)
       continue
     }
@@ -1020,7 +1021,7 @@ export function fundOperators(w: World) {
         f.mergedInto ||
         bank.crisis ||
         !x ||
-        x.state === '閉鎖' ||
+        jobFields.state(x) === '閉鎖' ||
         x.subsidy ||
         p.sharedBridge
       )
@@ -1133,7 +1134,7 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
     if (
       !x.payroll ||
       x.arrears ||
-      x.state === '閉鎖' ||
+      jobFields.state(x) === '閉鎖' ||
       !(x.stockChange && x.stockChange > 0)
     )
       continue
@@ -1155,7 +1156,7 @@ export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
   for (const { name, shop: x } of workplaces(b.businesses)) {
-    if (x.state === '閉鎖') {
+    if (jobFields.state(x) === '閉鎖') {
       if (x.arrears) dischargeWages(b, x)
       if (
         name === '商社' ||
@@ -1210,8 +1211,8 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
     if (
       !x ||
-      x.state === '閉鎖' ||
-      x.state === '休止' ||
+      jobFields.state(x) === '閉鎖' ||
+      jobFields.state(x) === '休止' ||
       x.rate < 0.65 ||
       x.arrears ||
       funded.has(name)
@@ -1744,7 +1745,7 @@ export function projectCredit(
   if (
     !opening &&
     (!x ||
-      x.state === '閉鎖' ||
+      jobFields.state(x) === '閉鎖' ||
       x.arrears ||
       !((branchFacts.earningsTrend(x) ?? 0) > 0))
   )
@@ -1809,7 +1810,7 @@ export function turnoverLimit(x: Business) {
   const monthly = branchFacts.turnoverTrend(x) ?? 0
   if (
     !(monthly > 0) ||
-    x.state === '閉鎖' ||
+    jobFields.state(x) === '閉鎖' ||
     x.badDebt ||
     branchFacts.losses(x) >= 9 ||
     (x.delinquent ?? 0) >= 3
@@ -1929,7 +1930,7 @@ export function fundUntilPayment(b: Base, f: Faction) {
     if (
       !x ||
       !x.rate ||
-      (x.state !== '稼働' && x.state !== '減産') ||
+      (jobFields.state(x) !== '稼働' && jobFields.state(x) !== '減産') ||
       b.enterpriseStock?.paid?.[i]
     )
       continue
@@ -2008,7 +2009,7 @@ export function advanceCargo(
     periods * ((x.payroll ?? 0) + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
-  if (need > 0 && !b.blockade && !old?.missed && x.state !== '閉鎖') {
+  if (need > 0 && !b.blockade && !old?.missed && jobFields.state(x) !== '閉鎖') {
     let emergency = Infinity
     if (bank.crisis) {
       const port = payments?.get(b)
@@ -2118,7 +2119,7 @@ function collectCargo(
 ) {
   if (!b || !x || b.status === 'abandoned') return false
   // The bank waits for the cargoes of a closed firm.
-  if (x.state === '閉鎖' && !hasCargo(b, factoryItems(l.name))) return false
+  if (jobFields.state(x) === '閉鎖' && !hasCargo(b, factoryItems(l.name))) return false
   let short
   if (payments) short = payments.cargo(l, x, bank)
   else {
@@ -2233,7 +2234,7 @@ function financeSites(w: World, active: Faction[], savers: Record<string, Savers
     let profit = 0,
       revenue = 0
     for (const { shop: x } of workplaces(b.businesses)) {
-      if (x.state === '閉鎖') continue
+      if (jobFields.state(x) === '閉鎖') continue
       profit += branchFacts.earningsTrend(x) ?? branchFacts.profit(x)
       revenue += branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0
     }

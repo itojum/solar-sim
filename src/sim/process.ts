@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { workplaces } from './workplaces'
 import { investable } from './investmentCash'
@@ -111,7 +112,7 @@ export function replacementDesk() {
     for (const name of names) size += plantSize(name)
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
-      const level = b.equipment?.[names[j]]?.levels.automation ?? 1
+      const level = jobFields.automation(b.equipment?.[names[j]]?.levels) ?? 1
       const id = plans?.ids[names[j]]
       const spare = level > 1 && x ? investable(x, 'renewal') : 0
       firms[j] =
@@ -132,9 +133,9 @@ export function replacementDesk() {
     budget[26] = (0.65 * total) / p.price[26]
     const net = b.businesses?.情報通信
     const automation = efficiencyGrade(
-      b.equipment?.情報通信?.levels.automation ?? 1,
+      jobFields.automation(b.equipment?.情報通信?.levels) ?? 1,
     )
-    if (net && net.state !== '閉鎖' && !net.arrears && automation > 1) {
+    if (net && jobFields.state(net) !== '閉鎖' && !net.arrears && automation > 1) {
       const data = Math.min(
         0.018 * investable(net, 'renewal'),
         0.07 * lines * (automation - 1) * net.rate,
@@ -148,7 +149,7 @@ export function replacementDesk() {
     for (const { name, shop: x } of workplaces(b.businesses)) {
       const id = plans?.ids[name]
       const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
-      if (x.state !== '閉鎖' && !x.arrears && x.reserves > payroll) {
+      if (jobFields.state(x) !== '閉鎖' && !x.arrears && x.reserves > payroll) {
         const wanted = id === undefined
           ? robotOrder(b, name, x)
           : plans!.robotOrder(id, name, methodAutomation(b, name, 1))
@@ -180,9 +181,9 @@ export function replacementDesk() {
       const previousSales = x.openingSales ?? branchFacts.revenue(x)
       if (
         !previousSales ||
-        !(id === undefined ? x.workers : plans!.columns.workers[id]) ||
+        !(id === undefined ? jobFields.workers(x) : plans!.columns.workers[id]) ||
         x.arrears ||
-        x.state === '閉鎖' ||
+        jobFields.state(x) === '閉鎖' ||
         name === '研究所' ||
         name === '大学'
       )

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { regionalBooks } from './regionalBooks'
 import type { GroundIndex } from './groundIndex'
 import { writeStore } from './orderBook'
@@ -266,7 +267,7 @@ export function dockCeiling(
     w.day - prospect.day > 90 ||
     i < 34 ||
     i > 36 ||
-    to.businesses?.造船所?.state !== '閉鎖' ||
+    jobFields.state(to.businesses?.造船所) !== '閉鎖' ||
     to.facilities[5]?.level
   )
     return normal

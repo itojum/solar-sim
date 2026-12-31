@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base, Business, World } from './types'
 import type { Company, BranchRight } from './companies'
@@ -65,7 +66,7 @@ function funds(d: Float64Array, k: number, x?: Business) {
   d[k + 5] = x?.advanced ?? 0
   d[k + 6] = x?.float ?? 0
   d[k + 7] = Number(
-    !!(x?.arrears || x?.wageClaim || x?.subsidy || x?.state === '閉鎖'),
+    !!(x?.arrears || x?.wageClaim || x?.subsidy || jobFields.state(x) === '閉鎖'),
   )
 }
 
@@ -280,11 +281,11 @@ export function leavePlot(
     rows.set(
       [
         Number(!!operator && operator.bank === branch?.bank),
-        e?.workers ?? 0,
+        jobFields.workers(e) ?? 0,
         e?.payroll ?? 0,
         e?.arrears ?? 0,
         e?.delinquent ?? 0,
-        heir?.workers ?? 0,
+        jobFields.workers(heir) ?? 0,
         heir?.payroll ?? 0,
         heir?.arrears ?? 0,
         heir?.delinquent ?? 0,
@@ -321,7 +322,7 @@ export function leavePlot(
   postLoan(d, 14, operator)
   postLoan(d, 17, branch)
   if (e && heir) {
-    heir.workers = d[25]
+    jobFields.setWorkers(heir, d[25])
     heir.payroll = d[26]
     heir.arrears = d[27]
     if (e.arrears) heir.delinquent = d[28]

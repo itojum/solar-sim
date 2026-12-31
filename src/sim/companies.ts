@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { acquireBusinesses, annualReview } from './reorganizationWasm'
 import { leavePlot, purchase } from './companyRightsWasm'
@@ -237,7 +238,7 @@ function settleBranchesTS(w: World, f: Company) {
     const valid =
       p.last === w.day &&
       x &&
-      x.state !== '閉鎖' &&
+      jobFields.state(x) !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
     if (valid && !l.stopped) {
@@ -309,7 +310,7 @@ export function feeRecipient(w: World, f: Company) {
   const payable =
     origin &&
     h.status !== 'abandoned' &&
-    origin.state !== '閉鎖' &&
+    jobFields.state(origin) !== '閉鎖' &&
     allowed(w, f, h)
   return payable ? origin : undefined
 }

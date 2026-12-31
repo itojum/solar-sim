@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { academyFields } from './shapes'
 import { workplaces } from './workplaces'
@@ -269,13 +270,13 @@ export function settleAcademy(b: Base, automationStudies = 1) {
   const lab = b.businesses!.研究所,
     school = b.businesses!.大学
   a.researchers = Math.min(
-    lab.workers ?? 0,
-    lab.trainedLimit ?? Infinity,
+    jobFields.workers(lab) ?? 0,
+    jobFields.trainedLimit(lab) ?? Infinity,
     lab.jobs ?? Infinity,
   )
   a.faculty = Math.min(
-    school.workers ?? 0,
-    school.trainedLimit ?? Infinity,
+    jobFields.workers(school) ?? 0,
+    jobFields.trainedLimit(school) ?? Infinity,
     school.jobs ?? Infinity,
   )
   const staff = a.researchers + a.faculty
@@ -319,15 +320,15 @@ export function settleAcademy(b: Base, automationStudies = 1) {
     x.reserves = 0
     branchFacts.setLosses(x, 0)
     branchFacts.setProfit(x, 0)
-    x.rate = x.jobs ? Math.min(1, x.workers! / x.jobs) * a.uptime : 0
-    x.state = !x.rate ? '休止' : x.rate < 0.99 ? '減産' : '稼働'
+    x.rate = x.jobs ? Math.min(1, jobFields.workers(x)! / x.jobs) * a.uptime : 0
+    jobFields.setState(x, !x.rate ? '休止' : x.rate < 0.99 ? '減産' : '稼働')
     x.reason = !x.jobs
       ? '資格者または研究予算が不足'
       : !use
         ? '電力・設備の復旧待ち'
         : a.uptime < 0.99
           ? '電力・電子部品・設備に制約'
-          : x.workers! < x.jobs
+          : jobFields.workers(x)! < x.jobs
             ? '人材を募集中'
             : '研究予算から運営費を支給'
   }

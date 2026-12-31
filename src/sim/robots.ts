@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { maxEfficiency } from '../data/efficiency'
 import { betweenRatio } from './automation'
@@ -52,10 +53,10 @@ export function robotShare(
 
 // Units a workplace would install this period at a price it can earn back.
 export function robotOrder(b: Base, name: string, x: Business) {
-  if (!x.openings || x.workers === undefined || x.arrears || !x.wage) return 0
+  if (!jobFields.openings(x) || jobFields.workers(x) === undefined || x.arrears || !x.wage) return 0
   // No vacancy and no existing cells to replace.
-  if (!x.robots && x.workers >= x.openings) return 0
-  return robotDemand(robotLimit(name, methodAutomation(b, name, 1)), x.openings, x.workers, staffPerRobot(x),
+  if (!x.robots && jobFields.workers(x) >= jobFields.openings(x)) return 0
+  return robotDemand(robotLimit(name, methodAutomation(b, name, 1)), jobFields.openings(x), jobFields.workers(x), staffPerRobot(x),
     x.robots?.units ?? 0, x.robots?.share ?? 0)
 }
 
@@ -72,7 +73,7 @@ export function robotDemand(
 // An empty post costs the firm what its staff earn for it beyond supplies,
 // which exceeds the wage in a business that turns customers away.
 export function robotWorth(x: Business) {
-  return robotValue(staffPerRobot(x), x.workers ?? 0, x.wage ?? 0,
+  return robotValue(staffPerRobot(x), jobFields.workers(x) ?? 0, x.wage ?? 0,
     x.payroll ?? 0, branchFacts.profit(x))
 }
 
@@ -94,7 +95,7 @@ export function installRobots(x: Business, units: number, value: number) {
 export function wearRobots(x: Business, wear: number, shock: number) {
   const r = x.robots
   if (!r) return 0
-  const left = x.state === '閉鎖' ? 0 : (1 - shock) * (1 - robotWear * wear)
+  const left = jobFields.state(x) === '閉鎖' ? 0 : (1 - shock) * (1 - robotWear * wear)
   const lost = r.value * (1 - left)
   r.units *= left
   r.value *= left

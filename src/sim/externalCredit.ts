@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { merchantLoan } from './credit'
 import { purchaseInput, commitPurchase } from './shippingCreditWasm'
@@ -102,7 +103,7 @@ export function externalOffer(
   const desk = from.businesses?.商社
   if (
     !desk ||
-    desk.state === '閉鎖' ||
+    jobFields.state(desk) === '閉鎖' ||
     desk.arrears ||
     trust < 0 ||
     (from.merchants ?? 0) < 0 ||
@@ -231,7 +232,7 @@ export function closeExternal(w: World) {
           creditor?.businesses?.商社 &&
           creditor.status !== 'abandoned' &&
           creditor.ownerId === country(w, d.seller).id &&
-          creditor.businesses.商社.state !== '閉鎖'
+          jobFields.state(creditor.businesses.商社) !== '閉鎖'
         )
           creditor.businesses.商社.reserves += paid
         else {
@@ -254,7 +255,7 @@ export function closeExternal(w: World) {
         const x = w.bases[d.from]?.businesses?.商社
         if (
           x &&
-          x.state !== '閉鎖' &&
+          jobFields.state(x) !== '閉鎖' &&
           w.bases[d.from].ownerId === country(w, d.seller).id
         ) {
           branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + d.balance)
@@ -332,7 +333,7 @@ function settleCreditors(
         } else {
           const from = w.bases[d.from],
             x = from?.businesses?.商社
-          if (x && x.state !== '閉鎖' && from.ownerId === f.id) {
+          if (x && jobFields.state(x) !== '閉鎖' && from.ownerId === f.id) {
             firm = account(x, x.reserves, (v) => (x.reserves = v), x)
             if (from.status !== 'abandoned') payee = firm
           }
@@ -420,7 +421,7 @@ function appendTerms(
     x?.reserves ?? 0,
     x?.payroll ?? 0,
     x?.arrears ?? 0,
-    +(!x || x.state === '閉鎖'),
+    +(!x || jobFields.state(x) === '閉鎖'),
     price,
     from.plant?.salePrice?.[item] || from.plant?.price[item] || price,
     to.office?.last?.sales ?? 0,

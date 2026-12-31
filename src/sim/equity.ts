@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { relationKey } from './core'
 import { marketAccess } from './tradeAccess'
@@ -159,7 +160,7 @@ export function payFunds(w: World, b: Base) {
         }
       } else {
         const firm = recipient?.businesses?.[owner]
-        if (firm && firm.state !== '閉鎖') {
+        if (firm && jobFields.state(firm) !== '閉鎖') {
           firm.reserves += amount
           continue
         }

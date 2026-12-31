@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import { merchantLoan, type Bank } from './credit'
 import { START_DAY, YEAR } from './core'
@@ -52,7 +53,7 @@ export function purchaseInput(
     x?.payroll ?? 0,
     x?.arrears ?? 0,
     day,
-    +(x?.state === '閉鎖'),
+    +(jobFields.state(x) === '閉鎖'),
     +legacy,
     +(!bank || !!b.blockade),
     old?.imports?.length ?? 0,

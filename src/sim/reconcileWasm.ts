@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { serviceIndustry, productIndustry } from '../data/industries'
 import type { liveWorld } from '../wasm/live'
 import type { Accounts } from './accounts'
@@ -138,8 +139,8 @@ export function reconcileLedger(
           : 0
       for (const { name, shop: x } of shops) {
         row[k++] = 0 - (x.clientCost ?? 0)
-        row[k++] = x.state === '閉鎖' ? 0 : (x.payroll ?? 0)
-        row[k++] = x.state === '閉鎖' ? 0 : x.profit
+        row[k++] = jobFields.state(x) === '閉鎖' ? 0 : (x.payroll ?? 0)
+        row[k++] = jobFields.state(x) === '閉鎖' ? 0 : x.profit
         row[k++] = delivered * (office?.requests?.[name] ?? 0)
       }
       const stocks = (p.openingStock ??= Array.from(p.stock))

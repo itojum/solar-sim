@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { liveWorld } from '../wasm/live'
 import type { Base, World } from './types'
 import { staffingRatio } from './automation'
@@ -30,7 +31,7 @@ export function matchOffices(live: Live, w: World, sites: Base[]) {
         x = b.businesses?.オフィス,
         m = b.serviceMarket?.情報通信
       const power = b.stock.energy > 0
-      const active = x && x.state !== '閉鎖' && b.labor && power
+      const active = x && jobFields.state(x) !== '閉鎖' && b.labor && power
       rows[k] = countries.get(b.ownerId)!
       rows[k + 1] = bodies.get(b.bodyId)!
       rows[k + 2] = o.demand
@@ -45,8 +46,8 @@ export function matchOffices(live: Live, w: World, sites: Base[]) {
       rows[k + 11] = x?.expansion ?? 0
       rows[k + 12] = staffingRatio('オフィス', methodAutomation(b, 'オフィス', 1))
       rows[k + 13] = x?.robots?.share ?? 0
-      rows[k + 14] = active ? (x.workers ?? 0) : 0
-      rows[k + 15] = x?.trainedLimit ?? Infinity
+      rows[k + 14] = active ? (jobFields.workers(x) ?? 0) : 0
+      rows[k + 15] = jobFields.trainedLimit(x) ?? Infinity
       rows[k + 16] = b.plots?.オフィス?.active ?? 1
       rows[k + 17] = x?.strike ?? 0
       rows[k + 18] = b.damage
@@ -113,7 +114,7 @@ export function settleOffices(
     payLocals(b, data[k + 5])
     x.losses = data[k + 4]
     x.rate = data[k + 9]
-    x.state = !x.rate ? '休止' : x.rate < 1 ? '減産' : '稼働'
+    jobFields.setState(x, !x.rate ? '休止' : x.rate < 1 ? '減産' : '稼働')
     x.reason = reasons[data[k + 10]]
     k = postCash(data, k + 11, b, x)
     k = postPayroll(data, k, b)

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Business } from './types'
 import type { Lot, Workshop } from './plots'
 import { investable } from './investmentCash'
@@ -42,7 +43,7 @@ export function inheritBranch(p: Workshop, l: Operator) {
   if (!x) return
   const e = l.employer
   x.reserves += e.reserves
-  x.workers = (x.workers ?? 0) + (e.workers ?? 0)
+  jobFields.setWorkers(x, (jobFields.workers(x) ?? 0) + (jobFields.workers(e) ?? 0))
   x.payroll = (x.payroll ?? 0) + (e.payroll ?? 0)
   x.arrears = (x.arrears ?? 0) + (e.arrears ?? 0)
   if (e.arrears) x.delinquent = Math.max(x.delinquent ?? 0, e.delinquent ?? 0)

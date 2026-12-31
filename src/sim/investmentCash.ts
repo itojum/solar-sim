@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import type { Base, Business } from './types'
 import { material } from './materialId'
@@ -7,7 +8,7 @@ export function investable(
   x: Business,
   purpose: 'expansion' | 'renewal' = 'expansion',
 ) {
-  if (x.arrears || x.wageClaim || x.subsidy || x.state === '閉鎖') return 0
+  if (x.arrears || x.wageClaim || x.subsidy || jobFields.state(x) === '閉鎖') return 0
   // Recurring equipment orders already have per-period spending limits.
   const buffer =
     purpose === 'expansion' ? 0.45 * (branchFacts.capacity(x) ?? 0) : 0

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { earnYears } from './pension'
 import { efficiencyGrade } from '../data/efficiency'
 import { environments } from '../data/environments'
@@ -55,7 +56,7 @@ export function mortality(
   const injury =
     0.00009 *
     industry *
-    (1 - 0.17 * (efficiencyGrade(tech.automation) - 1)) *
+    (1 - 0.17 * (efficiencyGrade(jobFields.automation(tech)) - 1)) *
     (1 + b.damage * 3)
   // Public measures help even without a visit. Treatment requires local
   // equipment, visits and medication. Medicines cannot replace a consultation.

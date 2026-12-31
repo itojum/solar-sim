@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { branchRow, present } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { isContractor } from './contractWork'
@@ -97,7 +98,7 @@ export function methodGroups(name: string) {
 }
 
 export function methodAutomation(b: Base, name: string, fallback: number) {
-  return b.equipment?.[name]?.levels.automation ?? fallback
+  return jobFields.automation(b.equipment?.[name]?.levels) ?? fallback
 }
 export function methodTech(b: Base, name: string, f: Faction) {
   return b.equipment?.[name]?.levels ?? localTech(b, f)
@@ -139,12 +140,12 @@ export function methodAdoption(b: Base, branch: Tech, requiredLevel: number) {
     for (const name in b.equipment) {
       if (!methodGroups(name).includes(branch)) continue
       const shop = b.businesses?.[name]
-      if (shop?.state === '閉鎖') continue
+      if (jobFields.state(shop) === '閉鎖') continue
       const units = (b.industry ?? 1) * plantLines(b, shop)
       total += units
       if (
-        b.equipment[name].levels[branch] >= requiredLevel &&
-        shop?.state !== '休止'
+        jobFields.level(b.equipment[name].levels, branch) >= requiredLevel &&
+        jobFields.state(shop) !== '休止'
       )
         operating +=
           units *
@@ -230,7 +231,7 @@ function quote(
   const groups = methodGroups(name)
   let pending = false
   for (const t of groups) {
-    if (known[t] > x.levels[t]) {
+    if (known[t] > jobFields.level(x.levels, t)) {
       pending = true
       break
     }
@@ -267,18 +268,18 @@ function quote(
   let gain = -Infinity
   const breakageRate = Math.max(0, profit / n)
   const shortage = Math.min(value, orders / n)
-  const vacancy = s.openings
-    ? Math.max(0, 1 - (s.workers ?? 0) / s.openings)
+  const vacancy = jobFields.openings(s)
+    ? Math.max(0, 1 - (jobFields.workers(s) ?? 0) / jobFields.openings(s))
     : 0
   for (const branch of groups) {
-    const level = x.levels[branch] + 1
+    const level = jobFields.level(x.levels, branch) + 1
     if (known[branch] < level) continue
     const robotic = branch === 'automation'
     const era = eraOf(branch, level)
     const pilot = era >= 3
     const months = sectionMonths(branch, level)
     const sections = conversionSections(
-      b.unmanned ? 0 : (s.workers ?? 0),
+      b.unmanned ? 0 : (jobFields.workers(s) ?? 0),
       level,
       branch,
     )
@@ -344,7 +345,7 @@ function delay(b: Base, s: Business, r: Retrofit, share: number) {
     const needed = Math.ceil(
       (s.jobs ?? 0) * 0.02 * (eraOf(r.branch, r.level) - 1),
     )
-    if (!s.workers || qualified < needed) return '技術者・操業要員不足'
+    if (!jobFields.workers(s) || qualified < needed) return '技術者・操業要員不足'
   }
   if (b.stock.energy < r.power * share + 0.22 * b.reserves.energy)
     return '操業電力の確保待ち'
@@ -356,7 +357,7 @@ function delay(b: Base, s: Business, r: Retrofit, share: number) {
 function fullyUpgraded(name: string, x: Equipment) {
   // Every method group includes automation. Reject the common unfinished
   // case without enumerating the technology group or allocating a callback.
-  if (x.levels.automation !== maxLevel('automation')) return false
+  if (jobFields.automation(x.levels) !== maxLevel('automation')) return false
   for (const t of methodGroups(name))
     if (t !== 'automation' && x.levels[t] !== maxLevel(t)) return false
   return true
@@ -372,7 +373,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   for (const name in b.businesses) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
     const s = b.businesses[name]
-    if (s.state === '閉鎖') {
+    if (jobFields.state(s) === '閉鎖') {
       const learned = gear[name]?.procedures
       if (b.academy && learned && learned > 1) {
         const archive = (b.academy.archive ??= {})
@@ -382,7 +383,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       if (b.methodHistory?.[name] !== undefined) delete b.methodHistory[name]
       continue
     }
-    if (s.state === '休止' || !s.rate) continue
+    if (jobFields.state(s) === '休止' || !s.rate) continue
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
@@ -449,7 +450,7 @@ function installSection(
     b.damage < 0.3 &&
     b.stock.energy > 0.22 * b.reserves.energy &&
     b.stock.metal > 0.15 * b.reserves.metal &&
-    (s.reserves < bill || (s.arrears ?? 0) > 0 || !s.workers) &&
+    (s.reserves < bill || (s.arrears ?? 0) > 0 || !jobFields.workers(s)) &&
     (s.arrears ?? 0) < (branchFacts.capacity(s) ?? 0) * 2
   )
     sponsorYard(b, s, bill)
@@ -477,7 +478,8 @@ function installSection(
     x.reason = r.pilot && r.done < 1 ? '実証試験中' : '設備改修中'
     return
   }
-  x.levels[r.branch] = r.level
+  if (r.branch === 'automation') jobFields.setAutomation(x.levels, r.level)
+  else x.levels[r.branch] = r.level
   // A completed controls retrofit replaces one generation of older tools.
   if (
     r.branch === 'automation' &&

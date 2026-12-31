@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { companyBudget } from './companyCapital'
 import type { Company } from './companies'
 import { relationKey } from './core'
@@ -58,7 +59,7 @@ function account(w: World, key: Investor) {
   const shop = port?.businesses?.商社
   const budget = w.factions[id]?.budget
   if (kind === 'merchant') {
-    if (!shop || shop.state === '閉鎖' || port.status === 'abandoned') return
+    if (!shop || jobFields.state(shop) === '閉鎖' || port.status === 'abandoned') return
     return {
       country: port.ownerId,
       cash: shop.reserves,

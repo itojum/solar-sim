@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { payOrbitService } from './orbitalOperator'
 import { orbitAccess } from './orbitalAccess'
@@ -68,7 +69,7 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
   const old = previous && p?.businesses?.[previous]
   if (
     a.payer === 'private' &&
-    (!old || old.state === '閉鎖' || old.reserves <= 0)
+    (!old || jobFields.state(old) === '閉鎖' || old.reserves <= 0)
   )
     a.defaults++
   delete a.tenant
@@ -95,7 +96,7 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
   }[] = []
   for (const tenant of Object.keys(uses) as Tenant[]) {
     const shop = p.businesses?.[tenant]
-    if (!shop || shop.state !== '稼働' || branchFacts.profit(shop) <= 0)
+    if (!shop || jobFields.state(shop) !== '稼働' || branchFacts.profit(shop) <= 0)
       continue
     const jobs = Math.min(20, Math.floor((shop.jobs ?? 0) * 0.01))
     if (!jobs) continue
@@ -119,7 +120,7 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
       f.values.military,
       w.wars.some((x) => x.attacker === f.id || x.defender === f.id),
     ],
-    ['研究所', f.values.science, !!p.businesses?.研究所?.workers],
+    ['研究所', f.values.science, !!jobFields.workers(p.businesses?.研究所)],
     ['住宅', f.values.welfare, p.population >= p.capacity],
   ]
   for (const [tenant, priority, needed] of policy)
