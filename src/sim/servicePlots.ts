@@ -171,8 +171,10 @@ export function syncEmployers(p: Workshop, x: Business, w?: World, b?: Base) {
   }
 }
 
-export function serviceDispute(x: Business, prior: number, p?: Workshop) {
-  if (!p || p.item < -1 || p.lots.length < 2) return dispute(x, prior)
+export function serviceDispute(
+  x: Business, prior: number, p?: Workshop, row = jobFields.workplaceRow(x),
+) {
+  if (!p || p.item < -1 || p.lots.length < 2) return dispute(x, prior, row)
   const lots: Operator[] = p.lots
   sync(lots, x)
   assign(lots, prior)
@@ -185,8 +187,8 @@ export function serviceDispute(x: Business, prior: number, p?: Workshop) {
     departures += quits
     if (p.item === -1 || !l.stopped) idle += e.workers! * (e.strike ?? 0)
   }
-  jobFields.setPay(x, 'quits', departures)
-  jobFields.setPay(x, 'strike', departures < prior ? idle / (prior - departures) : 0)
+  jobFields.setPay(x, 'quits', departures, row)
+  jobFields.setPay(x, 'strike', departures < prior ? idle / (prior - departures) : 0, row)
   return departures
 }
 
@@ -208,7 +210,7 @@ export function serviceStaff(b: Base, name: Service, x: Business) {
   const limit = row ? row.columns.trainedLimit[row.id] : (x.trainedLimit ?? Infinity)
   const trained = Math.min(workers, limit)
   if (!p || p.item !== -1 || p.lots.length < 2)
-    return trained * (1 - (jobFields.strike(x) ?? 0))
+    return trained * (1 - (row ? row.columns.strike[row.id] : (x.strike ?? 0)))
   const lots: Operator[] = p.lots
   sync(lots, x)
   assign(lots, workers)

@@ -52,6 +52,8 @@ export let employmentRevision = 0
 const position = Symbol('workplace row')
 type Row = { id: number; columns: Columns; gear?: Equipment; levels?: Levels }
 type View = { [position]: Row }
+export const hasWorkers = 1
+export const hasOpenings = 2
 export const hasTrainingLimit = 4
 
 export function workplaceRow(shop: Business) {
@@ -60,7 +62,7 @@ export function workplaceRow(shop: Business) {
 
 // Low four bits belong to workers, openings, trainedLimit and automation.
 // A missing amount has a zero cell so additive loops need no presence test.
-const payFlags = {
+export const payFlags = {
   wage: 1 << 4,
   payroll: 1 << 5,
   specialists: 1 << 6,
@@ -91,10 +93,14 @@ export function setPay<T extends number | undefined>(
     return value
   }
   const { columns, id } = row
-  if (!(key in shop)) shop[key] = undefined
+  const mask = payFlags[key]
   columns[key][id] = value ?? 0
-  if (value === undefined) columns.present[id] &= ~payFlags[key]
-  else columns.present[id] |= payFlags[key]
+  // A present cell already owns its serialization slot. Do not probe the
+  // object or rewrite the presence word for a numeric update.
+  if (!(columns.present[id] & mask)) {
+    if (!(key in shop)) shop[key] = undefined
+    if (value !== undefined) columns.present[id] |= mask
+  } else if (value === undefined) columns.present[id] &= ~mask
   return value
 }
 
@@ -106,10 +112,13 @@ export function postPayroll(shop: Business, due: number, row: Row | undefined) {
     return
   }
   const { columns, id } = row
-  if (!('payroll' in shop)) shop.payroll = undefined
-  if (!('disbursed' in shop)) shop.disbursed = undefined
+  const mask = payFlags.payroll | payFlags.disbursed
+  if ((columns.present[id] & mask) !== mask) {
+    if (!('payroll' in shop)) shop.payroll = undefined
+    if (!('disbursed' in shop)) shop.disbursed = undefined
+    columns.present[id] |= mask
+  }
   columns.payroll[id] = columns.disbursed[id] = due
-  columns.present[id] |= payFlags.payroll | payFlags.disbursed
 }
 
 // Standalone sites, lots and pooled accounts can be used without an index.
@@ -241,7 +250,7 @@ export function workers(shop?: Business) {
   const row = (shop as Business & Partial<View>)?.[position]
   if (!row) return shop?.workers
   const { columns, id } = row
-  return columns.present[id] & 1 ? columns.workers[id] : undefined
+  return columns.present[id] & hasWorkers ? columns.workers[id] : undefined
 }
 
 export function setWorkers(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
@@ -249,8 +258,8 @@ export function setWorkers(shop: Business, value: number | undefined, row = work
     const { columns, id } = row
     if (value !== undefined && !('workers' in shop)) shop.workers = undefined!
     columns.workers[id] = value ?? 0
-    if (value === undefined) columns.present[id] &= ~1
-    else columns.present[id] |= 1
+    if (value === undefined) columns.present[id] &= ~hasWorkers
+    else columns.present[id] |= hasWorkers
   } else shop.workers = value
   return value
 }
@@ -259,7 +268,7 @@ export function openings(shop?: Business) {
   const row = (shop as Business & Partial<View>)?.[position]
   if (!row) return shop?.openings
   const { columns, id } = row
-  return columns.present[id] & 2 ? columns.openings[id] : undefined
+  return columns.present[id] & hasOpenings ? columns.openings[id] : undefined
 }
 
 export function setOpenings(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
@@ -267,8 +276,8 @@ export function setOpenings(shop: Business, value: number | undefined, row = wor
     const { columns, id } = row
     if (value !== undefined && !('openings' in shop)) shop.openings = undefined!
     columns.openings[id] = value ?? 0
-    if (value === undefined) columns.present[id] &= ~2
-    else columns.present[id] |= 2
+    if (value === undefined) columns.present[id] &= ~hasOpenings
+    else columns.present[id] |= hasOpenings
   } else shop.openings = value
   return value
 }
