@@ -29,18 +29,19 @@ export function tradeMargins(d: Deal) {
 
 // Volumes are the margins deflated by consumer prices, as for research. A
 // quantity of "trade" has no unit that can be compared across goods.
-export function marginPoster(
+export function marginPoster<T>(
   w: World,
   prices: ReturnType<typeof realPrices>,
-  deflators = new Map<Base, number>(),
+  deflators: Map<Base, number>,
+  post: (row: T, output: number, inputs: number, real: number) => Accounts,
 ) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
   // carry the index across closings, including a repeat on the same day.
   return (
     b: Base,
-    f: Accounts,
-    body: Accounts,
+    nation: T,
+    body: T,
     output: number,
     inputs: number,
   ) => {
@@ -55,9 +56,10 @@ export function marginPoster(
     chain.volume[tradeIndex] += volume
     chain.value[tradeIndex] += net
     const real = volume * prices.trade
-    record(b.accounts!, output, inputs, real)
-    record(f, output, inputs, real)
-    record(body, output, inputs, real)
+    sector(record(b.accounts!, output, inputs, real), real)
+    const f = post(nation, output, inputs, real)
+    sector(f, real)
+    sector(post(body, output, inputs, real), real)
     if (f.audit) {
       f.audit.operating += net * annual
       f.audit.surplus += net * annual
@@ -70,7 +72,7 @@ export function bookMargins(
   prices: ReturnType<typeof realPrices>,
   deflators = new Map<Base, number>(),
 ) {
-  const post = marginPoster(w, prices, deflators)
+  const post = marginPoster(w, prices, deflators, record)
   const receipts = w.unposted ?? []
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
@@ -110,6 +112,10 @@ function record(a: Accounts, output: number, inputs: number, real: number) {
   a.real += real * annual
   a.tradeOutput = (a.tradeOutput ?? 0) + output * annual
   a.tradeInputs = (a.tradeInputs ?? 0) + inputs * annual
+  return a
+}
+
+function sector(a: Accounts, real: number) {
   const sectors = (a.sectors ??= Array<number>(12).fill(0))
   sectors[commerce] += real * annual
 }

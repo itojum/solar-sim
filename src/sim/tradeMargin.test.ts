@@ -133,3 +133,26 @@ it('posts third-party haulage once and resets the aggregate columns on reclose',
   expect(buyer.accounts!.customs).toBe(0)
   expect(buyer.accounts!.incoming[21]).toBe(0)
 })
+
+it('publishes plain independent statements even without receipts', () => {
+  const { w, a, b } = pair()
+  const nation = w.factions[a.ownerId]
+  const before = nation.accounts!
+  const saved = structuredClone(before)
+  bookSale(w, a, b, 21, 5, 16, 60, a.ownerId, 0, 0, undefined, 1, 50, 4)
+  closeAccounts(w)
+  expect(before).toEqual(saved)
+  for (const account of [nation.accounts!, w.bodyAccounts![a.bodyId]]) {
+    expect(account.exports).toBeGreaterThan(0)
+    expect(Object.getOwnPropertyDescriptor(account, 'exports')?.value).toBe(account.exports)
+    expect(Object.getOwnPropertySymbols(account)).toHaveLength(0)
+  }
+  const restored = structuredClone(w)
+  closeAccounts(w)
+  closeAccounts(restored)
+  expect(nation.accounts!).toEqual(restored.factions[a.ownerId].accounts)
+  expect(w.bodyAccounts).toEqual(restored.bodyAccounts)
+  expect(nation.accounts!.residents).toBeGreaterThan(0)
+  expect(nation.accounts!.gdp).toBe(saved.gdp)
+  expect(nation.accounts!.tradeOutput).toBeUndefined()
+})

@@ -54,7 +54,8 @@ import { reclaimDurables } from './scrap'
 import { payFunds } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
-import { reconcile, type Audit } from './nationalAccounts'
+import { reconcileLedger } from './reconcileWasm'
+import { ledger, reconcile, type Audit } from './nationalAccounts'
 import { openJournal, postJournal } from './tradeJournal'
 import { linkYear, realPrices, recordVolumes } from './chain'
 import { blend, realUnits } from './quality'
@@ -983,7 +984,7 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
   const index = baseIndex(w)
-  const journal = live ? undefined : openJournal(w, index.byBody.size, line)
+  const journal = live ? undefined : openJournal(w, index.byBody.size, blank)
   for (const id in w.factions) {
     const f = w.factions[id]
     if (!f.mergedInto) f.accounts = journal ? journal.add(journal.nations, id) : blank()
@@ -998,12 +999,12 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
     const a = (b.accounts = blank()),
       p = b.plant
     if (b.status === 'abandoned') continue
-    const f = w.factions[b.ownerId].accounts!
     a.residents = b.unmanned ? 0 : b.population
     if (live) sites.push(b)
     else {
-      f.residents! += a.residents
-      body.residents! += a.residents
+      const { sums, nations, bodies } = journal!
+      sums.residents[nations[b.ownerId]] += a.residents
+      sums.residents[bodies[b.bodyId]] += a.residents
     }
     if (!p) continue
     // The commercial ledger has settled. Only now add own-account goods to
@@ -1047,31 +1048,22 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       a.real += infra.publicUnits * prices.infrastructure * annual
     }
     a.gdp = a.gross - a.intermediate
-    const { nations, bodies, sums } = journal!
-    const nation = nations[b.ownerId], region = bodies[b.bodyId]
-    sums.exports[nation] += a.exports
-    sums.imports[nation] += a.imports
-    sums.exports[region] += a.exports
-    sums.imports[region] += a.imports
-    for (const aggregate of [f, body]) {
-      aggregate.household! += a.household
-      aggregate.real += a.real
-      aggregate.gross += a.gross
-      aggregate.intermediate += a.intermediate
-      aggregate.gdp += a.gdp
-    }
+    const { production, nations, bodies } = journal!
+    production(nations[b.ownerId], a)
+    production(bodies[b.bodyId], a)
   }
   let relief = true
   if (live) {
     volumes(live, w, prices, sites, indices)
     live.postReceipts(w, w.bodyAccounts, w.unposted ?? [])
-    reconcile(w, prices, indices, taxes)
+    reconcileLedger(live, w, prices, indices, ledger)
     postMargins(live, w, prices.trade, indices)
   } else {
     // Reconciliation initializes the sector and audit rows. It reads no
     // receipt totals, so sales and margins can now share the same pass.
-    reconcile(w, prices, indices, taxes)
+    reconcile(w, prices, journal!, indices, taxes)
     relief = postJournal(w, prices, indices, trade, journal!)
+    journal!.close()
   }
   linkYear(w)
   if (!live) postCpi(w, indices)

@@ -8,40 +8,26 @@ import type { Base, World } from './types'
 
 const annual = YEAR / 30
 const totals = defineTable({
+  residents: Float64Array,
+  household: Float64Array,
+  gross: Float64Array,
+  intermediate: Float64Array,
+  gdp: Float64Array,
+  real: Float64Array,
+  knowledge: Float64Array,
+  services: Float64Array,
+  tradeOutput: Float64Array,
+  tradeInputs: Float64Array,
+  margin: Uint8Array,
   profit: Float64Array,
   exports: Float64Array,
   imports: Float64Array,
   customs: Float64Array,
 })
-type Columns = ReturnType<typeof totals.allocate>['columns']
-type Aggregate = Accounts & { [position]: { id: number; sums: Columns } }
-const position = Symbol('journal row')
-
-// The legacy account API and the journal refer to the same cells. Keep
-// the descriptors enumerable for JSON and structuredClone. A previous
-// statement can outlive this closing, so never recycle its page.
-function field(key: keyof Columns) {
-  return {
-    enumerable: true,
-    configurable: true,
-    get(this: Aggregate) {
-      const { id, sums } = this[position]
-      return sums[key][id]
-    },
-    set(this: Aggregate, value: number) {
-      const { id, sums } = this[position]
-      sums[key][id] = value
-    },
-  }
-}
-const fields = {
-  profit: field('profit'),
-  exports: field('exports'),
-  imports: field('imports'),
-  customs: field('customs'),
-}
-
-export function openJournal(w: World, bodiesCount: number, line: () => number[]) {
+// The columns live only for one closing. No statement retains the page or
+// depends on the next closing's row order.
+export type Journal = ReturnType<typeof openJournal>
+export function openJournal(w: World, bodiesCount: number, blank: () => Accounts) {
   const accounts: Accounts[] = []
   const nations: Record<string, number> = Object.create(null)
   const bodies: Record<string, number> = Object.create(null)
@@ -49,48 +35,71 @@ export function openJournal(w: World, bodiesCount: number, line: () => number[])
   function add(index: Record<string, number>, key: string, previous?: Accounts) {
     const id = accounts.length
     index[key] = id
+    const a = previous ?? blank()
+    accounts.push(a)
     if (previous) {
-      const a = previous
-      // A merged nation's last statement may still receive a delivery.
+      // A merged nation can still receive a delivery on an old contract.
       sums.profit[id] = a.profit
       sums.exports[id] = a.exports
       sums.imports[id] = a.imports
       sums.customs[id] = a.customs
-      const row = (a as Aggregate)[position]
-      if (row) {
-        row.sums = sums
-        row.id = id
-      } else {
-        Object.defineProperty(a, position, { value: { id, sums } })
-        Object.defineProperties(a, fields)
-      }
-      accounts.push(a)
-      return a
+      sums.residents[id] = a.residents ?? 0
+      sums.household[id] = a.household ?? 0
+      sums.gross[id] = a.gross
+      sums.intermediate[id] = a.intermediate
+      sums.gdp[id] = a.gdp
+      sums.real[id] = a.real
+      sums.services[id] = a.services ?? 0
+      sums.knowledge[id] = a.knowledge ?? 0
+      sums.tradeOutput[id] = a.tradeOutput ?? 0
+      sums.tradeInputs[id] = a.tradeInputs ?? 0
     }
-    // Add shared accessors in serialization order. Replacing existing
-    // scalar properties would put every new statement in dictionary mode.
-    const a = {
-      residents: 0, services: 0, knowledge: 0, household: 0, real: 0,
-    } as Accounts
-    Object.defineProperty(a, position, { value: { id, sums } })
-    Object.defineProperty(a, 'customs', fields.customs)
-    a.gdp = 0
-    a.gross = 0
-    a.intermediate = 0
-    Object.defineProperty(a, 'exports', fields.exports)
-    Object.defineProperty(a, 'imports', fields.imports)
-    Object.defineProperty(a, 'profit', fields.profit)
-    a.outgoing = line()
-    a.incoming = line()
-    a.audit = undefined
-    a.sectors = undefined
-    a.tradeOutput = undefined
-    a.tradeInputs = undefined
-    a.cpi = undefined
-    accounts.push(a)
     return a
   }
-  return { accounts, nations, bodies, sums, add }
+  function production(id: number, a: Accounts) {
+    sums.exports[id] += a.exports
+    sums.imports[id] += a.imports
+    sums.household[id] += a.household!
+    sums.real[id] += a.real
+    sums.gross[id] += a.gross
+    sums.intermediate[id] += a.intermediate
+    sums.gdp[id] += a.gdp
+  }
+  function record(id: number, output: number, inputs: number, real: number) {
+    sums.gross[id] += output * annual
+    sums.intermediate[id] += inputs * annual
+    sums.gdp[id] += (output - inputs) * annual
+    sums.services[id] += (output - inputs) * annual
+    sums.real[id] += real * annual
+    sums.tradeOutput[id] += output * annual
+    sums.tradeInputs[id] += inputs * annual
+    sums.margin[id] = 1
+    return accounts[id]
+  }
+  // Publish once, before CPI, chaining and policy read the closed period.
+  function close() {
+    for (let i = 0; i < accounts.length; i++) {
+      const a = accounts[i]
+      a.profit = sums.profit[i]
+      a.exports = sums.exports[i]
+      a.imports = sums.imports[i]
+      a.customs = sums.customs[i]
+      if (a.residents !== undefined || sums.residents[i]) a.residents = sums.residents[i]
+      if (a.household !== undefined || sums.household[i]) a.household = sums.household[i]
+      a.gross = sums.gross[i]
+      a.intermediate = sums.intermediate[i]
+      a.gdp = sums.gdp[i]
+      a.real = sums.real[i]
+      if (a.services !== undefined || sums.margin[i] || sums.services[i])
+        a.services = sums.services[i]
+      if (a.knowledge !== undefined || sums.knowledge[i]) a.knowledge = sums.knowledge[i]
+      if (sums.margin[i]) {
+        a.tradeOutput = sums.tradeOutput[i]
+        a.tradeInputs = sums.tradeInputs[i]
+      }
+    }
+  }
+  return { accounts, nations, bodies, sums, add, production, record, close }
 }
 
 // Post in journal order, including domestic trades and third-party carriers.
@@ -102,7 +111,7 @@ export function postJournal(
   trade: ReturnType<typeof beginTradePeriod>,
   journal: ReturnType<typeof openJournal>,
 ) {
-  const margin = marginPoster(w, prices, indices)
+  const margin = marginPoster(w, prices, indices, journal.record)
   const receipts = w.unposted
   if (!receipts?.length) return false
   const { accounts, nations, bodies, sums } = journal
@@ -150,10 +159,10 @@ export function postJournal(
       if (trade) recordDelivery(trade[d.buyer], d)
     } else if (d.freight && d.quantity && d.from !== d.to) hasFreight = true
     const m = tradeMargins(d)
-    margin(from, accounts[seller], accounts[origin], m.seller, m.inputs)
-    margin(to, accounts[buyer], accounts[target], m.importer, 0)
+    margin(from, seller, origin, m.seller, m.inputs)
+    margin(to, buyer, target, m.importer, 0)
     if (carrier !== undefined)
-      margin(to, accounts[carrier], accounts[target], m.carrier, 0)
+      margin(to, carrier, target, m.carrier, 0)
   }
   return hasFreight
 }

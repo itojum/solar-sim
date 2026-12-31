@@ -1,5 +1,5 @@
+import type { Journal } from './tradeJournal'
 import * as branchFacts from './branchFacts'
-import { reconcileLedger } from './reconcileWasm'
 import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
@@ -40,7 +40,7 @@ const HH = 0,
   CAP = 3,
   ROW = 4,
   BANK = 5
-function ledger() {
+export function ledger() {
   return {
     payments: Array<number>(36).fill(0),
     operating: 0,
@@ -121,10 +121,11 @@ function postGoods(
 export function reconcile(
   w: World,
   prices: ReturnType<typeof realPrices>,
+  journal: Journal,
   indices?: Map<Base, number>,
   taxes?: TaxAssessment,
 ) {
-  if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
+  const { sums, nations, bodies } = journal
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -187,10 +188,11 @@ export function reconcile(
         (b.businessOffice?.sales ?? 0) -
         (books?.オフィス?.clientCost ?? 0)) *
       annual
-    for (const aggregate of [f, body]) {
-      aggregate.knowledge! += a.knowledge
-      aggregate.services! += a.services
-    }
+    const nation = nations[b.ownerId], region = bodies[b.bodyId]
+    sums.knowledge[nation] += a.knowledge
+    sums.services[nation] += a.services
+    sums.knowledge[region] += a.knowledge
+    sums.services[region] += a.services
     v[8] +=
       (prices.research * research * 100) /
       ((indices?.get(b) ?? consumerIndex(b)) || 100)
