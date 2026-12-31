@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { earthOutput } from './regionalFactors'
 import { engine, type Region } from '../wasm/engine'
 import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
@@ -968,7 +969,7 @@ function forecast(
       const room =
         farm && farm.state !== '閉鎖' && !farm.arrears
           ? Math.max(0, farm.reserves - (farm.payroll ?? 0)) * 0.12 +
-            Math.max(0, farm.revenue ?? 0) * 0.04
+            Math.max(0, branchFacts.revenue(farm) ?? 0) * 0.04
           : 0
       demand = Math.min(demand, room / p.price[i])
     }
@@ -1093,13 +1094,14 @@ function offers(b: Base, p: Plant, opening: boolean) {
 function limitPurchases(b: Base, p: Plant) {
   for (const name of b.factories ?? []) {
     const x = b.businesses?.[name]
-    if (!x || x.revenue === undefined) continue
+    const firmRevenue = branchFacts.revenue(x)
+    if (!x || firmRevenue === undefined) continue
     const items = factoryItems(name)
     let cost = 0
     for (const i of items)
       for (const [r, n] of active[i].recipe)
         cost += allocation.quantity[i] * n * p.price[r]
-    const cash = Math.max(0, x.reserves) + x.revenue
+    const cash = Math.max(0, x.reserves) + firmRevenue
     if (cost > cash)
       for (const i of items) allocation.quantity[i] *= cash / cost
   }
@@ -1621,9 +1623,10 @@ function prepareProduction(
       c.setup[i] = i === 24 && priorGlass !== !!p.glassBoards ? changeRate : 1
       const shop = line.shop
       c.limited[i] = 0
-      if (shop?.revenue !== undefined && installedLines[i]) {
+      const firmRevenue = branchFacts.revenue(shop)
+      if (shop && firmRevenue !== undefined && installedLines[i]) {
         c.limited[i] = 1
-        c.cash[i] = Math.max(0, shop.reserves) + shop.revenue
+        c.cash[i] = Math.max(0, shop.reserves) + firmRevenue
       }
       for (let j = 0; j < line.recipe.length; j++) {
         const pair = line.recipe[j]

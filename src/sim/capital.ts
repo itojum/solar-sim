@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { workplaces } from './workplaces'
 import { pitShare, plantLines } from './pitLines'
 import { netYield } from './housing'
@@ -87,7 +88,13 @@ function poolLegacyPit(b: Base, x: Business) {
 // These are noncash opening balances, not purchases or GDP.
 function seedBook(x: Business) {
   if (x.originalBase !== undefined) return
-  const value = 18 * Math.max(x.payroll ?? 0, x.revenue ?? 0, x.cost ?? 0)
+  const value =
+    18 *
+    Math.max(
+      x.payroll ?? 0,
+      branchFacts.revenue(x) ?? 0,
+      branchFacts.cost(x) ?? 0,
+    )
   if (value > 0) x.originalBase = x.capitalBase = value
 }
 

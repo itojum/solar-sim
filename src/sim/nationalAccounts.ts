@@ -1,8 +1,9 @@
+import * as branchFacts from './branchFacts'
 import { reconcileLedger } from './reconcileWasm'
 import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
-import { workplaces } from './workplaces'
+import { postWorkplaceAccounts, annualizeTaxes } from './tax'
 import {
   serviceIndustry as group,
   productIndustry as industry,
@@ -121,13 +122,18 @@ export function reconcile(
   w: World,
   prices: ReturnType<typeof realPrices>,
   indices?: Map<Base, number>,
+  taxes?: Record<string, number>,
 ) {
   if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
       a = b.accounts
-    if (!p || !a || b.status === 'abandoned') continue
+    if (b.status === 'abandoned') continue
+    if (!p || !a) {
+      if (taxes) postWorkplaceAccounts(b, taxes)
+      continue
+    }
     const f = w.factions[b.ownerId].accounts!,
       body = w.bodyAccounts![b.bodyId]
     const d = (f.audit ??= ledger())
@@ -135,12 +141,7 @@ export function reconcile(
       stocks = (p.openingStock ??= p.stock.slice())
     let service = 0
     const books = b.businesses
-    for (const { shop: x } of workplaces(books)) {
-      x.valueAdded = 0 - (x.clientCost ?? 0)
-      if (x.state === '閉鎖') continue
-      d.payroll += (x.payroll ?? 0) * annual
-      d.commercial += x.profit * annual
-    }
+    postWorkplaceAccounts(b, taxes, d)
     d.cashPay += (b.labor?.payroll ?? 0) * annual
     const research = b.academy?.spent ?? 0
     const office = b.businessOffice,
@@ -195,8 +196,8 @@ export function reconcile(
       ((indices?.get(b) ?? consumerIndex(b)) || 100)
     const lab = books?.研究所,
       uni = books?.大学
-    if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)
-    if (uni) uni.valueAdded! += uni.revenue ?? 0
+    if (lab) lab.valueAdded! += research - (branchFacts.revenue(uni) ?? 0)
+    if (uni) uni.valueAdded! += branchFacts.revenue(uni) ?? 0
     // Earned operating income is valued at production prices on all completed
     // lots, even when the firm's cash book still carries them at historical cost.
     // Unstaffed and common installations are included as well.
@@ -227,6 +228,7 @@ export function reconcile(
         d.wear += ((c.legacyWear ?? 0) + c.depreciation) * annual
     }
   }
+  if (taxes) annualizeTaxes(taxes)
   for (const id in w.factions) {
     const d = w.factions[id].accounts?.audit
     if (d) d.surplus = d.operating - d.payroll - d.wear

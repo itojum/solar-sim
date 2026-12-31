@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { postCash, cooperativeOwner } from './branchCash'
 import { allowed, note, type Company } from './companies'
 import { companyBudget, branchLimit } from './companyCapital'
@@ -97,7 +98,8 @@ function sell(w: World, target: Company, buyers: Company[], blocked: Set<string>
       (lot.equipment?.value ?? 0) +
       Math.max(0, r.cost * 0.5 + (r.due ?? 0)) +
       (account?.value ?? 0)
-    earnings += ((x.earningsTrend ?? x.profit) * lot.units) / 10
+    earnings +=
+      ((branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * lot.units) / 10
   }
   if (!(price > 0 && earnings * 120 > price)) return false
   for (const buyer of buyers) {

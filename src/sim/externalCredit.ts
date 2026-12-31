@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { merchantLoan } from './credit'
 import { purchaseInput, commitPurchase } from './shippingCreditWasm'
 import { engine } from '../wasm/engine'
@@ -256,9 +257,10 @@ export function closeExternal(w: World) {
           x.state !== '閉鎖' &&
           w.bases[d.from].ownerId === country(w, d.seller).id
         ) {
-          x.cost = (x.cost ?? 0) + d.balance
-          if (x.profit >= 0 && x.profit < d.balance) x.losses++
-          x.profit -= d.balance
+          branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + d.balance)
+          if (branchFacts.profit(x) >= 0 && branchFacts.profit(x) < d.balance)
+            branchFacts.setLosses(x, branchFacts.losses(x) + 1)
+          branchFacts.setProfit(x, branchFacts.profit(x) - d.balance)
         }
       }
     }
@@ -289,17 +291,17 @@ function settleCreditors(
     index.set(key, id)
     accounts.push(
       cash,
-      firm?.cost ?? 0,
-      firm?.profit ?? 0,
-      firm?.losses ?? 0,
+      branchFacts.cost(firm) ?? 0,
+      branchFacts.profit(firm) ?? 0,
+      branchFacts.losses(firm) ?? 0,
       0,
     )
     write.push((r, k) => {
       if (r[k] !== cash) receive(r[k])
       if (firm && r[k + 4]) {
-        firm.cost = r[k + 1]
-        firm.profit = r[k + 2]
-        firm.losses = r[k + 3]
+        branchFacts.setCost(firm, r[k + 1])
+        branchFacts.setProfit(firm, r[k + 2])
+        branchFacts.setLosses(firm, r[k + 3])
       }
     })
     return id

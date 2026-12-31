@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import type { liveWorld } from '../wasm/live'
 import type { Client } from './building'
 import {
@@ -34,7 +35,10 @@ export function buildPayment(
   const x = name !== undefined ? b.businesses?.[name] : undefined
   const holder = opening
     ? project
-    : x && x.state !== '閉鎖' && !x.arrears && (x.earningsTrend ?? 0) > 0
+    : x &&
+        x.state !== '閉鎖' &&
+        !x.arrears &&
+        (branchFacts.earningsTrend(x) ?? 0) > 0
       ? x
       : undefined
   const owners: Business[] = opening
@@ -82,7 +86,7 @@ export function buildPayment(
   for (const o of owners)
     rows.push(
       o.reserves,
-      o.capacity ?? 0,
+      branchFacts.capacity(o) ?? 0,
       +(o.state === '稼働' && !o.arrears),
       0,
     )

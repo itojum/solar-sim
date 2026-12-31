@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { facilityName, factoryFor, firstFactory } from './factories'
 import { batchQuote } from './products'
 import { baseIndex } from './baseIndex'
@@ -75,7 +76,7 @@ export function localCapital(w: World, b: Base, name: string, wanted: number) {
 function spareCapital(x: Business) {
   if (
     x.state !== '稼働' ||
-    x.profit <= 0 ||
+    branchFacts.profit(x) <= 0 ||
     x.arrears ||
     x.subsidy ||
     x.wageClaim
@@ -83,7 +84,7 @@ function spareCapital(x: Business) {
     return 0
   return (
     x.reserves -
-    Math.max(0.45 * (x.capacity ?? 0), x.payroll ?? 0) -
+    Math.max(0.45 * (branchFacts.capacity(x) ?? 0), x.payroll ?? 0) -
     (x.customerFunds ?? 0) -
     (x.merchantDue ?? 0) -
     Math.max(x.advanced ?? 0, x.float ?? 0)
@@ -129,8 +130,10 @@ export function fundProcessing(b: Base) {
     const { recipe, quantity, inputs } = batchQuote(b, i, order)
     if (!(quantity > 0 && bid > inputs)) continue
     let need = Math.min(
-      (x.capacity ?? 0) - (x.raised ?? 0),
-      quantity * inputs - Math.max(0, x.reserves) - (x.revenue ?? 0),
+      (branchFacts.capacity(x) ?? 0) - (x.raised ?? 0),
+      quantity * inputs -
+        Math.max(0, x.reserves) -
+        (branchFacts.revenue(x) ?? 0),
     )
     if (!(need > 0)) continue
     for (const [j] of recipe) {

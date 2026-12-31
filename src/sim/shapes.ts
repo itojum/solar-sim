@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
@@ -381,7 +382,7 @@ export function layOutPlant(x: Plant): Plant {
 // Regional consolidation opens a fresh account with no prior balances.
 // Skip the per-field reads for this common case, keeping the same layout.
 export function layOutBusiness(x?: Business): Business {
-  const full: Full<Business> = {
+  const full: Full<Business> & { regionalRow: undefined } = {
     utility: x?.utility,
     serviceOffer: NaN,
     clientCost: x?.clientCost,
@@ -390,12 +391,12 @@ export function layOutBusiness(x?: Business): Business {
     rate: NaN,
     profit: NaN,
     reserves: NaN,
-    losses: x ? x.losses : 0,
+    losses: x ? branchFacts.losses(x) : 0,
     reason: x ? x.reason : '',
-    revenue: x?.revenue,
-    cost: x?.cost,
+    revenue: x && branchFacts.revenue(x),
+    cost: x && branchFacts.cost(x),
     payroll: x?.payroll,
-    capacity: x?.capacity,
+    capacity: x && branchFacts.capacity(x),
     wage: x?.wage,
     workers: x?.workers,
     jobs: x?.jobs,
@@ -418,9 +419,9 @@ export function layOutBusiness(x?: Business): Business {
     delinquent: x?.delinquent,
     badDebt: x?.badDebt,
     writtenOffWages: x?.writtenOffWages,
-    earningsTrend: x?.earningsTrend,
+    earningsTrend: x && branchFacts.earningsTrend(x),
     openingSales: x?.openingSales,
-    turnoverTrend: x?.turnoverTrend,
+    turnoverTrend: x && branchFacts.turnoverTrend(x),
     recentOutput: x?.recentOutput,
     liquidationDeferred: x?.liquidationDeferred,
     valueAdded: x?.valueAdded,
@@ -450,9 +451,10 @@ export function layOutBusiness(x?: Business): Business {
     newHire: x?.newHire,
     closedDay: x?.closedDay,
     converted: x?.converted,
+    regionalRow: undefined,
   }
   full.rate = x ? x.rate : 0
-  full.profit = x ? x.profit : 0
+  full.profit = x ? branchFacts.profit(x) : 0
   full.reserves = x ? x.reserves : 0
   full.serviceOffer = x?.serviceOffer
   return full

@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { residentialCoverage } from './housing'
 import { invalidateWorkplaces } from './workplaces'
 import { surveyBuildings, upkeepFactor } from './vintage'
@@ -292,7 +293,7 @@ export function nextSlip(b: Base): Investment | undefined {
     b.unmanned ||
     shop?.state !== '稼働' ||
     shop.arrears ||
-    (shop.earningsTrend ?? shop.profit) <= 0 ||
+    (branchFacts.earningsTrend(shop) ?? branchFacts.profit(shop)) <= 0 ||
     (b.yardActivity?.backlog ?? 0) < 0.6
   )
     return

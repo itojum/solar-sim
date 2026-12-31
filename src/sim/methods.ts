@@ -1,3 +1,5 @@
+import { branchRow, present } from './branchLedger'
+import * as branchFacts from './branchFacts'
 import { isContractor } from './contractWork'
 import { eraOf, maxLevel } from '../data/technology'
 import { plantLines } from './pitLines'
@@ -201,9 +203,16 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   const clinic = name === '医療' ? b.serviceMarket?.医療 : undefined
   if (clinic)
     orders += Math.max(0, clinic.orders - clinic.served) * clinic.price
-  h[x.head] = s.revenue ?? 0
+  const row = branchRow(s)
+  if (row) {
+    const a = row.ledger.table.columns
+    h[x.head] = a.present[row.id] & present.revenue ? a.revenue[row.id] : 0
+    h[x.head + 2] = a.profit[row.id]
+  } else {
+    h[x.head] = s.revenue ?? 0
+    h[x.head + 2] = s.profit
+  }
   h[x.head + 1] = s.payroll ?? 0
-  h[x.head + 2] = s.profit
   h[x.head + 3] = orders
   h[x.head + 4] = p?.unitCost?.[1] ?? 2.1
   h[x.head + 5] = p?.unitCost?.[2] ?? 0.55
@@ -441,7 +450,7 @@ function installSection(
     b.stock.energy > 0.22 * b.reserves.energy &&
     b.stock.metal > 0.15 * b.reserves.metal &&
     (s.reserves < bill || (s.arrears ?? 0) > 0 || !s.workers) &&
-    (s.arrears ?? 0) < (s.capacity ?? 0) * 2
+    (s.arrears ?? 0) < (branchFacts.capacity(s) ?? 0) * 2
   )
     sponsorYard(b, s, bill)
   // A retrofit may pause between sections. Keep one payroll for the

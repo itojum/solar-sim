@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
 import { numericRow } from './numericRows'
@@ -56,7 +57,9 @@ function pressure(x: Business) {
       ? 1
       : unit(1 - Math.min(x.rate, (x.openings ?? jobs) / jobs))
   const unpaid = x.payroll ? unit((x.arrears ?? 0) / x.payroll) : 0
-  return unit(0.65 * withdrawn + 0.2 * unit(x.losses / 6) + 0.15 * unpaid)
+  return unit(
+    0.65 * withdrawn + 0.2 * unit(branchFacts.losses(x) / 6) + 0.15 * unpaid,
+  )
 }
 
 // The plant quote includes landed materials, labor and overhead. Check
@@ -269,7 +272,7 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
         d[k++] = shop?.openings ?? shop?.jobs ?? 0
         d[k++] = shop?.payroll ?? 0
         d[k++] = shop?.arrears ?? 0
-        d[k++] = shop?.losses ?? 0
+        d[k++] = branchFacts.losses(shop) ?? 0
         d[k++] = room
         d[k++] = p.made[i]
         d[k++] = !blocked && room > 0 && shop?.state !== '休止' ? cost(b, i) : 0

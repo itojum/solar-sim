@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { syncPayroll } from './servicePayWasm'
 import { beginPlots, type PlotBatch } from './plotWasm'
@@ -231,8 +232,16 @@ export function payServiceEmployers(
   let capacity = 0
   for (const l of lots)
     capacity += l.employer!.staffOnDuty * ((l.weight ?? l.units) / l.units)
-  x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
-  x.turnoverTrend = (x.turnoverTrend ?? x.revenue!) * 0.85 + x.revenue! * 0.15
+  branchFacts.setEarningsTrend(
+    x,
+    (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
+      branchFacts.profit(x) * 0.15,
+  )
+  branchFacts.setTurnoverTrend(
+    x,
+    (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x)!) * 0.85 +
+      branchFacts.revenue(x)! * 0.15,
+  )
   const base = ordinaryPayroll(p, x)
   x.reserves = x.disbursed = x.arrears = x.delinquent = 0
   for (const l of lots) {
@@ -242,7 +251,7 @@ export function payServiceEmployers(
     const share = capacity
       ? (e.staffOnDuty * ((l.weight ?? l.units) / l.units)) / capacity
       : l.units / 10
-    l.sales = e.revenue = x.revenue! * share
+    l.sales = e.revenue = branchFacts.revenue(x)! * share
     l.made = visits * share
     e.payroll =
       base * (x.workers ? e.workers! / x.workers : l.units / 10) + (l.premium ?? 0)
@@ -250,8 +259,12 @@ export function payServiceEmployers(
     e.cost =
       e.payroll +
       supplies * l.sales +
-      ((x.cost! - (x.payroll ?? 0) - supplies * x.revenue!) * l.units) / 10
-    e.capacity = (x.capacity! * l.units) / 10
+      ((branchFacts.cost(x)! -
+        (x.payroll ?? 0) -
+        supplies * branchFacts.revenue(x)!) *
+        l.units) /
+        10
+    e.capacity = (branchFacts.capacity(x)! * l.units) / 10
     e.subsidy = ((x.subsidy ?? 0) * l.units) / 10
     l.result = e.profit = l.sales - e.cost
     e.losses = e.profit < 0 ? e.losses + 1 : 0
@@ -265,6 +278,7 @@ export function payServiceEmployers(
 }
 
 export function closeServicePlots(w: World, shared?: PlotBatch) {
+  const scratch = branchFacts.scratch()
   const batch = shared ?? beginPlots(w)
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -279,7 +293,10 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
     for (const name of services) {
       const m = b.serviceMarket[name],
         x = b.businesses[name]
-      if (!x || !m || !x.capacity) continue
+      if (!x || !m) continue
+      const statement = branchFacts.readOutput(x, scratch)
+      const firmCapacity = statement.capacity
+      if (!firmCapacity) continue
       const p: Workshop = (plots[name] ??= cooperative(-1))
       if (p.last === w.day) continue
       p.last = w.day
@@ -289,13 +306,13 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       }
       // The service capacity buffer represents five closings of orders or
       // costs. Transfer rights to one closing, with no inventory to pledge.
-      p.book = x.capacity / 5
+      p.book = firmCapacity / 5
       p.streak =
         x.state === '稼働' &&
-        x.profit > 0 &&
+        statement.profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
-        x.revenue! > 0
+        statement.revenue! > 0
           ? p.streak + 1
           : 0
       if (p.lots.length === 1) {
@@ -303,8 +320,8 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
         l.employer = undefined
         l.made =
           m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0)
-        l.sales = x.revenue ?? 0
-        l.result = x.profit
+        l.sales = statement.revenue ?? 0
+        l.result = statement.profit
       }
       if (x.state === '閉鎖')
         for (const l of p.lots as Operator[]) {
@@ -329,7 +346,7 @@ export function separateWorkout(b: Base, name: string, x: Business) {
       (l) =>
         !l.stopped &&
         l.employer &&
-        l.employer.profit > 0 &&
+        branchFacts.profit(l.employer) > 0 &&
         !l.employer.arrears,
     )
   )

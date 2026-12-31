@@ -1,134 +1,237 @@
+import { BranchLedger, facts, present } from './branchLedger'
+import { defineTable, type Page } from '../storage/soa'
 import type { Business } from './types'
+import type { Branch } from './firmBranches'
 
-// Each row has a kind, its input snapshot and a result in the same page.
-// The write page is never used for lookups during that closing.
-const stride = 18
-const FIRST = 1,
-  NEXT = 2,
-  FACTORY = 3
-export type RegionPacket = { data: Float64Array; count: number }
-function page(rows: number): RegionPacket {
-  return {
-    data:
-      typeof SharedArrayBuffer === 'function' && globalThis.crossOriginIsolated
-        ? new Float64Array(new SharedArrayBuffer(rows * stride * 8))
-        : new Float64Array(rows * stride),
-    count: 0,
-  }
+const f64 = Float64Array
+const statements = defineTable({
+  end: Uint32Array,
+  totalProfit: f64,
+  totalCost: f64,
+  totalCapacity: f64,
+  totalEarnings: f64,
+  totalTurnover: f64,
+  totalRevenue: f64,
+  minLosses: f64,
+  anyRevenue: Uint8Array,
+})
+const factories = defineTable({
+  scale: f64,
+  normal: f64,
+  price: f64,
+  lines: f64,
+  inputs: f64,
+  gap: f64,
+  available: f64,
+  made: f64,
+  fixed: f64,
+  materials: f64,
+  batch: f64,
+  actual: f64,
+})
+export type RegionPacket = {
+  count: number
+  branches: number
+  groups: number
+  input?: { facts: Page; ids: Uint32Array }
+  statements: Page
+  factories: Page
+}
+export function transfers(packet: RegionPacket) {
+  return [packet.statements.buffer, packet.factories.buffer].filter(
+    (b): b is ArrayBuffer => b instanceof ArrayBuffer,
+  )
 }
 
-export function closeRegions({ data: a, count }: RegionPacket) {
-  if (!Number.isInteger(count) || count < 0 || count * stride > a.length)
-    throw Error('invalid regional row count')
-  for (let k = 0; k < count * stride; k += stride) {
-    if (a[k] === FACTORY) {
-      const scale = a[k + 1],
-        normal = a[k + 2],
-        price = a[k + 3],
-        lines = a[k + 4]
-      a[k + 11] = scale * normal * price * 0.012 * lines
-      if (Number.isNaN(a[k + 5])) continue
-      const inputs = a[k + 5],
-        gap = a[k + 6],
-        available = a[k + 7],
-        made = a[k + 8]
-      a[k + 12] = inputs * Math.min(scale * lines * normal, gap)
-      a[k + 13] = inputs * Math.min(Math.max(scale * normal, available), gap)
-      a[k + 14] = inputs * made
-      continue
+export function closeRegions(p: RegionPacket) {
+  const n = p.branches,
+    m = p.count - n
+  if (
+    !Number.isInteger(n) ||
+    n < 0 ||
+    !Number.isInteger(p.groups) ||
+    p.groups < 0 ||
+    p.groups > p.statements.capacity ||
+    !p.input ||
+    n > p.input.ids.length ||
+    !Number.isInteger(m) ||
+    m < 0 ||
+    m > p.factories.capacity
+  )
+    throw RangeError('invalid regional row count')
+  const a = statements.attach(p.statements).columns
+  const { ids, facts: page } = p.input
+  const b = facts.attach(page).columns
+  // A structured clone of the inputs (or a shared view) is request-only.
+  p.input = undefined
+  let cursor = 0
+  for (let i = 0; i < p.groups; i++) {
+    const end = a.end[i]
+    if (end <= cursor || end > n) throw RangeError('invalid branch range')
+    let profit = 0,
+      cost = 0,
+      capacity = 0,
+      earnings = 0,
+      turnover = 0,
+      revenue = 0,
+      losses = Infinity,
+      any = 0
+    while (cursor < end) {
+      const j = ids[cursor++]
+      if (j >= page.capacity) throw RangeError('invalid branch id')
+      const flags = b.present[j]
+      const sales = flags & present.revenue ? b.revenue[j] : 0
+      profit += b.profit[j]
+      cost += flags & present.cost ? b.cost[j] : 0
+      capacity += flags & present.capacity ? b.capacity[j] : 0
+      earnings +=
+        flags & present.earningsTrend ? b.earningsTrend[j] : b.profit[j]
+      turnover += flags & present.turnoverTrend ? b.turnoverTrend[j] : sales
+      if (flags & present.revenue) {
+        revenue += sales
+        any = 1
+      }
+      losses = Math.min(losses, b.losses[j])
     }
-    // Prefixes preserve the original addition order if a branch changes.
-    const first = a[k] === FIRST
-    if (!first && (a[k] !== NEXT || !k || a[k - stride] === FACTORY))
-      throw Error('invalid regional prefix')
-    for (let j = 1; j <= 7; j++) {
-      const value = a[k + j],
-        prior = first ? 0 : a[k - stride + 8 + j]
-      a[k + 8 + j] =
-        j === 7 ? (first ? value : Math.min(prior, value)) : prior + value
-    }
-    a[k + 16] = a[k + 8] || (first ? 0 : a[k - stride + 16])
+    a.totalProfit[i] = profit
+    a.totalCost[i] = cost
+    a.totalCapacity[i] = capacity
+    a.totalEarnings[i] = earnings
+    a.totalTurnover[i] = turnover
+    a.totalRevenue[i] = revenue
+    a.minLosses[i] = losses
+    a.anyRevenue[i] = any
+  }
+  if (cursor !== n) throw RangeError('incomplete branch range')
+  const f = factories.attach(p.factories).columns
+  for (let i = 0; i < m; i++) {
+    const scale = f.scale[i],
+      normal = f.normal[i],
+      lines = f.lines[i],
+      inputs = f.inputs[i]
+    f.fixed[i] = scale * normal * f.price[i] * 0.012 * lines
+    if (Number.isNaN(inputs)) continue
+    f.materials[i] = inputs * Math.min(scale * lines * normal, f.gap[i])
+    f.batch[i] =
+      inputs * Math.min(Math.max(scale * normal, f.available[i]), f.gap[i])
+    f.actual[i] = inputs * f.made[i]
   }
 }
 
 class Entries {
-  packet = page(256)
-  heads = new WeakMap<Business, number>()
-  items = new WeakMap<Business, number[]>()
-  next(kind: number) {
-    const p = this.packet,
-      k = p.count * stride
-    if (k === p.data.length) {
-      const larger = page(p.count * 2)
-      larger.data.set(p.data)
-      p.data = larger.data
-    }
-    p.data[k] = kind
-    p.count++
-    return k
+  private shared =
+    typeof SharedArrayBuffer === 'function' &&
+    globalThis.crossOriginIsolated === true
+  ids = new Uint32Array(256)
+  statements = statements.allocate(256, this.shared)
+  factories = factories.allocate(64, this.shared)
+  packet: RegionPacket = {
+    count: 0,
+    branches: 0,
+    groups: 0,
+    statements: this.statements.page,
+    factories: this.factories.page,
   }
+  // The input IDs stay on the progression side. Reuse unchanged ranges
+  // when this page comes around again, even after ownership transfer.
+  ranges: { ids: Uint32Array; offset: number }[] = []
+  items = new WeakMap<Business, number[]>()
   reset() {
-    this.packet.count = 0
-    this.heads = new WeakMap()
+    this.packet.count = this.packet.branches = this.packet.groups = 0
+
     this.items = new WeakMap()
   }
+  restore(p: RegionPacket) {
+    if (p !== this.packet) {
+      this.statements = statements.attach(p.statements)
+      this.factories = factories.attach(p.factories)
+      this.packet = p
+    }
+  }
 }
+
 export class RegionalBooks {
+  ledger: BranchLedger
+  constructor(ledger = new BranchLedger()) {
+    this.ledger = ledger
+  }
   current = new Entries()
   prior = new Entries()
   busy = false
   reused = 0
+  branchesReused = 0
+  checks = 0
+  skipOpening() {
+    if (this.busy) throw Error('regional books in flight')
+    this.ledger.begin()
+    this.current.ranges.length = 0
+    this.current.reset()
+    this.prior.reset()
+  }
   begin() {
     if (this.busy) throw Error('regional books in flight')
     this.busy = true
     this.reused = 0
+    this.branchesReused = 0
+    this.checks = 0
     const old = this.prior
     this.prior = this.current
     this.current = old
     old.reset()
+    this.prior.ranges.length = this.prior.packet.groups
+    this.prior.packet.input = {
+      facts: this.ledger.begin(),
+      ids: this.prior.ids,
+    }
     return this.prior.packet
   }
-  complete() {
+  complete(p: RegionPacket) {
     if (!this.busy) throw Error('no outstanding regional request')
+    this.prior.restore(p)
     this.busy = false
   }
-  post(x: Business, first: boolean) {
+  record(list: Branch[]) {
     if (this.busy) throw Error('regional books in flight')
-    const k = this.current.next(first ? FIRST : NEXT),
-      a = this.current.packet.data
-    if (first) this.current.heads.set(x, k)
-    a[k + 1] = x.profit
-    a[k + 2] = x.cost ?? 0
-    a[k + 3] = x.capacity ?? 0
-    a[k + 4] = x.earningsTrend ?? x.profit
-    a[k + 5] = x.turnoverTrend ?? x.revenue ?? 0
-    a[k + 6] = x.revenue ?? 0
-    a[k + 7] = x.losses
-    a[k + 8] = Number(x.revenue !== undefined)
+    const e = this.current,
+      p = e.packet,
+      i = p.groups++
+    const group = this.ledger.record(list)
+    // The group is settled in one pass after the prior totals have been used.
+    group.changed = this.ledger.generation
+    if (i === p.statements.capacity) {
+      e.statements = statements.grow(e.statements, i * 2)
+      p.statements = e.statements.page
+    }
+    if (p.branches + list.length > e.ids.length) {
+      const next = new Uint32Array(
+        Math.max(e.ids.length * 2, p.branches + list.length),
+      )
+      next.set(e.ids)
+      e.ids = next
+    }
+    const range = e.ranges[i]
+    if (!range || range.ids !== group.ids || range.offset !== p.branches) {
+      e.ids.set(group.ids, p.branches)
+      if (range) {
+        range.ids = group.ids
+        range.offset = p.branches
+      } else e.ranges[i] = { ids: group.ids, offset: p.branches }
+    }
+    p.count += list.length
+    p.branches += list.length
+    e.statements.columns.end[i] = p.branches
+    group.result = i
   }
-  start(x: Business) {
+  start(list: Branch[]) {
     if (this.busy) throw Error('regional books in flight')
-    return this.prior.heads.get(x) ?? -1
-  }
-  // Once a row differs the rest of this firm stays on the live path.
-  valid(k: number, x: Business, first: boolean) {
-    if (k < 0) return false
-    const { data: a, count } = this.prior.packet
-    if (
-      k >= count * stride ||
-      a[k] !== (first ? FIRST : NEXT) ||
-      a[k + 1] !== x.profit ||
-      a[k + 2] !== (x.cost ?? 0) ||
-      a[k + 3] !== (x.capacity ?? 0) ||
-      a[k + 4] !== (x.earningsTrend ?? x.profit) ||
-      a[k + 5] !== (x.turnoverTrend ?? x.revenue ?? 0) ||
-      a[k + 6] !== (x.revenue ?? 0) ||
-      a[k + 7] !== x.losses ||
-      a[k + 8] !== Number(x.revenue !== undefined)
-    )
-      return false
-    this.reused++
-    return true
+    if (!this.prior.packet.groups) return -1
+    const group = this.ledger.previous(list)
+    if (!group) return -1
+    this.checks++
+    if (group.changed === this.ledger.generation) return -1
+    this.reused += list.length
+    this.branchesReused += list.length
+    return group.result
   }
   factory(
     head: Business,
@@ -139,53 +242,55 @@ export class RegionalBooks {
     lines: number,
   ) {
     if (this.busy) throw Error('regional books in flight')
-    const k = this.current.next(FACTORY),
-      a = this.current.packet.data
-    let items = this.current.items.get(head)
-    if (!items) this.current.items.set(head, (items = []))
+    const e = this.current,
+      p = e.packet,
+      k = p.count++ - p.branches
+    if (k === p.factories.capacity) {
+      e.factories = factories.grow(e.factories, k * 2)
+      p.factories = e.factories.page
+    }
+    let items = e.items.get(head)
+    if (!items) e.items.set(head, (items = []))
     items[item] = k
-    a[k + 1] = scale
-    a[k + 2] = normal
-    a[k + 3] = price
-    a[k + 4] = lines
-    a[k + 5] = NaN // production prohibited at the previous close
+    const a = e.factories.columns
+    a.scale[k] = scale
+    a.normal[k] = normal
+    a.price[k] = price
+    a.lines[k] = lines
+    a.inputs[k] = NaN
     const j = this.prior.items.get(head)?.[item] ?? -1,
-      r = this.prior.packet.data
+      r = this.prior.factories.columns
     const hit =
       j >= 0 &&
-      r[j + 1] === scale &&
-      r[j + 2] === normal &&
-      r[j + 3] === price &&
-      r[j + 4] === lines
+      r.scale[j] === scale &&
+      r.normal[j] === normal &&
+      r.price[j] === price &&
+      r.lines[j] === lines
     if (hit) this.reused++
-    return { k, j: hit ? j : -1, fixed: hit ? r[j + 11] : undefined }
+    return { k, j: hit ? j : -1, fixed: hit ? r.fixed[j] : undefined }
   }
   materials(
-    row: { k: number; j: number },
+    { k, j }: { k: number; j: number },
     inputs: number,
     gap: number,
     available: number,
     made: number,
   ) {
-    const { k, j } = row,
-      a = this.current.packet.data,
-      r = this.prior.packet.data
-    a[k + 5] = inputs
-    a[k + 6] = gap
-    a[k + 7] = available
-    a[k + 8] = made
-    if (j < 0 || r[j + 5] !== inputs) return
-    const same = r[j + 6] === gap && r[j + 7] === available
-    const actual = r[j + 8] === made
+    const a = this.current.factories.columns,
+      r = this.prior.factories.columns
+    a.inputs[k] = inputs
+    a.gap[k] = gap
+    a.available[k] = available
+    a.made[k] = made
+    if (j < 0 || r.inputs[j] !== inputs) return
+    const same = r.gap[j] === gap && r.available[j] === available
     return {
-      materials: same ? r[j + 12] : undefined,
-      batch: same ? r[j + 13] : undefined,
-      made: actual ? r[j + 14] : undefined,
+      materials: same ? r.materials[j] : undefined,
+      batch: same ? r.batch[j] : undefined,
+      made: r.made[j] === made ? r.actual[j] : undefined,
     }
   }
 }
-export const regionalStride = stride
-
 // Only the closing step can see a completed page. Neither the world nor
 // its saved representation owns worker state.
 export let regionalBooks: RegionalBooks | undefined

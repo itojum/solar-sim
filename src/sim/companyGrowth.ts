@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { investCompanies } from './companyGrowthWasm'
 import { takeStake } from './companyRightsWasm'
 import { engine } from '../wasm/engine'
@@ -211,8 +212,16 @@ function opportunities(w: World, investors: Company[], customers: number[][]) {
       lists.get(name)?.push(site)
       // Only construction materials can be drawn down by an earlier
       // investment. Recheck their shortage at each investor's turn.
-      if (shop.arrears || shop.subsidy || shop.losses || !(shop.profit > 0) ||
-          (item >= 0 ? item !== material && !(b.plant.stock[item] < b.plant.target[item]) : !(shop.revenue! > 0))) continue
+      if (
+        shop.arrears ||
+        shop.subsidy ||
+        branchFacts.losses(shop) ||
+        !(branchFacts.profit(shop) > 0) ||
+        (item >= 0
+          ? item !== material && !(b.plant.stock[item] < b.plant.target[item])
+          : !(branchFacts.revenue(shop)! > 0))
+      )
+        continue
       if (item < 0 && plot.streak >= 24) {
         for (const [key, list] of lists) if (key !== name) list.push(site)
       } else {
@@ -319,7 +328,8 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
           ? Math.max(0, market.orders - market.served) * market.price
           : Math.max(0, office!.demand - office!.purchases)
         gain = Math.min(gain, unmet)
-        cost = (x.capacity ?? 0) * (0.1875 + 0.125 * (x.expansion ?? 0))
+        cost =
+          (branchFacts.capacity(x) ?? 0) * (0.1875 + 0.125 * (x.expansion ?? 0))
         units = cost / b.plant.price[material]
       } else if (item >= 5) {
         cost = investmentPlan(b, x, item)
@@ -352,7 +362,7 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
     } else if (canEnter && (free?.units ?? 0) > 1) {
       const cost = p.book * 0.1
       const yieldRate =
-        ((0.05 * x.profit) / cost) *
+        ((0.05 * branchFacts.profit(x)) / cost) *
         (0.8 + 0.004 * v.expansion) *
         (b.ownerId === f.country ? 1 : 0.8) *
         (b.bodyId === w.bases[f.home].bodyId ? 1 : 0.65) *

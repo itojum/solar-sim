@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { reportCompany } from './companyWasm'
 import { shareOf } from './plots'
@@ -67,11 +68,12 @@ export function captureResults(w: World, f: Company) {
     operating += l.result
     taxes += employer
       ? corporateTax(l.result)
-      : corporateTax(x.profit) * fraction
+      : corporateTax(branchFacts.profit(x)) * fraction
     report.workers += employer?.workers ?? (x.workers ?? 0) * fraction
     if (r.name === f.specialty) report.specialtySales += l.sales
     if (r.name === '受託研究' || r.name === '研究所')
-      research += employer?.cost ?? (x.cost ?? 0) * fraction
+      research +=
+        branchFacts.cost(employer) ?? (branchFacts.cost(x) ?? 0) * fraction
   }
   const interest = f.interest ?? 0
   report.flows.push([
@@ -177,7 +179,8 @@ export function companyRows(w: World) {
       // its entire revenue, including the cooperative and departed owners.
       markets.set(
         name,
-        (markets.get(name) ?? 0) + (b.businesses?.[name]?.revenue ?? 0),
+        (markets.get(name) ?? 0) +
+          (branchFacts.revenue(b.businesses?.[name]) ?? 0),
       )
     }
   }

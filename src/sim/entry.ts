@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { investable } from './investmentCash'
 import { availableCash } from './branchCash'
 import type { Workshop } from './plots'
@@ -77,7 +78,7 @@ export function entryYield(b: Base, name: string, day: number) {
     p.streak < 24 ||
     t.years.length < 2 ||
     !(p.book > 0) ||
-    !(x.revenue! > 0)
+    !(branchFacts.revenue(x)! > 0)
   )
     return 0
   const l = founder(p)

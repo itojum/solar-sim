@@ -1,8 +1,10 @@
+import { BranchLedger } from './branchLedger'
+import type { Branch } from './firmBranches'
 import { expect, it } from 'vitest'
 import { YEAR } from './core'
 import { coldWorld, createWorld, step } from './index'
 import { closeBudget, fiscalSnapshot } from './budget'
-import { corporateTax, taxByOwner } from './tax'
+import { annualizeTaxes, corporateTax, postWorkplaceAccounts, taxByOwner } from './tax'
 import { settleBusiness } from './business'
 it('taxes each profitable facility exactly once, ignoring GDP, losses and historical closures', () => {
   const w = coldWorld(2026),
@@ -42,4 +44,25 @@ it('reconciles the annualized government receipt to the last monthly ledgers', (
         }
     expect((f.budget!.corporate * 30) / YEAR).toBeCloseTo(sum)
   }
+})
+
+it('uses the same bound profits for the audit and per-workplace tax', () => {
+  const w = coldWorld(2026)
+  const b = w.bases.b0
+  const shops = [100, -20, 50].map(profit => ({
+    profit, payroll: 3, losses: 0, clientCost: 4, state: '稼働' as const,
+    reason: '', reserves: 0, rate: 1,
+  }))
+  b.businesses = { A: shops[0], B: shops[1], C: { ...shops[2], state: '閉鎖' } }
+  const ledger = new BranchLedger()
+  ledger.record(shops.slice(0, 2).map(shop => ({ shop } as Branch)))
+  ledger.begin()
+  const audit = { payroll: 0, commercial: 0 }
+  const taxes: Record<string, number> = {}
+  postWorkplaceAccounts(b, taxes, audit)
+  expect(audit.commercial).toBeCloseTo(80 * YEAR / 30)
+  expect(audit.payroll).toBeCloseTo(6 * YEAR / 30)
+  expect(b.businesses.C.valueAdded).toBe(-4)
+  expect(b.businesses.B.tax).toBe(0)
+  expect(annualizeTaxes(taxes)[b.ownerId]).toBeCloseTo(20 * YEAR / 30)
 })

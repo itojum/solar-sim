@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { clamp } from './core'
 import type { Base, Faction } from './types'
 
@@ -90,7 +91,12 @@ export function recruiters(b: Base) {
   let cash = 0
   for (const name in b.businesses) {
     const x = b.businesses[name]
-    if (x.profit > 0 && x.reserves > 0 && !x.arrears && x.state !== '閉鎖') {
+    if (
+      branchFacts.profit(x) > 0 &&
+      x.reserves > 0 &&
+      !x.arrears &&
+      x.state !== '閉鎖'
+    ) {
       shops.push(x)
       cash += x.reserves
     }

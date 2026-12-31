@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { retainContract } from './contractWork'
 import { dismiss } from './employment'
 import { incomeRate } from './tax'
@@ -101,10 +102,16 @@ export function payOffice(b: Base, sales: number) {
   b.merchants = (b.merchants ?? 0) + support - paid - row.rent
   if (row.rent) b.dividends = (b.dividends ?? 0) + row.rent
   x.newHire = false
-  x.revenue = row.sales
-  x.cost = row.purchases + row.imports + due + row.rent
-  x.profit = x.revenue - x.cost
-  x.losses = x.profit < 0 ? x.losses + 1 : 0
+  branchFacts.setRevenue(x, row.sales)
+  const totalCost = branchFacts.setCost(
+    x,
+    row.purchases + row.imports + due + row.rent,
+  )
+  branchFacts.setProfit(x, row.sales - totalCost)
+  branchFacts.setLosses(
+    x,
+    branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
+  )
   x.reason = '仕入れ・輸出入の契約と決済'
   x.method = '貿易事務'
 }
@@ -126,11 +133,11 @@ export function settleSpaceFreight(b: Base) {
     !b.population
   )
     return
-  const fee = Math.min(requested, x.profit, b.merchants ?? 0)
+  const fee = Math.min(requested, branchFacts.profit(x), b.merchants ?? 0)
   if (!(fee > 0)) return
   b.merchants! -= fee
-  x.profit -= fee
-  x.cost = (x.cost ?? 0) + fee
+  branchFacts.setProfit(x, branchFacts.profit(x) - fee)
+  branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + fee)
   const retained = retainContract(b, '宇宙輸送', fee)
   b.dividends = (b.dividends ?? 0) + fee - retained
 }

@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { relationKey } from './core'
 import { marketAccess } from './tradeAccess'
 import type { Base, Business, Faction, RecoveryShare, World } from './types'
@@ -83,7 +84,7 @@ export function outsideShare(x: Business) {
   return fraction(x, outsideCapital(x))
 }
 function fraction(x: Business, held: number) {
-  return held > 0 ? held / (held + 0.65 * (x.capacity ?? 0)) : 0
+  return held > 0 ? held / (held + 0.65 * (branchFacts.capacity(x) ?? 0)) : 0
 }
 
 // Reuse receipts only after the actual payout. The live list is always

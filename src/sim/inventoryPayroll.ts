@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { inventoryDebt, type Bank } from './credit'
 import { borrower } from './firmBranches'
 import { corporateRate } from './tax'
@@ -65,13 +66,13 @@ export function inventoryPayroll(w: World, bases: Base[]) {
         shop.subsidy ?? 0,
         shop.reserves,
         shop.stockChange,
-        shop.profit,
+        branchFacts.profit(shop),
         shop.payroll,
-        shop.revenue ?? 0,
-        shop.cost ?? 0,
-        shop.turnoverTrend ?? 0,
-        shop.earningsTrend ?? 0,
-        shop.losses,
+        branchFacts.revenue(shop) ?? 0,
+        branchFacts.cost(shop) ?? 0,
+        branchFacts.turnoverTrend(shop) ?? 0,
+        branchFacts.earningsTrend(shop) ?? 0,
+        branchFacts.losses(shop),
         +!!shop.badDebt,
         +!!shop.arrears,
         +(shop.state === '閉鎖' || !!site.blockade || debt.split),

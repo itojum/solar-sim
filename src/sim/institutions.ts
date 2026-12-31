@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { layOutInstitutions } from './shapes'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
@@ -112,8 +113,8 @@ function credit(w: World, b: Base, a: Institutions) {
   // Later profits restore the record of a firm that once failed to repay.
   for (const name in shops) {
     const x = shops[name]
-    if (x.badDebt && x.profit > 0) {
-      x.badDebt -= x.profit
+    if (x.badDebt && branchFacts.profit(x) > 0) {
+      x.badDebt -= branchFacts.profit(x)
       if (!(x.badDebt > 0)) x.badDebt = undefined
     }
   }
@@ -145,7 +146,7 @@ function credit(w: World, b: Base, a: Institutions) {
   const bank = shops['金融・保険']
   if (
     !bank ||
-    bank.profit <= 0 ||
+    branchFacts.profit(bank) <= 0 ||
     bank.arrears ||
     bank.subsidy ||
     bank.state !== '稼働'
@@ -153,17 +154,18 @@ function credit(w: World, b: Base, a: Institutions) {
     return
   for (const name in shops) {
     const x = shops[name]
+    const firmCapacity = branchFacts.capacity(x)
     if (
       name === '金融・保険' ||
-      !x.capacity ||
+      !firmCapacity ||
       x.arrears ||
       x.badDebt ||
       x.state !== '減産' ||
-      x.losses > 5 ||
-      x.reserves >= x.capacity * 0.3
+      branchFacts.losses(x) > 5 ||
+      x.reserves >= firmCapacity * 0.3
     )
       continue
-    const amount = Math.min(x.capacity * 0.3, bank.reserves * 0.03)
+    const amount = Math.min(firmCapacity * 0.3, bank.reserves * 0.03)
     if (amount <= 0) continue
     bank.reserves -= amount
     x.reserves += amount
@@ -212,7 +214,7 @@ export function institutions(w: World, b: Base, f: Faction) {
   if (
     !a.cohort &&
     teacher?.workers &&
-    employer?.profit > 0 &&
+    branchFacts.profit(employer) > 0 &&
     !employer.arrears &&
     b.labor?.unemployed
   ) {

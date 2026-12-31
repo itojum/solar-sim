@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { investable } from './investmentCash'
 import { invest } from './investment'
 import { bookPit } from './capital'
@@ -53,8 +54,8 @@ export function growPit(
     w.day - deal.last <= 90 &&
     pricePaid > cost &&
     deal.monthly >= rated / 2 &&
-    (x.turnoverTrend ?? 0) >= (rated * deal.price) / 2
-  const trend = x.earningsTrend ?? 0
+    (branchFacts.turnoverTrend(x) ?? 0) >= (rated * deal.price) / 2
+  const trend = branchFacts.earningsTrend(x) ?? 0
   if (
     b.unmanned ||
     b.blockade ||

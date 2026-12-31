@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { workplaces } from './workplaces'
 import { investable } from './investmentCash'
 import { borrower, payFromBranches } from './firmBranches'
@@ -169,7 +170,7 @@ export function replacementDesk() {
           }
         }
       }
-      const previousSales = x.openingSales ?? x.revenue
+      const previousSales = x.openingSales ?? branchFacts.revenue(x)
       if (
         !previousSales ||
         !x.workers ||

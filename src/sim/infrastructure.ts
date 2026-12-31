@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { retainContract } from './contractWork'
 import { products } from './products'
 import { infrastructureShare } from './procurement'
@@ -103,8 +104,14 @@ export function settleInfrastructure(b: Base) {
     b.merchants! -= x.privateCost
     const office = b.businesses?.商社
     if (office && office.state !== '閉鎖') {
-      office.cost = (office.cost ?? 0) + x.privateCost
-      office.profit -= x.privateCost
+      branchFacts.setCost(
+        office,
+        (branchFacts.cost(office) ?? 0) + x.privateCost,
+      )
+      branchFacts.setProfit(
+        office,
+        branchFacts.profit(office) - x.privateCost,
+      )
     }
   }
   const revenue = x.publicCost + x.privateCost

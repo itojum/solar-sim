@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { numericRow } from './numericRows'
 import {
   workshop,
@@ -362,14 +363,14 @@ function postSales(
   stockChange: number,
   transit: number,
 ) {
-  x.revenue = revenue
+  const capacity = branchFacts.postRevenue(x, revenue)
   x.soldCost = soldCost
   x.inventory = inventory
   x.stockChange = stockChange
   // Follows the largest cargo and forgets it over two years, so that the money
   // is not paid out in the very month a ship lands.
   const float = Math.max(transit, (x.float ?? 0) * (1 - 1 / 24))
-  x.float = float > 1e-3 * (x.capacity ?? 0) ? float : undefined
+  x.float = float > 1e-3 * capacity ? float : undefined
 }
 
 // On liquidation the cooperative acquires both goods and outstanding

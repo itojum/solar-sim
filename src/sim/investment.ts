@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { invalidateWorkplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
 import { borrower } from './firmBranches'
@@ -21,10 +22,16 @@ export function investor(b: Base, needed: number, except: string) {
   for (const key in b.businesses) {
     if (key === except || key === '商社') continue
     const x = b.businesses[key]
-    if (x.state !== '稼働' || x.profit <= 0 || x.arrears || x.subsidy) continue
+    if (
+      x.state !== '稼働' ||
+      branchFacts.profit(x) <= 0 ||
+      x.arrears ||
+      x.subsidy
+    )
+      continue
     const free =
       x.reserves -
-      (x.capacity ?? 0) * 0.45 -
+      (branchFacts.capacity(x) ?? 0) * 0.45 -
       (x.customerFunds ?? 0) -
       (x.merchantDue ?? 0) -
       (x.advanced ?? 0)
@@ -54,10 +61,11 @@ export function fundOrders(
   materials: number,
 ) {
   const own = Math.max(0, x.reserves)
-  const cash = own + (x.revenue ?? 0)
-  const capacity = x.capacity ?? 0
+  const cash = own + (branchFacts.revenue(x) ?? 0)
+  const capacity = branchFacts.capacity(x) ?? 0
   // Only a firm that has earned its keep may turn to investors again.
-  if (x.raised && x.profit > 0 && own >= 0.65 * capacity) x.raised = undefined
+  if (x.raised && branchFacts.profit(x) > 0 && own >= 0.65 * capacity)
+    x.raised = undefined
   // Shares that paid for the building are not working capital.
   const wanted = Math.min(materials - cash, capacity - (x.raised ?? 0))
   if (!(wanted > 0.05 * materials)) return
@@ -74,25 +82,26 @@ export function fundOrders(
 // Existing labor liabilities and stock follow the site. No production is
 // credited until the next actual shift.
 export function acquire(w: World, b: Base, name: string, x: Business) {
+  const firmCapacity = branchFacts.capacity(x)
   if (
     x.arrears ||
     (x.turnaround &&
       x.turnaround.kind !== '新規参入' &&
       w.day - x.turnaround.day < 360) ||
     x.state !== '休止' ||
-    x.losses < 12 ||
+    branchFacts.losses(x) < 12 ||
     x.reserves > 0 ||
-    !x.capacity
+    !firmCapacity
   )
     return false
-  const amount = x.capacity * 0.36 + (x.arrears ?? 0)
+  const amount = firmCapacity * 0.36 + (x.arrears ?? 0)
   const bid = investor(b, amount, name)
   if (!bid) return false
   invest(bid.x, amount)
   x.reserves += amount
   x.investor = bid.name
   x.turnaround = { kind: '事業買収', day: w.day, amount }
-  x.losses = 0
+  branchFacts.setLosses(x, 0)
   x.rate = 0.5
   x.state = '減産'
   x.reason = bid.name + 'が買収し再建'
@@ -173,7 +182,14 @@ export function expandPlant(b: Base) {
     investment = 0
   for (const name of b.factories ?? []) {
     const x = b.businesses[name]
-    if (!x || x.profit <= 0 || x.arrears || x.rate < 1 || !x.capacity) continue
+    if (
+      !x ||
+      branchFacts.profit(x) <= 0 ||
+      x.arrears ||
+      x.rate < 1 ||
+      !branchFacts.capacity(x)
+    )
+      continue
     for (const i of factoryItems(name)) {
       const cost = investmentPlan(b, x, i)
       if (!cost || investable(x) < cost) continue
@@ -200,11 +216,12 @@ export function expandPlant(b: Base) {
 // retrofit. The investor pays for missed wages, conversion and a minimum
 // operating buffer. Arrears stay payable through settleCash, never forgiven.
 export function sponsorYard(b: Base, shop: Business, conversion: number) {
-  if (shop.state === '閉鎖' || !shop.capacity || !b.facilities[5]?.level)
+  const firmCapacity = branchFacts.capacity(shop)
+  if (shop.state === '閉鎖' || !firmCapacity || !b.facilities[5]?.level)
     return false
   const required = Math.max(
     0,
-    conversion + (shop.arrears ?? 0) + shop.capacity * 0.6 - shop.reserves,
+    conversion + (shop.arrears ?? 0) + firmCapacity * 0.6 - shop.reserves,
   )
   if (!required) return true
   const bid = investor(b, required, '造船所')
@@ -212,7 +229,7 @@ export function sponsorYard(b: Base, shop: Business, conversion: number) {
   invest(bid.x, required)
   shop.reserves += required
   shop.investor = bid.name
-  shop.losses = 0
+  branchFacts.setLosses(shop, 0)
   shop.rate = Math.max(shop.rate, 0.5)
   if (shop.state === '休止') shop.state = '減産'
   shop.reason = bid.name + 'が機関更新に出資'

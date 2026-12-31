@@ -5,13 +5,21 @@ import { pathToFileURL } from 'node:url'
 
 // The worker keeps no world. Only the regional page crosses the boundary.
 if (parentPort && workerData?.monthlyBundle) {
-  const { closeRegions } = await import(
+  const { closeRegions, transfers } = await import(
     pathToFileURL(workerData.monthlyBundle).href
   )
   parentPort.on('message', (data) => {
     closeRegions(data.page)
-    const buffer = data.page.data.buffer
-    parentPort.postMessage(data, buffer instanceof ArrayBuffer ? [buffer] : [])
+    // Older monthly bundles sent a single packed array.
+    const legacy = data.page.data?.buffer
+    parentPort.postMessage(
+      data,
+      transfers
+        ? transfers(data.page)
+        : legacy instanceof ArrayBuffer
+          ? [legacy]
+          : [],
+    )
   })
   parentPort.postMessage('ready')
 }
@@ -53,9 +61,22 @@ async function connect(sim, bundle, counts) {
 
 // Both sides yield at identical day boundaries. The synchronous CLI loop
 // would otherwise prevent delivery of every worker reply until the run ends.
-export async function measureMonthly(sim, bundle, world, days, enabled) {
-  const counts = { sent: 0, replies: 0, ready: 0, missed: 0, reused: 0 }
+export async function measureMonthly(sim, bundle, world, days, mode, compare) {
+  const counts = {
+    sent: 0,
+    replies: 0,
+    ready: 0,
+    missed: 0,
+    reused: 0,
+    branchesReused: 0,
+    migrated: 0,
+    branchRows: 0,
+    checks: 0,
+  }
+  const enabled = mode === 'worker'
+  const economy = []
   const session = enabled ? await connect(sim, bundle, counts) : undefined
+  const controller = mode === 'soa' ? new sim.Monthly() : session?.controller
   const runDay = () => sim.step(world)
   const close = () => {
     const books = sim.regionalBooks
@@ -63,32 +84,93 @@ export async function measureMonthly(sim, bundle, world, days, enabled) {
     else if (counts.sent) counts.missed++
     runDay()
     if (books) counts.reused += books.reused
+    if (books) {
+      counts.branchesReused += books.branchesReused ?? 0
+      counts.migrated = books.ledger?.migrated ?? 0
+      counts.branchRows += books.current.packet.branches ?? 0
+      counts.checks += books.checks ?? 0
+    }
   }
   try {
-    const cpu = process.cpuUsage()
-    const thread = process.threadCpuUsage()
-    const start = performance.now()
+    let cpu = process.cpuUsage(),
+      thread = process.threadCpuUsage(),
+      start = performance.now()
+    let wallUs = 0,
+      progressUs = 0,
+      cpuUs = 0
+    function pause() {
+      wallUs += (performance.now() - start) * 1000
+      const progress = process.threadCpuUsage(thread)
+      const total = process.cpuUsage(cpu)
+      progressUs += progress.user + progress.system
+      cpuUs += total.user + total.system
+    }
     for (let day = 0; day < days; day++) {
       const slot = day % 30
-      if (session)
-        session.controller.advance(slot, slot === 29 ? close : runDay)
+      if (controller) controller.advance(slot, slot === 29 ? close : runDay)
       else runDay()
+      if (compare && slot === 29) {
+        pause()
+        economy.push(metrics(world))
+        cpu = process.cpuUsage()
+        thread = process.threadCpuUsage()
+        start = performance.now()
+      }
       if ((day + 1) % 8 === 0) await yieldToWorker()
     }
-    const wallUs = (performance.now() - start) * 1000
-    const progress = process.threadCpuUsage(thread)
-    const total = process.cpuUsage(cpu)
-    if (enabled && (session.stopped || !counts.ready || !counts.reused))
+    pause()
+    if (controller && (session?.stopped || !counts.ready || !counts.reused))
       throw Error(
         '月次Workerの結果を利用できませんでした ' + JSON.stringify(counts),
       )
     return {
-      cpuUs: total.user + total.system,
-      progressUs: progress.user + progress.system,
+      cpuUs,
+      progressUs,
+      economy,
       wallUs,
       ...counts,
     }
   } finally {
     await session?.close()
+  }
+}
+
+// Closing indicators are sampled outside the timed intervals.
+function metrics(w) {
+  let real = 0,
+    cons = 0,
+    exports = 0,
+    debt = 0,
+    force = 0,
+    idle = 0,
+    arrears = 0,
+    closed = 0,
+    pop = 0
+  for (const f of Object.values(w.factions)) {
+    if (f.mergedInto) continue
+    real += f.accounts?.real ?? 0
+    cons += f.accounts?.household ?? 0
+    exports += f.accounts?.exports ?? 0
+    debt += f.bank?.loans ?? 0
+  }
+  for (const b of Object.values(w.bases)) {
+    if (b.status === 'abandoned') continue
+    pop += b.population
+    force += b.labor?.force ?? 0
+    idle += b.labor?.unemployed ?? 0
+    for (const x of Object.values(b.businesses ?? {})) {
+      arrears += x.arrears ?? 0
+      closed += +(x.state === '閉鎖')
+    }
+  }
+  return {
+    real,
+    cons,
+    exports,
+    debt,
+    unemployment: (100 * idle) / force,
+    arrears,
+    closed,
+    pop,
   }
 }

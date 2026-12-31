@@ -40,7 +40,7 @@ import './ui/dashboard.css'
 const Analysis = lazy(() => import('./ui/Analysis'))
 const engineName = new URLSearchParams(location.search).get('engine')
 const worker = new Worker(new URL('./worker/boot.ts', import.meta.url), {
-  name: engineName === 'zig' || engineName === 'zig-live' || engineName === 'ts-monthly'
+  name: engineName === 'zig' || engineName === 'zig-live' || engineName === 'ts-monthly' || engineName === 'ts-soa'
     ? engineName : 'ts',
   type: 'module',
 })

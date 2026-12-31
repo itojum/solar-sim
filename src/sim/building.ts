@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { buildPayment } from './buildPayment'
 import { upkeepFactor } from './vintage'
@@ -66,7 +67,7 @@ const homeShare = 0.025
 // Firms keep working capital and spread their own payment over several months.
 const spare = (x: Business) =>
   x.state === '稼働' && !x.arrears
-    ? 0.25 * Math.max(0, x.reserves - 0.45 * (x.capacity ?? 0))
+    ? 0.25 * Math.max(0, x.reserves - 0.45 * (branchFacts.capacity(x) ?? 0))
     : 0
 
 export function takeStock(b: Base, item: number, units: number) {
@@ -149,7 +150,10 @@ export function buyMaterial(
     const x = b.businesses?.[name]
     const holder = opening
       ? project
-      : x && x.state !== '閉鎖' && !x.arrears && (x.earningsTrend ?? 0) > 0
+      : x &&
+          x.state !== '閉鎖' &&
+          !x.arrears &&
+          (branchFacts.earningsTrend(x) ?? 0) > 0
         ? x
         : undefined
     if (holder) {

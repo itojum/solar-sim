@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { withServiceRoutes } from './serviceRoutes'
 import { remoteMarkets } from './clientServicesWasm'
 import { engine } from '../wasm/engine'
@@ -593,13 +594,16 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
       (x.payroll ?? 0) +
       supplies * revenue +
       (planned ? (x.clientCost ?? 0) : 0)
-    x.capacity = Math.max(0.00001, Math.max(cost, demand) * 5)
+    branchFacts.setCapacity(
+      x,
+      Math.max(0.00001, Math.max(cost, demand) * 5),
+    )
     if (x.newHire) {
       x.reserves = 0
       x.newHire = undefined
     }
-    x.revenue = revenue
-    x.cost = cost
+    branchFacts.setRevenue(x, revenue)
+    branchFacts.setCost(x, cost)
     // Technology transfer already has a funded supplier allowance. Only
     // licences sold to an actual customer can pay the research contractor.
     const research =
@@ -607,7 +611,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         ? retainContract(b, '受託研究', supplies * (m.clients?.sales ?? 0))
         : 0
     payLocals(b, supplies * revenue - research)
-    x.profit = revenue - cost
+    branchFacts.setProfit(x, revenue - cost)
     payServiceEmployers(
       b,
       name,
@@ -622,12 +626,15 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         (m.served - m.remoteIn + m.remoteOut) / m.capacity,
         fields?.[name],
       )
-    x.losses = x.profit < 0 ? x.losses + 1 : 0
-    x.rate = demand ? (x.losses >= 3 ? 0.8 : 1) : 0
+    branchFacts.setLosses(
+      x,
+      branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
+    )
+    x.rate = demand ? (branchFacts.losses(x) >= 3 ? 0.8 : 1) : 0
     x.state = !demand ? '休止' : x.rate < 1 ? '減産' : '稼働'
     x.reason = !demand
       ? '家計の注文待ち'
-      : x.losses >= 3
+      : branchFacts.losses(x) >= 3
         ? '採算悪化でシフトを縮小'
         : revenue < 0.98 * demand
           ? '受注に対して人員不足'

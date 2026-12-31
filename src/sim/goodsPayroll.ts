@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { settleBooks } from './goodsPayWasm'
 import { settleCash } from './business'
@@ -25,12 +26,6 @@ export function alignCash(branches: Branch[], total: number) {
   }
 }
 
-function trend(x: Business) {
-  x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
-  x.turnoverTrend =
-    (x.turnoverTrend ?? x.revenue ?? 0) * 0.85 + (x.revenue ?? 0) * 0.15
-}
-
 function addEmployer(x: Business, e: Business) {
   x.reserves += e.reserves
   x.arrears! += e.arrears ?? 0
@@ -56,7 +51,7 @@ function paySite(
   }
   syncEmployers(p, x)
   allocate(p, b, x)
-  trend(x)
+  branchFacts.updateTrends(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
   // Stock and common operating items follow working equipment. Retained
   // contracts on a stopped line still carry their own wage obligations.
@@ -69,6 +64,7 @@ function paySite(
   if (p.accounts)
     for (const l of p.lots)
       if (l.owner) residualStock -= p.accounts[l.owner]?.stockChange ?? 0
+  const firmRevenue = branchFacts.revenue(x)
   for (const l of p.lots) {
     const e = l.employer!
     const output = p.active ? productionShare(p, l) : l.units / 10
@@ -82,14 +78,14 @@ function paySite(
         ? (p.accounts[l.owner]?.stockChange ?? 0)
         : residualStock
       : residualStock * output
-    e.capacity = (x.capacity ?? 0) * rights
+    e.capacity = (branchFacts.capacity(x) ?? 0) * rights
     e.subsidy = (x.subsidy ?? 0) * output
     e.losses = e.profit < 0 ? e.losses + 1 : 0
     e.state = l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
     settleCash(
       b,
       e,
-      collected * (x.revenue ? l.sales / x.revenue : output),
+      collected * (firmRevenue ? l.sales / firmRevenue : output),
       locked * rights,
       joint,
       market,
@@ -113,16 +109,21 @@ export function settleGoods(
   if (!branches) return paySite(b, name, x, collected, plan, b, x)
   if (!splitPayroll(branches, name)) return settleCash(b, x, collected, plan)
   alignCash(branches, x.reserves)
-  trend(x)
+  branchFacts.updateTrends(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
+  const firmRevenue = branchFacts.revenue(x)
   for (const { site, shop, weight } of branches) {
-    const share = x.revenue ? (shop.revenue ?? 0) / x.revenue : weight
+    const share = firmRevenue
+      ? (branchFacts.revenue(shop) ?? 0) / firmRevenue
+      : weight
     // Payroll belongs to its workplace, even if no output sold there.
-    shop.cost =
-      ((x.revenue ?? 0) - x.profit - (x.payroll ?? 0)) * share +
-      (shop.payroll ?? 0)
-    shop.profit = (shop.revenue ?? 0) - shop.cost
-    shop.capacity = (x.capacity ?? 0) * weight
+    const cost = branchFacts.setCost(
+      shop,
+      ((firmRevenue ?? 0) - branchFacts.profit(x) - (x.payroll ?? 0)) * share +
+        (shop.payroll ?? 0),
+    )
+    branchFacts.setProfit(shop, (branchFacts.revenue(shop) ?? 0) - cost)
+    branchFacts.setCapacity(shop, (branchFacts.capacity(x) ?? 0) * weight)
     shop.subsidy = (x.subsidy ?? 0) * weight
     paySite(site, name, shop, collected * share, plan * weight, b, x)
     addEmployer(x, shop)

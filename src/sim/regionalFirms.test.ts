@@ -5,7 +5,7 @@ import { reviewClosures } from './business'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
 import { allocateSubsidies } from './subsidies'
-import { borrower, firmBranches } from './firmBranches'
+import { borrower, branchRegister, firmBranches } from './firmBranches'
 import { replacementDesk } from './process'
 import type { Business } from './types'
 
@@ -291,4 +291,26 @@ it('matches Wasm district pooling and branch payroll with unpaid wages', async (
   expect(actual.bShop).toEqual(reference.bShop)
   expect(actual.a.subsidy).toBe(reference.a.subsidy)
   expect(actual.b.subsidy).toBe(reference.b.subsidy)
+})
+
+it('retains ordered membership until closure, replacement or reordering', () => {
+  const { a, b, market, open, name, aShop } = pair()
+  open()
+  const old = branchRegister(market)!.index
+  expect(Array.from(old.member.slice(0, 2))).toEqual([0, 1])
+  expect(old.offset[1]).toBe(2)
+  open()
+  expect(branchRegister(market)!.index).toBe(old)
+  aShop.state = '閉鎖'
+  open()
+  const changed = branchRegister(market)!.index
+  expect(changed).not.toBe(old)
+  expect(changed.offset[1]).toBe(1)
+  expect(changed.member[0]).toBe(1)
+  expect(borrower(market, name)).toBe(b)
+  a.businesses![name] = { ...aShop, state: '稼働' }
+  open()
+  expect(borrower(market, name)).toBe(a)
+  prepareRegionalFirms(market, [b, a])
+  expect(borrower(market, name)).toBe(b)
 })

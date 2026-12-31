@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { resources } from './core'
 import { usage } from './households'
 import { rations } from './materialId'
@@ -83,7 +84,7 @@ export function utilityBid(
     !b.facilities[i]?.level
   )
     return
-  const gap = -x.profit
+  const gap = -branchFacts.profit(x)
   const ceiling = Math.min(gap, f.budget.reserves * 0.01)
   if (!(ceiling > 0)) return
   const branches = firmBranches(b, b.facilities[i].type)
@@ -104,7 +105,11 @@ export function utilityBid(
   // smaller monthly loss temporarily makes the cash runway look longer.
   if (!(active && remote) && x.reserves >= 3 * gap) return
   // The current (third) loss has not yet been posted by settleBasics.
-  if (!active && (x.losses < 2 || (last && w.day < last.until + 360))) return
+  if (
+    !active &&
+    (branchFacts.losses(x) < 2 || (last && w.day < last.until + 360))
+  )
+    return
   const r = resources[i]
   const required = Math.max(
     ((30 * b.population) / 1000) * data.resources[r].demand * usage(b, i),

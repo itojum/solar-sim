@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { trackEntry } from './entry'
 import { contractors } from './contractWork'
@@ -24,7 +25,7 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       const name = activities[i],
         x = b.businesses[name]
       if (!x || x.state === '閉鎖') continue
-      const sales = x.revenue ?? 0
+      const sales = branchFacts.revenue(x) ?? 0
       if (!(sales > 0) && !plots[name]) continue
       const existing = plots[name]
       const p: Workshop = (plots[name] ??= cooperative(-2 - i))
@@ -43,12 +44,12 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       }
       const book =
         x.capitalBase ||
-        x.capacity ||
+        branchFacts.capacity(x) ||
         Math.max(x.payroll ?? 0, b.office?.last?.imports ?? 0, 0.1 * sales)
       if (!existing || book > 0) p.book = book
       p.streak =
         sales > 0 &&
-        x.profit > 0 &&
+        branchFacts.profit(x) > 0 &&
         x.state === '稼働' &&
         !x.arrears &&
         !x.subsidy
