@@ -208,14 +208,16 @@ export function closePlots(w: World, shared?: PlotBatch) {
   for (const id in w.factions) {
     for (const loan of w.factions[id].bank?.book ?? []) {
       const p = w.bases[loan.base]?.plots?.[loan.name]
-      if (p && loanBalance(loan) > 0) {
+      if (!p) continue
+      const balance = loanBalance(loan)
+      if (balance > 0) {
         if (batch) {
-          batch.loan(p, loanBalance(loan), !!loan.bridge)
+          batch.loan(p, balance, !!loan.bridge)
           continue
         }
-        p.pledged += loanBalance(loan)
+        p.pledged += balance
         if (loan.bridge && p.item >= 0)
-          p.sharedBridge = (p.sharedBridge ?? 0) + loanBalance(loan)
+          p.sharedBridge = (p.sharedBridge ?? 0) + balance
       }
     }
   }

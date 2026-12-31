@@ -305,3 +305,23 @@ it('reuses numeric terms across review and delivery, then resumes from an indepe
   expect(orderNumber(terms, 'delivered')).toBeGreaterThan(reference.delivered)
   expect(exportOrder(next)).toStrictEqual(exportOrder(terms))
 })
+
+it('reviews missed orders and renews the same indexed contract as a plain ledger', () => {
+  const { w, a, terms, key } = pair()
+  const plain = structuredClone(w)
+  const reference = plain.agreements![key]
+  const books = new RegionalBooks()
+  for (let i = 1; i <= 2; i++) {
+    w.day = plain.day = reference.next
+    ordersByPort(plain)
+    withRegionalBooks(books, () => ordersByPort(w))
+    expect(orderNumber(terms, 'misses')).toBe(i)
+    expect(exportOrder(terms)).toStrictEqual(reference)
+    expect(a.supplyOrders).toEqual(plain.bases[a.id].supplyOrders)
+  }
+  terms.reprice = reference.reprice = true
+  fillLocalOrder(plain, reference, 12, 23)
+  withRegionalBooks(books, () => fillLocalOrder(w, terms, 12, 23))
+  expect(orderNumber(terms, 'misses')).toBe(0)
+  expect(exportOrder(terms)).toStrictEqual(reference)
+})

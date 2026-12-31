@@ -65,6 +65,7 @@ export function bindLoan(bank: Bank, loan: Line, borrower?: Borrower) {
     Object.defineProperty(loan, slot, { value: row })
   }
   if (borrower) row.borrower = borrower
+  return row
 }
 
 export function newLoan(bank: Bank, loan: Loan): Loan {
@@ -87,8 +88,7 @@ export function loanBalance(loan?: Line) {
   return row ? row.columns.balance[row.id] : loan?.balance
 }
 
-export function setLoanBalance(loan: Line, value: number) {
-  const row = loan[slot]
+export function setLoanBalance(loan: Line, value: number, row = loan[slot]) {
   if (row) {
     row.columns.balance[row.id] = value
     if (row.borrower) row.borrower.debt = undefined
@@ -112,8 +112,11 @@ export function setLoanNumber(loan: Line, key: Field, value: number) {
 }
 
 export function bindOrder(book: object, terms: Terms) {
-  if (!terms[contract])
-    Object.defineProperty(terms, contract, { value: allocateOrder(book, terms) })
+  const existing = terms[contract]
+  if (existing) return existing
+  const row = allocateOrder(book, terms)
+  Object.defineProperty(terms, contract, { value: row })
+  return row
 }
 
 type OrderField = keyof OrderColumns
