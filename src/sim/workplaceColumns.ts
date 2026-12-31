@@ -50,8 +50,10 @@ export const closedState = codes.閉鎖
 // Cache invalidation only. Cell writes and page growth keep row identities.
 export let employmentRevision = 0
 const position = Symbol('workplace row')
-type Row = { id: number; columns: Columns }
+type Row = { id: number; columns: Columns; gear?: Equipment; levels?: Levels }
 type View = { [position]: Row }
+export const hasWorkers = 1
+export const hasOpenings = 2
 export const hasTrainingLimit = 4
 
 export function workplaceRow(shop: Business) {
@@ -60,7 +62,7 @@ export function workplaceRow(shop: Business) {
 
 // Low four bits belong to workers, openings, trainedLimit and automation.
 // A missing amount has a zero cell so additive loops need no presence test.
-const payFlags = {
+export const payFlags = {
   wage: 1 << 4,
   payroll: 1 << 5,
   specialists: 1 << 6,
@@ -91,10 +93,14 @@ export function setPay<T extends number | undefined>(
     return value
   }
   const { columns, id } = row
-  if (!(key in shop)) shop[key] = undefined
+  const mask = payFlags[key]
   columns[key][id] = value ?? 0
-  if (value === undefined) columns.present[id] &= ~payFlags[key]
-  else columns.present[id] |= payFlags[key]
+  // A present cell already owns its serialization slot. Do not probe the
+  // object or rewrite the presence word for a numeric update.
+  if (!(columns.present[id] & mask)) {
+    if (!(key in shop)) shop[key] = undefined
+    if (value !== undefined) columns.present[id] |= mask
+  } else if (value === undefined) columns.present[id] &= ~mask
   return value
 }
 
@@ -106,10 +112,13 @@ export function postPayroll(shop: Business, due: number, row: Row | undefined) {
     return
   }
   const { columns, id } = row
-  if (!('payroll' in shop)) shop.payroll = undefined
-  if (!('disbursed' in shop)) shop.disbursed = undefined
+  const mask = payFlags.payroll | payFlags.disbursed
+  if ((columns.present[id] & mask) !== mask) {
+    if (!('payroll' in shop)) shop.payroll = undefined
+    if (!('disbursed' in shop)) shop.disbursed = undefined
+    columns.present[id] |= mask
+  }
   columns.payroll[id] = columns.disbursed[id] = due
-  columns.present[id] |= payFlags.payroll | payFlags.disbursed
 }
 
 // Standalone sites, lots and pooled accounts can be used without an index.
@@ -142,15 +151,17 @@ export function serviceOffer(shop?: Business) {
   return columns.present[id] & payFlags.serviceOffer ? columns.serviceOffer[id] : undefined
 }
 
-export function hours(shop?: Business) {
-  const row = (shop as Business & Partial<View>)?.[position]
+export function hours(
+  shop?: Business, row = (shop as Business & Partial<View>)?.[position],
+) {
   if (!row) return shop?.hours
   const { columns, id } = row
   return columns.present[id] & payFlags.hours ? columns.hours[id] : undefined
 }
 
-export function jobs(shop?: Business) {
-  const row = (shop as Business & Partial<View>)?.[position]
+export function jobs(
+  shop?: Business, row = (shop as Business & Partial<View>)?.[position],
+) {
   if (!row) return shop?.jobs
   const { columns, id } = row
   return columns.present[id] & payFlags.jobs ? columns.jobs[id] : undefined
@@ -237,11 +248,12 @@ export function setState(shop: Business, value: Business['state'], row = workpla
   return value
 }
 
-export function workers(shop?: Business) {
-  const row = (shop as Business & Partial<View>)?.[position]
+export function workers(
+  shop?: Business, row = (shop as Business & Partial<View>)?.[position],
+) {
   if (!row) return shop?.workers
   const { columns, id } = row
-  return columns.present[id] & 1 ? columns.workers[id] : undefined
+  return columns.present[id] & hasWorkers ? columns.workers[id] : undefined
 }
 
 export function setWorkers(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
@@ -249,8 +261,8 @@ export function setWorkers(shop: Business, value: number | undefined, row = work
     const { columns, id } = row
     if (value !== undefined && !('workers' in shop)) shop.workers = undefined!
     columns.workers[id] = value ?? 0
-    if (value === undefined) columns.present[id] &= ~1
-    else columns.present[id] |= 1
+    if (value === undefined) columns.present[id] &= ~hasWorkers
+    else columns.present[id] |= hasWorkers
   } else shop.workers = value
   return value
 }
@@ -259,7 +271,7 @@ export function openings(shop?: Business) {
   const row = (shop as Business & Partial<View>)?.[position]
   if (!row) return shop?.openings
   const { columns, id } = row
-  return columns.present[id] & 2 ? columns.openings[id] : undefined
+  return columns.present[id] & hasOpenings ? columns.openings[id] : undefined
 }
 
 export function setOpenings(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
@@ -267,8 +279,8 @@ export function setOpenings(shop: Business, value: number | undefined, row = wor
     const { columns, id } = row
     if (value !== undefined && !('openings' in shop)) shop.openings = undefined!
     columns.openings[id] = value ?? 0
-    if (value === undefined) columns.present[id] &= ~2
-    else columns.present[id] |= 2
+    if (value === undefined) columns.present[id] &= ~hasOpenings
+    else columns.present[id] |= hasOpenings
   } else shop.openings = value
   return value
 }
@@ -339,8 +351,22 @@ export function equipmentRow(gear?: Equipment) {
   return (gear as (Equipment & Partial<View>) | undefined)?.[position]
 }
 
+// A shop can replace equipment before the next registration. Reuse the
+// employment row only while it still identifies this particular machine.
+export function machineFor(gear: Equipment | undefined, jobs: Row | undefined) {
+  return jobs && jobs.gear === gear ? (gear ? jobs : undefined) : equipmentRow(gear)
+}
+
+export function automationAt(gear: Equipment | undefined, row: Row | undefined) {
+  if (!row || !row.levels || row.levels !== gear?.levels) return automation(gear?.levels)
+  return row.columns.present[row.id] & 8 ? row.columns.automation[row.id] : undefined
+}
+
 export function toolLevel(gear?: Equipment) {
-  const row = equipmentRow(gear)
+  return toolLevelAt(gear, equipmentRow(gear))
+}
+
+export function toolLevelAt(gear: Equipment | undefined, row: Row | undefined) {
   if (!row) return gear?.tools
   const { id, columns } = row
   return columns.gearPresent[id] & gearFlags.tools ? columns.tools[id] as Equipment['tools'] : undefined
@@ -373,6 +399,17 @@ export function setEquipment<K extends EquipmentField>(
     columns.gearPresent[id] |= gearFlags[key]
     if (!(key in gear)) gear[key] = undefined!
   }
+}
+
+export function setSampleWindow(gear: Equipment, row: Row | undefined, samples: number, head: number) {
+  const mask = gearFlags.samples | gearFlags.head
+  if (row && (row.columns.gearPresent[row.id] & mask) === mask) {
+    row.columns.samples[row.id] = samples
+    row.columns.head[row.id] = head
+    return
+  }
+  setEquipment(gear, 'samples', samples, row)
+  setEquipment(gear, 'head', head, row)
 }
 
 function restoreEquipment(gear: Equipment, target: Equipment) {
@@ -429,7 +466,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
       throw Error('workplace is already bound')
     a.generation[id] = generation
     a.present[id] = 0
-    const row = { id, columns: a }
+    const row = { id, columns: a, gear, levels }
     if (shop) {
       for (const key of payKeys) {
         const value = shop[key]

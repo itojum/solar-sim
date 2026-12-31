@@ -225,3 +225,23 @@ it('keeps sales, grades and export orders in the same product page through reord
     }
   })
 })
+
+it('resets totals and skips an optional series removed between openings', () => {
+  const w = coldWorld(2026)
+  const sites = surfaceStores(w, 'f0', 'earth').slice(0, 2)
+  const a = sites[0].plant!, b = sites[1].plant!
+  a.useTrend = Array(40).fill(1.25)
+  b.useTrend = Array(40).fill(0.25)
+  a.inputs[7] = 0.375
+  b.inputs[7] = 1.5
+  withRegionalBooks(new RegionalBooks(), () => {
+    const total = openDistrict(sites, w).market.plant!
+    expect(total.useTrend![7]).toBe(1.5)
+    expect(total.inputs[7]).toBe(1.875)
+    a.useTrend = undefined
+    openDistrict(sites, w)
+    expect(total.useTrend![7]).toBe(0.25)
+    expect(total.inputs[7]).toBe(1.875)
+    expect(a.useTrend).toBeUndefined()
+  })
+})

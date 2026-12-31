@@ -74,9 +74,16 @@ it('survives fleet growth, ID reuse on return and recycling after losses', () =>
   const id = shipRow(out)!.id
   for (let i = 1; i <= 32; i++) addShip(w, vessel('s' + i))
   expect(shipNumber(out, 'dvLeft')).toBe(0.75)
+  setShipNumber(out, 'berths', 32)
+  const occupied = {}
+  reservedBeds(w, undefined, occupied)
+  expect(occupied).toEqual({ b0: 32 })
   const back = vessel('s0')
   delete back.failureDay
   replaceShip(w.ships, back)
+  const sailing = {}
+  reservedBeds(w, undefined, sailing)
+  expect(sailing).toEqual({})
   expect(shipRow(out)).toBeUndefined()
   expect(out.failureDay).toBe(100)
   expect(shipRow(back)!.id).toBe(id)

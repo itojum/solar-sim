@@ -223,7 +223,7 @@ function sail(
     x.sent += n
     const destinations = (x.destinations ??= {})
     destinations[host.bodyId] = (destinations[host.bodyId] ?? 0) + n
-    boardSkills(b, ship)
+    boardSkills(b, ship, n)
     b.population -= n
     if (b.demography) b.demography.outgoing += n
     return ship

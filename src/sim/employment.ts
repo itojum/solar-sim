@@ -29,15 +29,17 @@ const professional: Record<string, number> = {
   精密機械工場: 0.08,
   ロボット工場: 0.08,
 }
-export const specialistShare = (name: string, b?: Base) => {
+export const specialistShare = (
+  name: string, b?: Base, staff?: number, machineLevel?: number,
+) => {
   if (
     b &&
     !b.openingContracts &&
     (name === '商業・生活支援' || name === '情報通信')
   ) {
-    const automation = jobFields.automation(b.equipment?.[name]?.levels) ?? 1
+    const automation = machineLevel ?? jobFields.automation(b.equipment?.[name]?.levels) ?? 1
     const scale =
-      (jobFields.workers(b.businesses?.[name]) ?? 0) / Math.max(1, b.labor?.force ?? 0)
+      (staff ?? jobFields.workers(b.businesses?.[name]) ?? 0) / Math.max(1, b.labor?.force ?? 0)
     return (
       (professional[name] ?? 0) +
       Math.min(
@@ -65,23 +67,44 @@ export function employmentProtected(b: Base) {
   )
 }
 // Use the last settled payroll, before writing this month's contracts.
-export function dispute(x: Business, staff: number) {
+export function dispute(x: Business, staff: number, row = jobFields.workplaceRow(x)) {
   const age = x.delinquent ?? 0
   const debt = x.arrears ?? 0
-  const exposure = debt ? Math.min(1, debt / (jobFields.payroll(x) || debt)) : 0
+  const payroll = row ? row.columns.payroll[row.id] : x.payroll
+  const exposure = debt ? Math.min(1, debt / (payroll || debt)) : 0
   const pressure = exposure * Math.min(1, age / 3)
-  const leaving = staff * pressure * 0.06 + (jobFields.quitRemainder(x) ?? 0)
+  const carry = row ? row.columns.quitRemainder[row.id] : (x.quitRemainder ?? 0)
+  const leaving = staff * pressure * 0.06 + carry
   const quits = Math.floor(leaving)
-  jobFields.setPay(x, 'quits', quits)
-  jobFields.setPay(x, 'quitRemainder', staff && debt ? leaving - quits : 0)
-  jobFields.setPay(x, 'strike', age >= 2 && staff > quits ? 0.4 * pressure : 0)
+  const remainder = staff && debt ? leaving - quits : 0
+  const strike = age >= 2 && staff > quits ? 0.4 * pressure : 0
+  if (row) {
+    const { columns, id } = row
+    const flags = jobFields.payFlags
+    const mask = flags.quits | flags.quitRemainder | flags.strike
+    if ((columns.present[id] & mask) !== mask) {
+      // Preserve first assignment order in sparse saves.
+      if (!('quits' in x)) x.quits = undefined
+      if (!('quitRemainder' in x)) x.quitRemainder = undefined
+      if (!('strike' in x)) x.strike = undefined
+      columns.present[id] |= mask
+    }
+    columns.quits[id] = quits
+    columns.quitRemainder[id] = remainder
+    columns.strike[id] = strike
+  } else {
+    x.quits = quits
+    x.quitRemainder = remainder
+    x.strike = strike
+  }
   return quits
 }
 
 export function dismiss(b: Base, x: Business) {
-  const count = jobFields.workers(x) ?? 0
-  jobFields.setPay(x, 'dismissed', (jobFields.dismissed(x) ?? 0) + count)
   const row = jobFields.workplaceRow(x)
+  const count = row ? row.columns.workers[row.id] : (x.workers ?? 0)
+  const dismissed = row ? row.columns.dismissed[row.id] : (x.dismissed ?? 0)
+  jobFields.setPay(x, 'dismissed', dismissed + count, row)
   jobFields.setPay(x, 'jobs', 0, row)
   jobFields.setPay(x, 'specialists', 0, row)
   jobFields.setOpenings(x, 0, row)

@@ -444,6 +444,7 @@ it('publishes a fresh merchant loan in save order before recording draws', () =>
       expect(financePurchase(f, b, amount)).toBe(true)
     })
     expect(financePurchase(plain.f, plain.b, amount)).toBe(true)
+    expect(purchaseRoom(f, b)).toBe(purchaseRoom(plain.f, plain.b))
   }
   const loan = bank.book[1]
   expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeUndefined()

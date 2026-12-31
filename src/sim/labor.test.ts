@@ -363,3 +363,30 @@ it('preserves tie order and occupations on dense and reordered employment rows',
   expect(city.occupations).toStrictEqual(plain.occupations)
   expect(city.businesses).toStrictEqual(plain.businesses)
 })
+
+it('keeps sparse contract keys in posting order through a wage dispute', () => {
+  const city = coldWorld(2026).bases.b0
+  recruit(city, 1)
+  const shop = city.businesses!.浄水施設
+  delete shop.departures
+  delete shop.hired
+  delete shop.dismissed
+  delete shop.quits
+  delete shop.quitRemainder
+  delete shop.strike
+  delete shop.payroll
+  shop.arrears = 42
+  shop.delinquent = 3
+  const plain = structuredClone(city)
+  const index = new WorkplaceIndex()
+  const columns = new WorkplaceColumns()
+  index.reconcile([city], columns)
+  for (const b of [city, plain]) {
+    renewShifts(b, 1)
+    recruit(b, 1)
+    renewShifts(b, 1)
+  }
+  index.reconcile([], columns)
+  expect(city.labor).toStrictEqual(plain.labor)
+  expect(JSON.stringify(city.businesses) === JSON.stringify(plain.businesses)).toBe(true)
+})

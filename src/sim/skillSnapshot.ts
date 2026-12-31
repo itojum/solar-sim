@@ -103,12 +103,13 @@ function snapshot(
     if (sites && shops) {
       const ids = group?.siteIds
       for (let k = 0; k < n; k++) {
-        let gap: number, automation: number, name: string, x: Business
+        let gap: number, workers: number, automation: number, name: string, x: Business
         if (columns && group && ids !== undefined) {
           const id = typeof ids === 'number' ? ids + k : ids[k]
           const openings = columns.openings[id]
           if (!openings) continue
-          gap = openings - Math.min(columns.workers[id], columns.trainedLimit[id])
+          workers = columns.workers[id]
+          gap = openings - Math.min(workers, columns.trainedLimit[id])
           if (gap <= 0 || columns.state[id] === closedState) continue
           automation = columns.automation[id] || 1
           const slot = group.sites[k]
@@ -119,8 +120,8 @@ function snapshot(
           x = shops[name]
           const posts = jobFields.openings(x)
           if (!posts || jobFields.state(x) === '閉鎖') continue
-          gap =
-            posts - Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity)
+          workers = jobFields.workers(x) ?? 0
+          gap = posts - Math.min(workers, jobFields.trainedLimit(x) ?? Infinity)
           if (gap <= 0) continue
           automation = jobFields.automation(gear?.[name]?.levels) ?? 1
         }
@@ -128,7 +129,7 @@ function snapshot(
           continue
         const level = isService(name) ? 0 : x.manualShift ? 1 : automation
         values[i++] = gap
-        values[i++] = specialistShare(name, b)
+        values[i++] = specialistShare(name, b, workers, automation)
         values[i++] = level ? operatorEntry(name) : 0
         levels[j++] = level
       }

@@ -229,10 +229,11 @@ function voyageConditions(w: World, s: Ship) {
         : s.originId
   const port = portId ? w.bases[portId] : undefined
   const tech = port ? localTech(port, f) : f.tech
-  const engine = shipNumber(s, 'engine') ?? f.tech.propulsion
+  const installed = shipNumber(s, 'engine')
+  const engine = installed ?? f.tech.propulsion
   const limit = r.cruise
     ? cruiseLimit(r.cruise.level)
-    : shipNumber(s, 'engine')
+    : installed
       ? engineLimit(engine)
       : dvLimit(f)
   return { port, tech, engine, limit }

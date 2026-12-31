@@ -7,6 +7,9 @@ import {
   workplace,
 } from './occupations'
 import { recruit } from './labor'
+import { captureSkills } from './skillSnapshot'
+import { exportOccupations } from './populationColumns'
+import { settleAcademy } from './labs'
 import { layOutWorld } from './shapes'
 
 const sum = (a: ArrayLike<number>) => Array.from(a).reduce((n, k) => n + k, 0)
@@ -70,4 +73,28 @@ it('loses schooling through unserved entering cohorts, not on the whole workforc
   b.demography!.ages[5] = 1
   schoolYear(b)
   expect(o.secondary).toBe(before)
+})
+
+it('uses the same staffing, vacancies and training needs on bound and plain rows', () => {
+  const w = createWorld(2026), b = w.bases.b0
+  for (const name of ['情報通信', '農場']) {
+    const shop = b.businesses![name]
+    shop.workers = 150
+    shop.openings = 310
+    shop.trainedLimit = 120
+    shop.specialists = 14
+    shop.state = '稼働'
+    b.equipment![name].levels.automation = 5
+  }
+  const plain = structuredClone(b)
+  const input = captureSkills(w, [b], false).input
+  expect(captureSkills(w, [b]).input).toEqual(input)
+  for (const base of [plain, b]) {
+    settleAcademy(base)
+    closeOccupations(base)
+  }
+  expect(b.academy).toEqual(plain.academy)
+  expect(exportOccupations(b.occupations!)).toEqual(plain.occupations)
+  for (const name of ['情報通信', '農場'])
+    expect(workplace(b, name)).toEqual(workplace(plain, name))
 })

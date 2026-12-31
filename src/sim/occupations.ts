@@ -173,7 +173,7 @@ function addPosts(
 }
 
 function distribute(
-  level: number,
+  crewShare: number,
   name: string,
   count: number,
   first: number,
@@ -194,7 +194,7 @@ function distribute(
       trained,
     )
   let left = count - trained
-  const crew = Math.min(left, Math.floor(operators(name, first, level) * count))
+  const crew = Math.min(left, Math.floor(crewShare * count))
   addPosts(counts, wages, wage, skilled, crew)
   left -= crew
   const managers = Math.floor(left / 40)
@@ -211,16 +211,21 @@ function distribute(
 export function workplace(b: Base, name: string) {
   const out = vector()
   const shop = b.businesses?.[name]
-  const staff = jobFields.workers(shop)
-  if (!shop || !staff) return out
+  if (!shop) return out
+  const row = jobFields.workplaceRow(shop)
+  const staff = row ? row.columns.workers[row.id] : shop.workers
+  if (!staff) return out
+  const role = mainRole(name)
+  const entry = operatorEntry(name, role)
+  const level = !entry || shop.manualShift
+    ? 1
+    : (jobFields.automation(b.equipment?.[name]?.levels) ?? b.labor?.automation ?? 1)
   distribute(
-    shop.manualShift
-      ? 1
-      : (jobFields.automation(b.equipment?.[name]?.levels) ?? b.labor?.automation ?? 1),
+    operatorRequirement(entry, level),
     name,
     staff,
-    mainRole(name),
-    jobFields.specialists(shop) ?? 0,
+    role,
+    row ? row.columns.specialists[row.id] : (shop.specialists ?? 0),
     out,
   )
   return out
@@ -278,12 +283,16 @@ export function closeOccupations(b: Base) {
     const open = Math.max(0, openings - n)
     if (!n && !open) continue
     const role = mainRole(name)
-    const level = x.manualShift
+    // Only operators need the machine level. Use one ratio for both
+    // staffed posts and vacancies, rounding each headcount separately.
+    const entry = operatorEntry(name, role)
+    const level = !entry || x.manualShift
       ? 1
       : (jobFields.automation(gear?.levels) ?? l.automation ?? 1)
+    const crewShare = operatorRequirement(entry, level)
     if (n)
       distribute(
-        level,
+        crewShare,
         name,
         n,
         role,
@@ -294,11 +303,11 @@ export function closeOccupations(b: Base) {
       )
     if (open)
       distribute(
-        level,
+        crewShare,
         name,
         open,
         role,
-        Math.ceil(specialistShare(name, b) * open),
+        Math.ceil(specialistShare(name, b, n) * open),
         o.vacancies,
       )
     if (n > trained) o.mismatch[role] += n - trained
