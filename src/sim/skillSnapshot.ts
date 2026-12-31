@@ -5,6 +5,21 @@ import { serviceHiringDelay } from './servicePlots'
 import { isService } from './services'
 import { calculateSkills, installSkills, type SkillInput } from './skillPlans'
 import type { Base, World } from './types'
+import { WorkplaceIndex } from './workplaceIndex'
+import { WorkplaceColumns, closedState } from './workplaceColumns'
+
+// Neither identity nor row numbers are part of the save format. A restored
+// world rebuilds its own membership from the settled objects at first close.
+type WorkplaceData = { index: WorkplaceIndex; storage: WorkplaceColumns }
+const worlds = new WeakMap<World, WorkplaceData>()
+export function workplaceData(w: World) {
+  let data = worlds.get(w)
+  if (!data) {
+    data = { index: new WorkplaceIndex(), storage: new WorkplaceColumns() }
+    worlds.set(w, data)
+  }
+  return data
+}
 
 // Temporary columns never cross the worker boundary. Reuse their capacity,
 // then freeze just the used ranges in one buffer owned by this month.
@@ -15,11 +30,16 @@ function snapshot(
   bases: readonly Base[],
   knowledge: boolean,
   training: boolean,
+  data?: WorkplaceData,
 ): SkillInput {
   let i = 1,
     j = 0
+  const groups = data?.index.reconcile(bases, data.storage)
+  const columns = data?.storage.columns
   values[0] = bases.length
-  for (const b of bases) {
+  for (let site = 0; site < bases.length; site++) {
+    const b = bases[site]
+    const group = groups?.[site]
     const education = b.serviceMarket?.['教育・職業訓練']
     const ict = b.serviceMarket?.情報通信
     const taught = education?.need ? education.served / education.need : 0
@@ -28,9 +48,10 @@ function snapshot(
     const gear = b.equipment
     const machines =
       knowledge && taught && connected && gear && shops
-        ? Object.keys(gear)
+        ? (group?.machines ?? Object.keys(gear))
         : undefined
-    const sites = training && shops ? Object.keys(shops) : undefined
+    const sites =
+      training && shops ? (group?.sites ?? Object.keys(shops)) : undefined
     const m = machines?.length ?? 0,
       n = sites?.length ?? 0
     const capacity = i + 4 + m + 3 * n
@@ -49,32 +70,47 @@ function snapshot(
     const ends = i
     i += 2
     if (machines && shops && gear) {
-      for (const name of machines) {
-        const jobs = shops[name]?.workers
-        if (!jobs) continue
-        values[i++] = jobs
-        levels[j++] = gear[name].levels.automation
+      if (group && columns) {
+        for (const { id } of group.machines) {
+          const jobs = columns.workers[id]
+          if (!jobs) continue
+          values[i++] = jobs
+          levels[j++] = columns.automation[id]
+        }
+      } else {
+        for (const name in gear) {
+          const jobs = shops[name]?.workers
+          if (!jobs) continue
+          values[i++] = jobs
+          levels[j++] = gear[name].levels.automation
+        }
       }
     }
     values[ends] = i
     if (sites && shops) {
-      for (const name of sites) {
-        const x = shops[name]
-        if (!x.openings) continue
-        const gap =
-          x.openings - Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity)
-        if (
-          gap <= 0 ||
-          academic(name) ||
-          x.state === '閉鎖' ||
-          serviceHiringDelay(b.plots?.[name], x) >= 3
-        )
+      for (const row of sites) {
+        const slot = typeof row === 'string' ? undefined : row
+        const name = typeof row === 'string' ? row : row.name
+        const x = slot ? slot.shop! : shops[name]
+        let gap: number, automation: number
+        if (columns && slot) {
+          const id = slot.id
+          const openings = columns.openings[id]
+          if (!openings) continue
+          gap =
+            openings - Math.min(columns.workers[id], columns.trainedLimit[id])
+          if (gap <= 0 || columns.state[id] === closedState) continue
+          automation = columns.automation[id] || 1
+        } else {
+          if (!x.openings || x.state === '閉鎖') continue
+          gap =
+            x.openings - Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity)
+          if (gap <= 0) continue
+          automation = gear?.[name]?.levels.automation ?? 1
+        }
+        if (academic(name) || serviceHiringDelay(b.plots?.[name], x) >= 3)
           continue
-        const level = isService(name)
-          ? 0
-          : x.manualShift
-            ? 1
-            : (gear?.[name]?.levels.automation ?? 1)
+        const level = isService(name) ? 0 : x.manualShift ? 1 : automation
         values[i++] = gap
         values[i++] = specialistShare(name, b)
         values[i++] = level ? operatorEntry(name) : 0
@@ -105,5 +141,5 @@ export function currentSkills(b: Base, kind: 'knowledge' | 'training') {
 }
 
 export function captureSkills(w: World, bases: readonly Base[]) {
-  return installSkills(w, bases, snapshot(bases, true, true))
+  return installSkills(w, bases, snapshot(bases, true, true, workplaceData(w)))
 }
