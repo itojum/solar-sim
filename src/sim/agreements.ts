@@ -1,5 +1,5 @@
 import { regionalBooks } from './regionalBooks'
-import { bindOrder, orderRow, orderNumber, setOrderNumber } from './loanLedger'
+import { bindOrder, releaseOrder, orderRow, orderNumber, setOrderNumber } from './loanLedger'
 import { GroundIndex } from './groundIndex'
 import { engine } from '../wasm/engine'
 import { agreementReview, portOrders } from './linesWasm'
@@ -51,30 +51,41 @@ type Entry = {
   agreement: Agreement
   from: Base
   to: Base
-  // The contract owns a stable slot, even as retired routes are removed.
-  row: ReturnType<typeof orderRow>
   groundId?: number
 }
 const groundBooks = new WeakMap<Entry[], GroundIndex>()
-type Routes = { numeric: boolean; bases: ReturnType<typeof baseIndex>; rows: Entry[] }
+type OrderRow = ReturnType<typeof bindOrder>
+type Routes = {
+  bases: ReturnType<typeof baseIndex>
+  rows: Entry[]
+  active?: { ids: Uint32Array; columns: OrderRow['columns'] }
+}
 const indexes = new WeakMap<Ledger, Routes>()
+
+// Keep route order independent of physical slots. A transition from plain
+// terms to columns must not discard the auction's item and port indexes.
 function entries(w: World, ledger: Ledger) {
   const bases = baseIndex(w)
-  const index = indexes.get(ledger)
-  const numeric = !!regionalBooks && !engine?.world
-  if (index?.bases === bases && (index.numeric || !numeric)) return index.rows
-  // Only resolve addresses here. Ownership, blockades and every payment
-  // condition are still read from the live ports on each pass.
-  const rows: Entry[] = []
-  for (const key in ledger) {
-    const agreement = ledger[key]
-    const row = numeric ? bindOrder(ledger, agreement) : orderRow(agreement)
-    const from = w.bases[agreement.from],
-      to = w.bases[agreement.to]
-    rows.push({ key, agreement, from, to, row })
+  let index = indexes.get(ledger)
+  if (!index || index.bases !== bases) {
+    const rows: Entry[] = []
+    for (const key in ledger) {
+      const agreement = ledger[key]
+      const from = w.bases[agreement.from], to = w.bases[agreement.to]
+      rows.push({ key, agreement, from, to })
+    }
+    index = { bases, rows }
+    indexes.set(ledger, index)
   }
-  indexes.set(ledger, { numeric, bases, rows })
-  return rows
+  if (!index.active && regionalBooks && !engine?.world && index.rows.length) {
+    const ids = new Uint32Array(Math.max(64, index.rows.length))
+    const first = bindOrder(ledger, index.rows[0].agreement)
+    ids[0] = first.id
+    for (let i = 1; i < index.rows.length; i++)
+      ids[i] = bindOrder(ledger, index.rows[i].agreement).id
+    index.active = { ids, columns: first.columns }
+  }
+  return index
 }
 
 export function lockDeposits(
@@ -82,7 +93,7 @@ export function lockDeposits(
   lock: (buyer: string, amount: number) => void,
 ) {
   if (!w.agreements) return
-  for (const { agreement: a } of entries(w, w.agreements))
+  for (const { agreement: a } of entries(w, w.agreements).rows)
     if (a.deposit) lock(a.buyer, a.deposit)
 }
 
@@ -185,8 +196,18 @@ export function placeOrder(
   if (!old) {
     const index = indexes.get(books)
     if (index) {
-      if (!row) index.numeric = false
-      index.rows.push({ key, agreement: a, from, to, row })
+      const active = index.active
+      if (!row) index.active = undefined
+      else if (active) {
+        const i = index.rows.length
+        if (i === active.ids.length) {
+          const ids = new Uint32Array(i * 2)
+          ids.set(active.ids)
+          active.ids = ids
+        }
+        active.ids[i] = row.id
+      }
+      index.rows.push({ key, agreement: a, from, to })
     }
   }
   if (payment || a.reprice) a.payment = payment
@@ -318,7 +339,8 @@ export function dueAgreements(w: World, items: number): Agreement[] | GroundInde
 export function dueAgreements(w: World, items = 0) {
   const local: Agreement[] = []
   if (!w.agreements) return local
-  const index = entries(w, w.agreements)
+  const { rows: index, active } = entries(w, w.agreements)
+  const ids = active?.ids, table = active?.columns
   let book = groundBooks.get(index)
   if (items && !engine?.world && !book) {
     book = new GroundIndex(items)
@@ -332,7 +354,8 @@ export function dueAgreements(w: World, items = 0) {
     engine?.world && index.length ? agreementReview(w, index) : undefined
   let offset = 13
   let kept = 0
-  for (const entry of index) {
+  for (let i = 0; i < index.length; i++) {
+    const entry = index[i]
     const { key, agreement: a, from, to } = entry
     if (review) {
       const status = review[offset],
@@ -340,9 +363,11 @@ export function dueAgreements(w: World, items = 0) {
       offset += 14
       if (status === 1) {
         book?.retire(entry)
+        releaseOrder(a)
         delete w.agreements[key]
         continue
       }
+      if (ids && kept !== i) ids[kept] = ids[i]
       index[kept++] = entry
       if (status === 2) end(w, key, a, '所有国変更・通商停止')
       else if (status === 3) end(w, key, a, '連続見送りで打ち切り')
@@ -355,18 +380,22 @@ export function dueAgreements(w: World, items = 0) {
       if (due) local.push(a)
       continue
     }
-    const row = entry.row
-    const inTransit = row ? row.columns.inTransit[row.id] : a.inTransit
-    const expires = row ? row.columns.expires[row.id] : a.expires
+    const row = ids ? undefined : orderRow(a)
+    const columns = table ?? row?.columns
+    const id = ids ? ids[i] : row?.id ?? -1
+    const inTransit = columns ? columns.inTransit[id] : a.inTransit
+    const expires = columns ? columns.expires[id] : a.expires
     if (
       a.state === '終了' &&
       !inTransit &&
       w.day - (a.ended ?? expires) >= 90
     ) {
       book?.retire(entry)
+      releaseOrder(a)
       delete w.agreements[key]
       continue
     }
+    if (ids && kept !== i) ids[kept] = id
     index[kept++] = entry
     if (a.state === '終了') {
       book?.retire(entry)
@@ -384,13 +413,13 @@ export function dueAgreements(w: World, items = 0) {
       end(w, key, a, '所有国変更・通商停止')
       continue
     }
-    const misses = row ? row.columns.misses[row.id] : a.misses
+    const misses = columns ? columns.misses[id] : a.misses
     if (misses >= 6) {
       end(w, key, a, '連続見送りで打ち切り')
       continue
     }
     if (w.day >= expires) {
-      const delivered = row ? row.columns.delivered[row.id] : a.delivered
+      const delivered = columns ? columns.delivered[id] : a.delivered
       if (inTransit > 0 && delivered <= (a.fulfilledAtRenewal ?? 0)) {
         a.state = '保留'
         a.reason = '初回の荷受け待ち'
@@ -407,7 +436,7 @@ export function dueAgreements(w: World, items = 0) {
         a.reason = '満期・価格再交渉'
       }
     }
-    const next = row ? row.columns.next[row.id] : a.next
+    const next = columns ? columns.next[id] : a.next
     if (from.bodyId === to.bodyId && !from.ring && !to.ring && next <= w.day) {
       if (ground) ground.mark(entry, kept)
       else local.push(a)
@@ -424,11 +453,16 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
     if (row) clearRow(row)
   }
   if (!w.agreements) return
-  const index = entries(w, w.agreements)
+  const { rows: index, active } = entries(w, w.agreements)
+  const ids = active?.ids, table = active?.columns
   const plan = engine?.world ? portOrders(w, index) : undefined
   let offset = 1
-  for (const { key, agreement: a, from, to, row } of index) {
+  for (let i = 0; i < index.length; i++) {
+    const { key, agreement: a, from, to } = index[i]
     if (a.state === '終了') continue
+    const row = ids ? undefined : orderRow(a)
+    const columns = table ?? row?.columns
+    const id = ids ? ids[i] : row?.id ?? -1
     const line = w.lines?.[key]
     let demand: number | undefined
     const k = offset
@@ -450,8 +484,8 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
               ? '在庫・価格・輸送条件を再確認'
               : '発注需要なし'
       }
-    } else if ((row ? row.columns.next[row.id] : a.next) <= w.day) {
-      const misses = row ? ++row.columns.misses[row.id] : ++a.misses
+    } else if ((columns ? columns.next[id] : a.next) <= w.day) {
+      const misses = columns ? ++columns.misses[id] : ++a.misses
       a.state = '保留'
       if (from.blockade || to.blockade) a.reason = '封鎖中'
       else {
@@ -459,7 +493,7 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
         a.reason = demand ? '在庫・価格・輸送条件を再確認' : '発注需要なし'
       }
       const next = line?.next ?? w.day + 30
-      if (row) row.columns.next[row.id] = next
+      if (columns) columns.next[id] = next
       else a.next = next
       if (misses >= 6) {
         end(w, key, a, '連続見送りで打ち切り')
@@ -478,13 +512,13 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
         (from.supplyOrders ??= numericRow(40))[a.item] += quantity
       continue
     }
-    const misses = row ? row.columns.misses[row.id] : a.misses
+    const misses = columns ? columns.misses[id] : a.misses
     if (misses > 1 || from.blockade || to.blockade || a.reprice) continue
     demand ??= lineDemand(to, a.item)
     if (!demand) continue
     const orders = (from.supplyOrders ??= numericRow(40))
-    const units = row
-      ? (row.columns.quantity[row.id] * 30) / row.columns.interval[row.id]
+    const units = columns
+      ? (columns.quantity[id] * 30) / columns.interval[id]
       : (a.quantity * 30) / a.interval
     orders[a.item] += Math.min(demand, units)
   }
