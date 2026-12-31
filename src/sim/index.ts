@@ -1,3 +1,5 @@
+import { captureSkills } from './skillSnapshot'
+import { withSkills } from './skillPlans'
 import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
@@ -261,7 +263,12 @@ export function step(w: World) {
   }
   if (yards) advanceYards(w, yards)
   const finish = () => finishDay(w, slot, reviewCycle(bases.length))
-  withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
+  if (slot) return withShipIds(w, finish, slot)
+  const close = () => withShipIds(w, () => withWorkplaces(finish), slot)
+  if (wasm?.world) return close()
+  withSkills(w, close)
+  const skills = captureSkills(w, baseIndex(w).all)
+  if (regionalBooks) regionalBooks.current.skills = skills
 }
 
 function closeMonth(w: World, cycle: number) {

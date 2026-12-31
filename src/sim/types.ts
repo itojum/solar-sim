@@ -550,6 +550,7 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  skillPlan?: { day: number; rows: import('./skillPlans').SkillRows }
   utilityControl?: boolean
   aidStudy?: import('./aidStudy').AidStudy
   autonomyStudy?: import('./autonomyStudy').AutonomyStudy

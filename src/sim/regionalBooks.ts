@@ -1,3 +1,4 @@
+import { calculateSkills, type SkillBatch } from './skillPlans'
 import { BranchLedger, branchRow, facts, present } from './branchLedger'
 import { defineTable, type Page } from '../storage/soa'
 import { JobPlans, offerMargin, offers, wageHeadroom } from './jobPlans'
@@ -35,10 +36,12 @@ export type RegionPacket = {
   branches: number
   groups: number
   input?: {
+    skills?: Float64Array
     facts: Page
     ids: Uint32Array
     jobs?: ReturnType<JobPlans['request']>
   }
+  skills?: Float64Array
   offers?: Page
   statements: Page
   factories: Page
@@ -46,6 +49,7 @@ export type RegionPacket = {
 export function transfers(packet: RegionPacket) {
   const buffers = [packet.statements.buffer, packet.factories.buffer]
   if (packet.input?.jobs) buffers.push(packet.input.jobs.mask.buffer)
+  if (packet.skills) buffers.push(packet.skills.buffer)
   if (packet.offers) buffers.push(packet.offers.buffer)
   return buffers.filter((b): b is ArrayBuffer => b instanceof ArrayBuffer)
 }
@@ -82,6 +86,7 @@ export function closeRegions(p: RegionPacket) {
   let slot = 0
   const b = facts.attach(page).columns
   // A structured clone of the inputs (or a shared view) is request-only.
+  if (p.input.skills) p.skills = calculateSkills(p.input.skills)
   p.input = undefined
   let cursor = 0
   for (let i = 0; i < p.groups; i++) {
@@ -151,6 +156,7 @@ class Entries {
   private shared =
     typeof SharedArrayBuffer === 'function' &&
     globalThis.crossOriginIsolated === true
+  skills?: SkillBatch
   jobs = new JobPlans()
   // Only the inactive page is writable. The worker reads IDs until reply
   // and late replies are discarded together with their entire page.
@@ -177,12 +183,14 @@ class Entries {
   firstFactory = 0
   readonly items = new WeakMap<Business, number[]>()
   reset() {
+    this.skills = this.packet.skills = undefined
     this.jobs.reset()
     this.packet.offers = undefined
     this.firstFactory += this.packet.count - this.packet.branches
     this.packet.count = this.packet.branches = this.packet.groups = 0
   }
   restore(p: RegionPacket) {
+    if (this.skills && p.skills) this.skills.result = p.skills
     if (p.offers && p.offers.capacity === this.jobs.count)
       this.jobs.result = offers.attach(p.offers)
     if (p !== this.packet) {
@@ -223,6 +231,7 @@ export class RegionalBooks {
     old.reset()
     this.prior.ranges.length = this.prior.packet.groups
     this.prior.packet.input = {
+      skills: this.prior.skills?.input,
       facts: this.ledger.begin(),
       ids: this.prior.ids,
       jobs: this.prior.jobs.request(this.prior.packet.branches),

@@ -342,6 +342,13 @@ async function main() {
         }
         const [a, b] = pairs[0]
         console.log('シード ' + seed + ' 月別8指標 ' + a.economy.length + '期と最終世界が一致した試行 ' + (rounds - differences) + '/' + rounds)
+        if (allowChanges) {
+          // The sampled series is deterministic. Report one trial per seed,
+          // after timing, so a difference has a magnitude as well as a date.
+          const means = (series) => Object.fromEntries(Object.keys(series[0]).map(key =>
+            [key, series.reduce((sum, row) => sum + row[key], 0) / series.length]))
+          console.log('シード ' + seed + ' 月平均 ' + JSON.stringify([means(a.economy), means(b.economy)]))
+        }
         if (longMonthly) console.log('最大RSS (KiB) ' + a.peakRssKiB + ' → ' + b.peakRssKiB)
       }
       if (!diagnostics) return

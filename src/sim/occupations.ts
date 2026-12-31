@@ -97,8 +97,14 @@ export function operatorShare(name: string, level: number) {
   return operators(name, mainRole(name), level)
 }
 function operators(name: string, role: number, level: number) {
+  return operatorRequirement(operatorEntry(name, role), level)
+}
+export function operatorEntry(name: string, role = mainRole(name)) {
   if (role !== manual && role !== farm) return 0
-  const entry = name === '農場' ? 0.02 : name === '造船所' ? 0.18 : 0.07
+  return name === '農場' ? 0.02 : name === '造船所' ? 0.18 : 0.07
+}
+export function operatorRequirement(entry: number, level: number) {
+  if (!entry) return 0
   return Math.min(0.45, entry + 0.035 * Math.max(0, level - 1))
 }
 export function generalEducation(b: Base) {

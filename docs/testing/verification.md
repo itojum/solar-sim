@@ -139,7 +139,7 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 | `base` | 比較元のブランチまたは完全なコミットSHA。機能追加と最適化を分けて測るときは最適化直前の版を指定 | `main` |
 | `branch` | 比較対象のブランチ | なし（必須） |
 | `mode` | TSの比較方式。下表から1つ選ぶ | `worker` |
-| `allow_changes` | 意図した経済モデル変更に限り、月別指標と最終世界の差を報告して続行（worker・syncのみ） | false |
+| `allow_changes` | 意図した経済モデル変更に限り、月別指標と最終世界の差を報告して続行。各シードの初回試行で全期の8指標の月平均も比較元・変更後の順に表示（worker・syncのみ） | false |
 | `seeds` | シード。カンマ区切りで4つまでにする | `2026,0,1,3` |
 | `years` | `10` は1台で、両版を交互に3回ずつ測る。`200` はシードごとに1台を使い、両版を同時に1回測る | `10` |
 

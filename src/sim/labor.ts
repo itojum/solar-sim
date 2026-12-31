@@ -1,3 +1,5 @@
+import { plannedSkills } from './skillPlans'
+import { currentSkills } from './skillSnapshot'
 import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
 import { regionalBooks } from './regionalBooks'
@@ -423,28 +425,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
     a = b.academy
   if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
   if (engine?.world) return retrainMarket(engine.world, b, places)
-  let need = 0,
-    technical = 0
-  for (const { name, shop: x, plot, gear } of operatingSites(b)) {
-    if (
-      academic(name) ||
-      x.state === '閉鎖' ||
-      serviceHiringDelay(plot, x) >= 3
-    )
-      continue
-    const gap = Math.max(
-      0,
-      (x.openings ?? 0) - Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity),
-    )
-    if (!gap) continue
-    need += gap * specialistShare(name, b)
-    if (!isService(name)) {
-      const level = x.manualShift ? 1 : (gear?.levels.automation ?? 1)
-      technical +=
-        gap *
-        Math.max(operatorShare(name, level), (efficiencyGrade(level) - 1) / 20)
-    }
-  }
+  const [, need, technical] = plannedSkills(b.id) ?? currentSkills(b, 'training')
   if (!need && !technical) return
   const seats = Math.min(l.unemployed, places + (a.retraining ?? 0))
   a.retraining = seats - Math.floor(seats)

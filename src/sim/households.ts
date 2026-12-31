@@ -1,3 +1,5 @@
+import { plannedSkills } from './skillPlans'
+import { currentSkills } from './skillSnapshot'
 import { engine as wasm } from '../wasm/engine'
 import { groupFields, householdFields } from './shapes'
 import {
@@ -10,7 +12,6 @@ import {
 export { regularHours } from './living'
 import { openingEarnings } from './workstations'
 import { livingServices } from './services'
-import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
 import { rations } from './materialId'
 import { consumptionRate } from './tax'
@@ -227,24 +228,7 @@ function cohorts(b: Base, h: Households) {
 // Accumulated local know-how diffuses only through operating equipment
 // and real training and communication. It fades if the network is lost.
 export function diffuse(b: Base, h: Households) {
-  const education = b.serviceMarket?.['教育・職業訓練']
-  const ict = b.serviceMarket?.情報通信
-  const taught = education?.need ? unit(education.served / education.need) : 0
-  const connected = ict?.need ? unit(ict.served / ict.need) : 0
-  let knowledge = 0,
-    workers = 0
-  // Either bottleneck alone forces the frontier to zero.
-  if (taught && connected) {
-    for (const name in b.equipment) {
-      const jobs = b.businesses?.[name]?.workers ?? 0
-      if (!jobs) continue
-      knowledge +=
-        jobs * (efficiencyGrade(b.equipment[name].levels.automation) - 1)
-      workers += jobs
-    }
-  }
-  const frontier =
-    unit(knowledge / Math.max(1, 4 * workers)) * Math.sqrt(taught * connected)
+  const frontier = plannedSkills(b.id)?.[0] ?? currentSkills(b, 'knowledge')[0]
   const current = h.spillover ?? 0
   h.spillover =
     current + (frontier - current) * (frontier > current ? 0.012 : 0.004)

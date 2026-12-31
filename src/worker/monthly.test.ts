@@ -1,3 +1,7 @@
+import { captureSkills } from '../sim/skillSnapshot'
+import { withSkills } from '../sim/skillPlans'
+import { diffuse } from '../sim/households'
+import { retrain } from '../sim/labor'
 import { captureClosing } from './periods'
 import { exportWorld } from '../sim/branchLedger'
 import * as branchFacts from '../sim/branchFacts'
@@ -387,4 +391,48 @@ it.each(['error', 'timeout', 'send'])('continues on the same ledger after %s', (
     expect(regionalBooks!.prior.statements.columns.totalProfit[0]).toBe(4)
     expect(regionalBooks!.ledger.migrated).toBe(1)
   })
+})
+
+it.each([true, false])('uses the prior closing for skills with timely reply %s', (timely) => {
+  const { monthly, queue, reply } = fixture()
+  const world = createWorld(2026)
+  const b = world.bases.b0
+  const shop = b.businesses!.浄水施設
+  b.businesses = { 浄水施設: shop }
+  b.equipment = { 浄水施設: b.equipment!.浄水施設 }
+  shop.workers = 50
+  shop.openings = 150
+  shop.delinquent = 0
+  b.equipment.浄水施設.levels.automation = 5
+  b.serviceMarket = {
+    '教育・職業訓練': { need: 4, served: 1 },
+    情報通信: { need: 1, served: 1 },
+  } as typeof b.serviceMarket
+  monthly.advance(29, () => {
+    regionalBooks!.current.skills = captureSkills(world, [b])
+  })
+  monthly.advance(0, () => {})
+  expect(queue).toHaveLength(1)
+  shop.openings = 0
+  b.equipment.浄水施設.levels.automation = 1
+  world.day += 30
+  if (timely) reply()
+  else monthly.advance(29, () => {})
+  const plan = world.skillPlan!
+  const saved = structuredClone(plan)
+  expect(saved.rows.b0[0]).toBe(0.375)
+  expect(saved.rows.b0[2]).toBeCloseTo(21)
+  if (!timely) reply()
+  expect(world.skillPlan!.rows).toEqual(saved.rows)
+  b.labor!.unemployed = 2
+  b.academy!.retraining = 0
+  const skilled = b.academy!.skilled
+  const h = b.households!
+  h.spillover = 0
+  withSkills(world, () => {
+    diffuse(b, h)
+    retrain(b, 10)
+  })
+  expect(h.spillover).toBeCloseTo(0.375 * 0.012)
+  expect(b.academy!.skilled).toBe(skilled + 2)
 })
