@@ -105,6 +105,8 @@ function frame(candidate?: World, fraction = credit) {
   // Only ship incremental events and living people. Long histories stay here.
   const world = {
     ...current,
+    // Do not resolve a pending skill plan while cloning a display frame.
+    skillPlan: undefined,
     // Company books are part of analysis and persistent saves only.
     companies: undefined,
     ships,
@@ -408,6 +410,7 @@ onmessage = (e: MessageEvent<Request>) => {
             regionDetail: m.regionDetail,
             world: {
               ...w,
+              skillPlan: undefined,
               // Forecast inputs stay in the worker; views only need the decisions.
               bases: Object.fromEntries(
                 Object.entries(save.world.bases).map(([id, b]) => [

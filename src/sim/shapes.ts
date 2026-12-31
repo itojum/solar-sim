@@ -654,12 +654,16 @@ function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
 export function layOutWorld(w: World) {
   // Keep the world identity and the enumeration order inside each ledger.
   // Reinsert the optional fields in the same slots as a new world.
-  // Only worlds that built a depot have this key, even before serialization.
+  // The first TS closing appends a skill plan. Only worlds that built
+  // a depot have the subsequent orbital ledger.
+  const ledgers = Object.hasOwn(w, 'skillPlan')
+    ? { ...worldLedgers, skillPlan: undefined }
+    : worldLedgers
   restoreOptional(
     w,
     Object.hasOwn(w, 'orbitalDepots')
-      ? { ...worldLedgers, orbitalDepots: undefined }
-      : worldLedgers,
+      ? { ...ledgers, orbitalDepots: undefined }
+      : ledgers,
   )
   if (w.agreements) {
     // A new ledger also invalidates any cached list of live agreements.
