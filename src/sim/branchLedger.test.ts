@@ -124,3 +124,50 @@ it('posts grouped changes to the canonical row, invalidating only changed result
   })
   expect(a.shop.cost).toBeUndefined()
 })
+
+it('keeps a firm across a rebuilt register only for identical ordered workplaces', () => {
+  const book = new BranchLedger()
+  const a = branch(1), b = branch(2)
+  const old = [a, b]
+  const group = book.record(old)
+  book.begin()
+  expect(book.previous([a])).toBeUndefined()
+  expect(book.previous([b, a])).toBeUndefined()
+  expect(book.previous([a, branch(2)])).toBeUndefined()
+  expect(book.previous([a, { ...b, site: {} as Branch['site'] }])).toBeUndefined()
+  const next = [{ ...a }, { ...b }]
+  expect(book.previous(next)).toBe(group)
+  expect(book.record(next)).toBe(group)
+  book.begin()
+  expect(book.migrated).toBe(2)
+  book.begin()
+  expect(branchRow(a.shop)).toBeUndefined()
+  expect(branchRow(b.shop)).toBeUndefined()
+})
+
+it('invalidates billed groups once and keeps missing and zero facts distinct', () => {
+  const ledger = new BranchLedger()
+  const first = branch(9)
+  const second = branch(2)
+  Object.assign(first.shop, { cost: 0, capacity: 8, revenue: 0, earningsTrend: 4 })
+  const clean = ledger.record([first])
+  const missing = ledger.record([second])
+  ledger.begin()
+  const output = branchFacts.scratch()
+  expect(branchFacts.readOutput(first.shop, output)).toMatchObject({
+    profit: 9, revenue: 0, capacity: 8,
+  })
+  expect(branchFacts.readOutput(second.shop, output)).toMatchObject({
+    profit: 2, revenue: undefined, capacity: undefined,
+  })
+  branchFacts.chargeClient(first.shop, 0, true)
+  expect(clean.changed).not.toBe(ledger.generation)
+  branchFacts.chargeClient(second.shop, 0, false)
+  expect(missing.changed).toBe(ledger.generation)
+  expect(branchFacts.cost(second.shop)).toBe(0)
+  for (const amount of [1, 2]) branchFacts.chargeClient(first.shop, amount, true)
+  expect(clean.changed).toBe(ledger.generation)
+  expect(branchFacts.profit(first.shop)).toBe(6)
+  expect(branchFacts.cost(first.shop)).toBe(3)
+  expect(branchFacts.earningsTrend(first.shop)).toBeCloseTo(3.55)
+})
