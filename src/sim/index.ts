@@ -270,7 +270,7 @@ export function step(w: World) {
   withWorkplaces(() => {
     if (wasm?.world) return close()
     withSkills(w, close)
-    const skills = captureSkills(w, baseIndex(w).all)
+    const skills = captureSkills(w, baseIndex(w).all, !!regionalBooks)
     if (regionalBooks) regionalBooks.current.skills = skills
   })
 }

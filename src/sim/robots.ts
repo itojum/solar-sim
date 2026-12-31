@@ -53,10 +53,11 @@ export function robotShare(
 
 // Units a workplace would install this period at a price it can earn back.
 export function robotOrder(b: Base, name: string, x: Business) {
-  if (!jobFields.openings(x) || jobFields.workers(x) === undefined || x.arrears || !x.wage) return 0
+  const posts = jobFields.openings(x), staff = jobFields.workers(x)
+  if (!posts || staff === undefined || x.arrears || !x.wage) return 0
   // No vacancy and no existing cells to replace.
-  if (!x.robots && jobFields.workers(x) >= jobFields.openings(x)) return 0
-  return robotDemand(robotLimit(name, methodAutomation(b, name, 1)), jobFields.openings(x), jobFields.workers(x), staffPerRobot(x),
+  if (!x.robots && staff >= posts) return 0
+  return robotDemand(robotLimit(name, methodAutomation(b, name, 1)), posts, staff, staffPerRobot(x),
     x.robots?.units ?? 0, x.robots?.share ?? 0)
 }
 

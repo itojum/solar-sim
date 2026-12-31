@@ -104,7 +104,7 @@ async function measure(bundle) {
     const closings = statistics ? closingStats(world.day) : null
     const market = markets(worldProductivity)
     const industry = industryStats()
-    const jobs = statistics && employmentStats(world, watchEmployerHires)
+    const jobs = statistics && employmentStats(world, watchEmployerHires, sim.staffAt)
     let year = 20
     const observe = statistics && {
       next: Math.ceil(year * 365.2425),

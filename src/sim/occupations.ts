@@ -211,13 +211,14 @@ function distribute(
 export function workplace(b: Base, name: string) {
   const out = vector()
   const shop = b.businesses?.[name]
-  if (!jobFields.workers(shop)) return out
+  const staff = jobFields.workers(shop)
+  if (!shop || !staff) return out
   distribute(
     shop.manualShift
       ? 1
       : (jobFields.automation(b.equipment?.[name]?.levels) ?? b.labor?.automation ?? 1),
     name,
-    jobFields.workers(shop),
+    staff,
     mainRole(name),
     shop.specialists ?? 0,
     out,
@@ -274,8 +275,8 @@ export function closeOccupations(b: Base) {
         Math.ceil(specialistShare(name, b) * open),
         o.vacancies,
       )
-    if (jobFields.trainedLimit(x) != null)
-      o.mismatch[role] += Math.max(0, n - jobFields.trainedLimit(x))
+    const trained = jobFields.trainedLimit(x)
+    if (trained != null) o.mismatch[role] += Math.max(0, n - trained)
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.

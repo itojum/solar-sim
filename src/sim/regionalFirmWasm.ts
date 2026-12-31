@@ -130,7 +130,7 @@ export function poolFirms(
     x.expansion = data[at + 21]
     x.delinquent = data[at + 22]
     x.arrears = data[at + 23]
-    x.wage = jobFields.workers(x) ? x.payroll / jobFields.workers(x) : undefined
+    x.wage = jobFields.workers(x) ? x.payroll / jobFields.workers(x)! : undefined
     x.newHire = first.newHire
     // Keep optional fields absent if no branch has opened that account.
     for (const part of list) {

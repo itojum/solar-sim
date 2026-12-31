@@ -54,7 +54,7 @@ export function planOffice(b: Base, day: number) {
   }
   if (active || o.posts) {
     o.posts = Math.max(1, Math.ceil(work / 15))
-    if (jobFields.state(x) === '閉鎖' && x.turnaround?.kind !== '破産清算') {
+    if (x && jobFields.state(x) === '閉鎖' && x.turnaround?.kind !== '破産清算') {
       jobFields.setState(x, '稼働')
       x.closedDay = undefined
       x.rate = 1
@@ -180,7 +180,7 @@ export function postOffices(sites: Base[], day: number, data: Float64Array) {
       b.office = undefined
     } else if (action === 1) {
       o.posts = data[i * 10 + 9]
-      if (jobFields.state(x) === '閉鎖' && x.turnaround?.kind !== '破産清算') {
+      if (x && jobFields.state(x) === '閉鎖' && x.turnaround?.kind !== '破産清算') {
         jobFields.setState(x, '稼働')
         x.closedDay = undefined
         x.rate = 1

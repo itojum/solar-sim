@@ -223,7 +223,7 @@ export function institutions(w: World, b: Base, f: Faction) {
     const count = Math.floor(
       Math.min(
         b.labor.unemployed * 0.025,
-        jobFields.workers(teacher) * 0.02,
+        jobFields.workers(teacher)! * 0.02,
         (employer.reserves * 0.003) / fee,
         school.force - school.engineers - school.scientists - school.skilled,
       ),

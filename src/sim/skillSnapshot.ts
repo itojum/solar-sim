@@ -103,9 +103,10 @@ function snapshot(
           if (gap <= 0 || columns.state[id] === closedState) continue
           automation = columns.automation[id] || 1
         } else {
-          if (!jobFields.openings(x) || jobFields.state(x) === '閉鎖') continue
+          const posts = jobFields.openings(x)
+          if (!posts || jobFields.state(x) === '閉鎖') continue
           gap =
-            jobFields.openings(x) - Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity)
+            posts - Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity)
           if (gap <= 0) continue
           automation = jobFields.automation(gear?.[name]?.levels) ?? 1
         }
@@ -141,6 +142,9 @@ export function currentSkills(b: Base, kind: 'knowledge' | 'training') {
   )
 }
 
-export function captureSkills(w: World, bases: readonly Base[]) {
-  return installSkills(w, bases, snapshot(bases, true, true, workplaceData(w)))
+export function captureSkills(w: World, bases: readonly Base[], bind = true) {
+  // Isolated step() callers have no controller or export boundary. Do not
+  // migrate their public records. Keep an existing controller's page alive.
+  const data = bind ? workplaceData(w) : worlds.get(w)
+  return installSkills(w, bases, snapshot(bases, true, true, data))
 }

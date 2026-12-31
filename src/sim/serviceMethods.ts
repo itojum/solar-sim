@@ -51,7 +51,7 @@ export function learnProcedures(
     !gear ||
     !a?.active ||
     !(a.spent > 0 && a.power > 0 && a.force > 0) ||
-    !jobFields.workers(x) ||
+    !x || !jobFields.workers(x) ||
     x.arrears ||
     !(load > 0) ||
     !(b.stock.energy > 0)

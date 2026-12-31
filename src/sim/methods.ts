@@ -268,8 +268,9 @@ function quote(
   let gain = -Infinity
   const breakageRate = Math.max(0, profit / n)
   const shortage = Math.min(value, orders / n)
-  const vacancy = jobFields.openings(s)
-    ? Math.max(0, 1 - (jobFields.workers(s) ?? 0) / jobFields.openings(s))
+  const posts = jobFields.openings(s)
+  const vacancy = posts
+    ? Math.max(0, 1 - (jobFields.workers(s) ?? 0) / posts)
     : 0
   for (const branch of groups) {
     const level = jobFields.level(x.levels, branch) + 1

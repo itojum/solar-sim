@@ -20,7 +20,7 @@ function writeVacancies(rows: number[], b: Base) {
     // The base shares come from the occupation catalogue. The current
     // automation, scale and medical specialization are applied in Zig.
     rows.push(
-      jobFields.openings(x),
+      jobFields.openings(x)!,
       jobFields.workers(x) ?? 0,
       jobFields.trainedLimit(x) ?? Infinity,
       specialistShare(name),

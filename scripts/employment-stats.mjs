@@ -1,6 +1,6 @@
 // Concentration is measured separately within shared workplaces and across
 // private companies. Never combine unrelated local cooperatives into one firm.
-export function employmentStats(w, watch) {
+export function employmentStats(w, watch, staffAt = shop => shop?.workers) {
   const start = w.day
   const fiveYears = 5 * 365.2425
   const a = {
@@ -70,7 +70,7 @@ export function employmentStats(w, watch) {
         for (const name in b.plots) {
           const p = b.plots[name]
           if (p.item < -1) continue
-          const staff = b.businesses?.[name]?.workers ?? 0
+          const staff = staffAt(b.businesses?.[name]) ?? 0
           if (!staff) continue
           let jobs = 0,
             squares = 0,
@@ -79,7 +79,7 @@ export function employmentStats(w, watch) {
             owner
           const exact = p.lots.length > 1 && p.lots.every((l) => l.employer)
           for (const l of p.lots) {
-            const n = exact ? (l.employer.workers ?? 0) : (staff * l.units) / 10
+            const n = exact ? (staffAt(l.employer) ?? 0) : (staff * l.units) / 10
             jobs += n
             squares += n * n
             if (n > top) {

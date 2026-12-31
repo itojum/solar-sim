@@ -1,4 +1,5 @@
 import { captureSkills } from '../sim/skillSnapshot'
+import { setAutomation, setOpenings, setWorkers } from '../sim/workplaceColumns'
 import { calculateSkills, plannedSkill, withSkills } from '../sim/skillPlans'
 import { diffuse } from '../sim/households'
 import { retrain } from '../sim/labor'
@@ -53,7 +54,7 @@ it('preserves the entire world and sends only one page per populated month', () 
     if (day === 60) {
       const resumed = structuredClone(exportWorld(world))
       for (let d = 61; d < 90; d++) step(resumed)
-      resumedJSON = JSON.stringify(resumed)
+      resumedJSON = JSON.stringify(exportWorld(resumed))
     }
     if (slot === 28 && day >= 30) {
       expect(queue).toHaveLength(1)
@@ -62,7 +63,7 @@ it('preserves the entire world and sends only one page per populated month', () 
       reply()
     }
     if (slot === 29) {
-      const saved = JSON.stringify(reference)
+      const saved = JSON.stringify(exportWorld(reference))
       const summary = JSON.stringify(captureClosing(reference))
       expect(JSON.stringify(captureClosing(world)) === summary).toBe(true)
       expect(JSON.stringify(captureClosing(local)) === summary).toBe(true)
@@ -369,10 +370,10 @@ it.each([true, false])('uses the prior closing for skills with timely reply %s',
   const shop = b.businesses!.浄水施設
   b.businesses = { 浄水施設: shop }
   b.equipment = { 浄水施設: b.equipment!.浄水施設 }
-  shop.workers = 50
-  shop.openings = 150
+  setWorkers(shop, 50)
+  setOpenings(shop, 150)
   shop.delinquent = 0
-  b.equipment.浄水施設.levels.automation = 5
+  setAutomation(b.equipment.浄水施設.levels, 5)
   b.serviceMarket = {
     '教育・職業訓練': { need: 4, served: 1 },
     情報通信: { need: 1, served: 1 },
@@ -382,8 +383,8 @@ it.each([true, false])('uses the prior closing for skills with timely reply %s',
   })
   monthly.advance(0, () => {})
   expect(queue).toHaveLength(1)
-  shop.openings = 0
-  b.equipment.浄水施設.levels.automation = 1
+  setOpenings(shop, 0)
+  setAutomation(b.equipment.浄水施設.levels, 1)
   world.day += 30
   if (timely) reply()
   else monthly.advance(29, () => {})
@@ -411,10 +412,10 @@ it('keeps compact skill inputs independent and reads flat results without expand
   const b = w.bases.b0
   const x = b.businesses!.浄水施設
   b.businesses = { 浄水施設: x }
-  x.workers = 1.5
-  x.openings = 11.75
+  setWorkers(x, 1.5)
+  setOpenings(x, 11.75)
   x.delinquent = 0
-  b.equipment!.浄水施設.levels.automation = 10
+  setAutomation(b.equipment!.浄水施設.levels, 10)
   b.serviceMarket = {
     '教育・職業訓練': { need: 1, served: 1 },
     情報通信: { need: 1, served: 1 },
@@ -422,9 +423,10 @@ it('keeps compact skill inputs independent and reads flat results without expand
   const first = captureSkills(w, [b])
   const plan = w.skillPlan!
   const read = vi.spyOn(plan, 'rows', 'get')
-  x.openings = 0
-  b.equipment!.浄水施設.levels.automation = 1
-  captureSkills(w, [b])
+  setOpenings(x, 0)
+  setAutomation(b.equipment!.浄水施設.levels, 1)
+  const second = captureSkills(w, [b])
+  expect(Array.from(second.input.levels)).toEqual([1])
   expect(first.input.levels.buffer).toBe(first.input.values.buffer)
   expect(Array.from(first.input.levels)).toEqual([10, 10])
   expect(() => calculateSkills({ ...first.input, levels: new Uint8Array(1) })).toThrow(RangeError)

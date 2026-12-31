@@ -190,7 +190,7 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
         const name = facilityName(b, i)
         const x = name ? b.businesses?.[name] : undefined
         const amount = cargo.sold * (p.salePrice?.[i] || p.price[i])
-        if (jobFields.state(x) === '閉鎖') settleEstate(b, f, name!, x, amount)
+        if (x && jobFields.state(x) === '閉鎖') settleEstate(b, f, name!, x, amount)
         else sales += amount
       }
       if (s.paid?.[i]) {

@@ -165,7 +165,7 @@ export function syncEmployers(p: Workshop, x: Business, w?: World, b?: Base) {
   for (const l of p.lots) {
     const e = l.employer!
     e.payroll =
-      base * (jobFields.workers(x) ? jobFields.workers(e)! / jobFields.workers(x) : l.units / 10) + (l.premium ?? 0)
+      base * (jobFields.workers(x) ? jobFields.workers(e)! / jobFields.workers(x)! : l.units / 10) + (l.premium ?? 0)
   }
 }
 
@@ -256,7 +256,7 @@ export function payServiceEmployers(
     l.sales = e.revenue = branchFacts.revenue(x)! * share
     l.made = visits * share
     e.payroll =
-      base * (jobFields.workers(x) ? jobFields.workers(e)! / jobFields.workers(x) : l.units / 10) + (l.premium ?? 0)
+      base * (jobFields.workers(x) ? jobFields.workers(e)! / jobFields.workers(x)! : l.units / 10) + (l.premium ?? 0)
     e.disbursed = e.payroll
     e.cost =
       e.payroll +

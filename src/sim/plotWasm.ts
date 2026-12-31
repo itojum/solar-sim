@@ -87,7 +87,7 @@ function write(data: Float64Array, at: number, r: Row) {
   data[at + 15] = p.ownerLoss ?? 0
   data[at + 16] = Number(!!p.accounts)
   data[at + 17] = x?.payroll ?? 0
-  data[at + 18] = Number(jobFields.state(x) === '稼働' && !x.subsidy && !x.arrears)
+  data[at + 18] = Number(!!x && jobFields.state(x) === '稼働' && !x.subsidy && !x.arrears)
   data[at + 19] = Number(jobFields.state(x) === '閉鎖')
   data[at + 20] = b?.office?.last?.imports ?? 0
   data[at + 21] = m?.remoteIn ?? 0

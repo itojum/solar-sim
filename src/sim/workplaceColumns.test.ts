@@ -1,6 +1,24 @@
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { layOutBusiness } from './shapes'
-import { WorkplaceColumns, closedState, prepareLevels, workplaceRow } from './workplaceColumns'
+import { exportShop } from './branchLedger'
+import {
+  WorkplaceColumns,
+  adjustWorkers,
+  automation,
+  closedState,
+  exportEquipment,
+  level,
+  openings,
+  setAutomation,
+  setOpenings,
+  setState,
+  setTrainedLimit,
+  setWorkers,
+  state,
+  trainedLimit,
+  workers,
+  workplaceRow,
+} from './workplaceColumns'
 import { WorkplaceIndex, type WorkplaceSlot } from './workplaceIndex'
 import type { Base, Business } from './types'
 import type { Equipment } from './methods'
@@ -18,7 +36,7 @@ function slot(id: number, generation = 1): WorkplaceSlot {
 }
 
 it.each([true, false])(
-  'keeps old APIs and column views on the same page across growth (shared %s)',
+  'keeps live values only in columns across growth (shared %s)',
   (shared) => {
     vi.stubGlobal('crossOriginIsolated', shared)
     onTestFinished(() => {
@@ -38,35 +56,42 @@ it.each([true, false])(
     expect(a.openings[0]).toBe(0)
     expect(a.trainedLimit[0]).toBe(Infinity)
     expect(a.automation[0]).toBe(2)
-    expect(structuredClone(shop)).toStrictEqual(initial)
-    expect(JSON.stringify(shop)).toBe(JSON.stringify(initial))
+    expect(structuredClone(exportShop(shop))).toStrictEqual(initial)
+    expect(JSON.stringify(exportShop(shop))).toBe(JSON.stringify(initial))
     expect(Object.keys(shop)).toEqual(Object.keys(initial))
     const next = slot(capacity)
     store.bind(next)
     expect(store.page.buffer).not.toBe(buffer)
     expect(store.page.buffer instanceof SharedArrayBuffer).toBe(shared)
     expect(a).toBe(store.columns)
-    expect(Object.getOwnPropertyDescriptor(shop, 'workers')?.get).toBe(
-      Object.getOwnPropertyDescriptor(next.shop!, 'workers')?.get,
-    )
-    shop.state = '閉鎖'
-    shop.trainedLimit = Infinity
-    shop.openings = undefined
-    shop.workers = 0
-    levels.automation = 10
+    for (const key of ['state', 'workers', 'openings', 'trainedLimit']) {
+      expect(Object.getOwnPropertyDescriptor(shop, key)).toMatchObject({
+        value: undefined,
+        writable: true,
+      })
+    }
+    expect(Object.getOwnPropertyDescriptor(levels, 'automation')).toMatchObject({
+      value: undefined,
+      writable: true,
+    })
+    setState(shop, '閉鎖')
+    setTrainedLimit(shop, Infinity)
+    setOpenings(shop, undefined)
+    setWorkers(shop, 0)
+    setAutomation(levels, 10)
     expect(a.state[0]).toBe(closedState)
     expect(a.workers[0]).toBe(0)
     expect(a.automation[0]).toBe(10)
-    expect(shop.openings).toBeUndefined()
-    expect(shop.trainedLimit).toBe(Infinity)
+    expect(openings(shop)).toBeUndefined()
+    expect(trainedLimit(shop)).toBe(Infinity)
     a.state[0] = 2
     a.workers[0] = 3.25
     a.automation[0] = 7
-    expect(shop.state).toBe('減産')
-    expect(shop.workers).toBe(3.25)
-    expect(levels.automation).toBe(7)
-    expect(next.shop!.workers).toBe(8.75)
-    const saved = structuredClone(shop)
+    expect(state(shop)).toBe('減産')
+    expect(workers(shop)).toBe(3.25)
+    expect(automation(levels)).toBe(7)
+    expect(workers(next.shop)).toBe(8.75)
+    const saved = structuredClone(exportShop(shop))
     store.release(row)
     expect(shop).toStrictEqual(saved)
     expect(Object.getOwnPropertyDescriptor(shop, 'workers')).toMatchObject({
@@ -84,13 +109,33 @@ it('preserves absent fields on old saves and adds them in write order', () => {
   const row = { name: '農場', id: 1, generation: 1, shop }
   store.bind(row)
   expect(store.columns.automation[1]).toBe(0)
-  expect(structuredClone(shop)).toStrictEqual({ state: '休止' })
-  shop.openings = 4
-  shop.workers = 0
-  expect(Object.keys(shop)).toEqual(['state', 'openings', 'workers'])
+  expect(structuredClone(exportShop(shop))).toStrictEqual({ state: '休止' })
+  expect(workers(shop)).toBeUndefined()
+  expect(trainedLimit(shop)).toBeUndefined()
+  setOpenings(shop, 4)
+  setWorkers(shop, 0)
+  expect(workers(shop)).toBe(0)
+  expect(Object.keys(exportShop(shop))).toEqual(['state', 'openings', 'workers'])
   expect(store.columns.openings[1]).toBe(4)
   store.release(row)
   expect(shop).toStrictEqual({ state: '休止', openings: 4, workers: 0 })
+})
+
+it('keeps missing automation distinct from zero through export and release', () => {
+  const store = new WorkplaceColumns()
+  const levels = {} as Equipment['levels']
+  const gear = { levels } as Equipment
+  const row = { name: '農場', id: 3, generation: 1, gear, levels }
+  store.bind(row)
+  expect(automation(levels)).toBeUndefined()
+  expect(exportEquipment(gear).levels).toStrictEqual({})
+  setAutomation(levels, 0)
+  expect(exportEquipment(gear).levels).toStrictEqual({ automation: 0 })
+  setAutomation(levels, undefined)
+  expect(automation(levels)).toBeUndefined()
+  expect(JSON.stringify(exportEquipment(gear).levels)).toBe('{}')
+  store.release(row)
+  expect(levels.automation).toBeUndefined()
 })
 
 it('detaches replaced workers and equipment levels and ignores an obsolete release', () => {
@@ -103,8 +148,8 @@ it('detaches replaced workers and equipment levels and ignores an obsolete relea
   base.equipment = { farm: { levels: old.levels! } as Equipment }
   const reconcile = () => index.reconcile([base], store)[0]
   const first = reconcile().sites[0]
-  old.shop!.workers = 12
-  old.levels!.automation = 3
+  setWorkers(old.shop!, 12)
+  setAutomation(old.levels!, 3)
   base.equipment!.farm.levels = fresh.levels!
   base.businesses!.farm = fresh.shop!
   const second = reconcile().sites[0]
@@ -125,30 +170,45 @@ it('detaches replaced workers and equipment levels and ignores an obsolete relea
   expect(store.columns.automation[machine.id]).toBe(2)
 })
 
-it('moves provisional columns into the shared row without changing save order', () => {
+it('moves an unregistered workplace into the shared row without changing save order', () => {
   const store = new WorkplaceColumns()
   const fixture = slot(13)
   const shop = layOutBusiness(fixture.shop)
-  const levels = prepareLevels(fixture.levels!)
-  const row = { ...fixture, shop, levels }
+  const levels = fixture.levels!
+  const gear = { levels } as Equipment
+  const row = { ...fixture, shop, gear, levels }
   const keys = Object.keys(shop)
-  const initial = JSON.stringify({ shop, levels })
-  const accessor = Object.getOwnPropertyDescriptor(shop, 'workers')!.get
-  expect(accessor).toBeTypeOf('function')
-  expect(workplaceRow(shop)!.columns).not.toBe(store.columns)
+  const save = () => JSON.stringify({ shop: exportShop(shop), gear: exportEquipment(gear) })
+  expect(workplaceRow(shop)).toBeUndefined()
+  expect(exportShop(shop)).toBe(shop)
+  expect(exportEquipment(gear)).toBe(gear)
+  setWorkers(shop, 10)
+  adjustWorkers(shop, 0.25)
+  setAutomation(levels, 4)
+  expect(shop.workers).toBe(10.25)
+  expect(levels.automation).toBe(4)
+  const initial = save()
   store.bind(row)
   expect(workplaceRow(shop)!.columns).toBe(store.columns)
-  expect(Object.getOwnPropertyDescriptor(shop, 'workers')!.get).toBe(accessor)
   expect(Object.keys(shop)).toEqual(keys)
-  expect(JSON.stringify({ shop, levels })).toBe(initial)
-  shop.workers = 12.25
-  levels.automation = 8
+  expect(save()).toBe(initial)
+  adjustWorkers(shop, 2)
+  setAutomation(levels, 8)
   expect(store.columns.workers[row.id]).toBe(12.25)
   expect(store.columns.automation[row.id]).toBe(8)
+  expect(exportShop(shop).workers).toBe(12.25)
+  expect(exportEquipment(gear).levels.automation).toBe(8)
+  expect(level(levels, 'automation')).toBe(8)
+  expect(shop.workers).toBeUndefined()
+  expect(levels.automation).toBeUndefined()
+  const updated = save()
   store.release(row)
-  expect(workplaceRow(shop)!.columns).not.toBe(store.columns)
-  expect(Object.getOwnPropertyDescriptor(shop, 'workers')!.get).toBe(accessor)
-  store.bind({ ...row, generation: 2 })
+  expect(workplaceRow(shop)).toBeUndefined()
   expect(shop.workers).toBe(12.25)
   expect(levels.automation).toBe(8)
+  expect(save()).toBe(updated)
+  store.bind({ ...row, generation: 2 })
+  expect(workers(shop)).toBe(12.25)
+  expect(automation(levels)).toBe(8)
+  expect(save()).toBe(updated)
 })

@@ -48,7 +48,7 @@ export function sortDurables(b: Base, retired: number) {
   if (
     b.kind !== 'colony' ||
     !(retired > 0) ||
-    !jobFields.workers(shop) ||
+    !shop || !jobFields.workers(shop) ||
     jobFields.state(shop) === '閉鎖' ||
     jobFields.state(shop) === '休止' ||
     shop.arrears ||
@@ -62,7 +62,7 @@ export function sortDurables(b: Base, retired: number) {
     1 - p.made[24] / Math.max(1e-9, p.available?.[24] ?? 0),
   )
   const labor =
-    Math.min(jobFields.workers(shop), jobFields.trainedLimit(shop) ?? Infinity) *
+    Math.min(jobFields.workers(shop)!, jobFields.trainedLimit(shop) ?? Infinity) *
     idle *
     (1 - (shop.strike ?? 0)) *
     Math.min(1, shop.rate)

@@ -45,11 +45,12 @@ export function productivityClosing(w: World) {
     values[1] += (b.labor?.growers ?? 0) * 40 * (YEAR / 7)
     for (const name in b.businesses) {
       const x = b.businesses[name]
-      if (!jobFields.workers(x)) continue
+      const staff = jobFields.workers(x)
+      if (!staff) continue
       const sector =
         staffGroups.get(name) ?? productIndustry[factoryItems(name)[0]] ?? 11
       if (x.hours == null) values[3 * sector + 2]++
-      else values[3 * sector + 1] += jobFields.workers(x) * x.hours * (YEAR / 7)
+      else values[3 * sector + 1] += staff * x.hours * (YEAR / 7)
     }
   }
   return values

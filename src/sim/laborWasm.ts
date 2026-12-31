@@ -428,7 +428,7 @@ export function reservation(
       if (i == null || level <= 1 || !jobFields.openings(x) || jobFields.state(x) !== '稼働') continue
       eligible.push(x)
       rows.push(
-        jobFields.openings(x),
+        jobFields.openings(x)!,
         1 - automationRate(name, level, x.manualShift ? 0 : x.robots?.share),
         Number(!!x.manualShift),
         jobFields.workers(x) ?? 0,

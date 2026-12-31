@@ -78,12 +78,13 @@ export function reserveClients(
   const officeScale = 1 + 0.1 * (b.institutions?.ai ?? 0)
   for (const { name, shop: x, gear } of operatingSites(b)) {
     x.clientCost = 0
+    const staff = jobFields.workers(x)
 
     if (
       x.newHire ||
       jobFields.state(x) === '閉鎖' ||
       jobFields.state(x) === '休止' ||
-      !jobFields.workers(x) ||
+      !staff ||
       name === '大学' ||
       name === '研究所' ||
       name === '商社'
@@ -140,7 +141,7 @@ export function reserveClients(
     const office =
       name === 'オフィス' || items[0] >= firstFactory
         ? 0
-        : (jobFields.workers(x) * b.labor.reference * 0.012 + 0.0015 * sales) / officeScale
+        : (staff * b.labor.reference * 0.012 + 0.0015 * sales) / officeScale
     const need = it + bank + office + license
     if (!(need > 0)) {
       x.serviceCoverage = undefined

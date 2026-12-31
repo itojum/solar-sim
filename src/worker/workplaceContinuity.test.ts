@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { exportWorld } from '../sim/branchLedger'
+import { automation, exportEquipment, workers } from '../sim/workplaceColumns'
 import type { Equipment } from '../sim/methods'
 import { closeRegions, regionalBooks } from '../sim/regionalBooks'
 import { layOutBusiness } from '../sim/shapes'
@@ -79,7 +80,7 @@ it.for([false, true])(
       profit: 53,
     })
     b.businesses!.浄水施設 = next
-    gear.levels = { ...levels, automation: 10 }
+    gear.levels = { ...exportEquipment(gear).levels, automation: 10 }
     world.day += 30
     deliver()
     withSkills(world, () => {
@@ -89,8 +90,8 @@ it.for([false, true])(
     close(monthly, world)
     old.workers = old.openings = 0
     levels.automation = 1
-    expect(next.workers).toBe(4)
-    expect(gear.levels.automation).toBe(10)
+    expect(workers(next)).toBe(4)
+    expect(automation(gear.levels)).toBe(10)
     deliver()
 
     // Interleave the restored world with the same IDs in a fresh controller.
@@ -103,6 +104,9 @@ it.for([false, true])(
     expect(save.skillPlan!.rows.b0[2]).toBeCloseTo(18 * 0.21)
     expect(world.skillPlan!.rows.b0[0]).toBe(1)
     expect(world.skillPlan!.rows.b0[2]).toBeCloseTo(8 * 0.385)
-    expect(exportWorld(world).bases.b0.businesses!.浄水施設.profit).toBe(53)
+    const savedBase = exportWorld(world).bases.b0
+    expect(savedBase.businesses!.浄水施設.profit).toBe(53)
+    expect(savedBase.businesses!.浄水施設.workers).toBe(4)
+    expect(savedBase.equipment!.浄水施設.levels.automation).toBe(10)
   },
 )

@@ -49,8 +49,10 @@ export function state(shop?: Business) {
 
 export function setState(shop: Business, value: Business['state']) {
   const row = workplaceRow(shop)
-  if (row) row.columns.state[row.id] = value === undefined ? 0 : codes[value]
-  else shop.state = value
+  if (row) {
+    if (value !== undefined && !Object.hasOwn(shop, 'state')) shop.state = undefined!
+    row.columns.state[row.id] = value === undefined ? 0 : codes[value]
+  } else shop.state = value
   return value
 }
 
@@ -65,6 +67,7 @@ export function setWorkers(shop: Business, value: number | undefined) {
   const row = (shop as Business & Partial<View>)[position]
   if (row) {
     const { columns, id } = row
+    if (value !== undefined && !('workers' in shop)) shop.workers = undefined!
     columns.workers[id] = value ?? 0
     if (value === undefined) columns.present[id] &= ~1
     else columns.present[id] |= 1
@@ -83,6 +86,7 @@ export function setOpenings(shop: Business, value: number | undefined) {
   const row = (shop as Business & Partial<View>)[position]
   if (row) {
     const { columns, id } = row
+    if (value !== undefined && !('openings' in shop)) shop.openings = undefined!
     columns.openings[id] = value ?? 0
     if (value === undefined) columns.present[id] &= ~2
     else columns.present[id] |= 2
@@ -101,6 +105,7 @@ export function setTrainedLimit(shop: Business, value: number | undefined) {
   const row = (shop as Business & Partial<View>)[position]
   if (row) {
     const { columns, id } = row
+    if (value !== undefined && !('trainedLimit' in shop)) shop.trainedLimit = undefined!
     columns.trainedLimit[id] = value ?? Infinity
     if (value === undefined) columns.present[id] &= ~hasTrainingLimit
     else columns.present[id] |= hasTrainingLimit
@@ -121,6 +126,7 @@ export function setAutomation(levels: Levels, value: number | undefined) {
   const row = (levels as Levels & Partial<View>)[position]
   if (row) {
     const { columns, id } = row
+    if (value !== undefined && !Object.hasOwn(levels, 'automation')) levels.automation = undefined!
     columns.automation[id] = value ?? 0
     if (value === undefined) columns.present[id] &= ~8
     else columns.present[id] |= 8

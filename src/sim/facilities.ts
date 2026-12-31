@@ -296,7 +296,7 @@ export function nextSlip(b: Base): Investment | undefined {
   if (
     !dock?.level ||
     b.unmanned ||
-    jobFields.state(shop) !== '稼働' ||
+    !shop || jobFields.state(shop) !== '稼働' ||
     shop.arrears ||
     (branchFacts.earningsTrend(shop) ?? branchFacts.profit(shop)) <= 0 ||
     (b.yardActivity?.backlog ?? 0) < 0.6

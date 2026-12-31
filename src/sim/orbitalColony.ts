@@ -51,7 +51,7 @@ function value(p: Base, goods: Goods) {
 }
 function customer(p: Base) {
   const x = p.businesses?.太陽光パネル群
-  return jobFields.state(x) === '稼働' && !x.arrears && x.reserves > 0 ? x : undefined
+  return x && jobFields.state(x) === '稼働' && !x.arrears && x.reserves > 0 ? x : undefined
 }
 // The buyer retains at least 35% of fuel savings. Competitive bids
 // limit the price to operating costs plus a margin and capital recovery.

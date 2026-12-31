@@ -50,7 +50,7 @@ const lifetime = 40 * YEAR
 export const isRuin = (x: Business, day: number) =>
   jobFields.state(x) === '閉鎖' && day - (x.closedDay ?? day) >= lifetime
 export function standing(x: Business | undefined, day: number) {
-  if (jobFields.state(x) !== '閉鎖' || x.converted || x.closedDay === undefined) return 0
+  if (!x || jobFields.state(x) !== '閉鎖' || x.converted || x.closedDay === undefined) return 0
   return Math.max(0, 1 - (day - x.closedDay) / lifetime)
 }
 export const siteUnits = (job: Job & { standing?: number }) =>

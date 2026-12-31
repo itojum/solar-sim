@@ -44,7 +44,7 @@ export function shouldRebuildYard(b: Base) {
   // a small ship has no credible component supply.
   if (
     !b.plant ||
-    jobFields.state(shop) !== '閉鎖' ||
+    !shop || jobFields.state(shop) !== '閉鎖' ||
     b.yardActivity?.quoted === undefined
   )
     return false

@@ -43,9 +43,10 @@ function appeal(w: World, l: Lot, retained: number) {
   const equipment = unit((l.equipment?.lines ?? 0) / Math.max(1, l.units))
   // A thinly staffed shift has less cover for leave. A new employer
   // without a prior roster starts neutral rather than at zero.
+  const staff = jobFields.workers(e)
   const cover =
-    retained && jobFields.workers(e)
-      ? unit((5 * jobFields.workers(e)) / (retained * (l.weight ?? l.units)))
+    retained && staff
+      ? unit((5 * staff) / (retained * (l.weight ?? l.units)))
       : 0.5
   return [
     0.75 * bonus + 0.25 * ((values?.sharing ?? 50) / 100),
