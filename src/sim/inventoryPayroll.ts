@@ -51,7 +51,7 @@ export function inventoryPayroll(w: World, bases: Base[]) {
       // Only payroll and positive additions to inventory can generate a claim.
       if (
         name === '商社' ||
-        !shop.payroll ||
+        !jobFields.payroll(shop) ||
         !(shop.stockChange && shop.stockChange > 0)
       )
         continue
@@ -68,7 +68,7 @@ export function inventoryPayroll(w: World, bases: Base[]) {
         shop.reserves,
         shop.stockChange,
         branchFacts.profit(shop),
-        shop.payroll,
+        jobFields.payroll(shop)!,
         branchFacts.revenue(shop) ?? 0,
         branchFacts.cost(shop) ?? 0,
         branchFacts.turnoverTrend(shop) ?? 0,

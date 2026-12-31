@@ -64,11 +64,11 @@ export function sortDurables(b: Base, retired: number) {
   const labor =
     Math.min(jobFields.workers(shop)!, jobFields.trainedLimit(shop) ?? Infinity) *
     idle *
-    (1 - (shop.strike ?? 0)) *
+    (1 - (jobFields.strike(shop) ?? 0)) *
     Math.min(1, shop.rate)
   if (!(labor > 0)) return
   const energyPrice = p.unitCost?.[2] ?? p.price[2]
-  const wage = shop.wage ?? 0
+  const wage = jobFields.wage(shop) ?? 0
   // Disjoint feedstocks. Less than half of the lightest board's copper
   // and less than one third of the casing's resin survive collection.
   const copper = Math.min(

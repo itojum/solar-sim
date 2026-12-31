@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import type { Company } from './companies'
 import type { Business, World } from './types'
 import type { Lot, Workshop } from './plots'
@@ -23,7 +24,7 @@ export function observeEmployer(f: Company, l: Lot, shop: Business, shortage: bo
   const e = l.employer
   const staff = e ?? shop
   if (staff.arrears) t.unpaid++
-  else if (staff.payroll && (staff.disbursed ?? 0) >= staff.payroll) t.paid++
+  else if (jobFields.payroll(staff) && (jobFields.disbursed(staff) ?? 0) >= jobFields.payroll(staff)!) t.paid++
   if (shortage && l.made > 0 && l.sales > 0 && l.result <= 0) t.supplied++
 }
 

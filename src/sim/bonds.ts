@@ -338,7 +338,7 @@ export function openAuction(
     const eligible = bidders?.get(b)
     for (const { name, shop: x } of eligible ?? workplaces(b.businesses)) {
       if (!eligible && !eligibleBidder(x, branchFacts.profit(x))) continue
-      const cash = x.reserves - (x.payroll ?? 0) * 2
+      const cash = x.reserves - (jobFields.payroll(x) ?? 0) * 2
       if (!(cash > 0)) continue
       const a = account(holder(registry, 'C/' + b.id + '/' + name))
       bid(a, cash, 1)
@@ -611,7 +611,7 @@ export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
       }
     for (const { name, shop: x } of workplaces(b.businesses)) {
       if (!eligibleBidder(x, branchFacts.profit(x))) continue
-      const cash = x.reserves - (x.payroll ?? 0) * 2
+      const cash = x.reserves - (jobFields.payroll(x) ?? 0) * 2
       if (cash > 0)
         requests.push(add(holder(registry, 'C/' + b.id + '/' + name)), cash)
     }

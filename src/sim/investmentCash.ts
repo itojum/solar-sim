@@ -7,7 +7,7 @@ import { material } from './materialId'
 export function investable(
   x: Business,
   purpose: 'expansion' | 'renewal' = 'expansion',
-  payroll = x.payroll ?? 0,
+  payroll = jobFields.payroll(x) ?? 0,
 ) {
   if (x.arrears || x.wageClaim || x.subsidy || jobFields.state(x) === '閉鎖') return 0
   // Recurring equipment orders already have per-period spending limits.

@@ -36,7 +36,7 @@ function collect(x: Business, p: Workshop, l: Lot, amount: number) {
   if (!e || e.arrears || e.wageClaim) return 0
   const paid = Math.min(
     amount,
-    Math.max(0, e.reserves - (e.payroll ?? 0)),
+    Math.max(0, e.reserves - (jobFields.payroll(e) ?? 0)),
     unencumbered(x, p),
   )
   postCash(x, -paid, l)
@@ -64,7 +64,7 @@ export function serviceOperator(
     const e = l.employer ?? (!l.owner && p.lots.length === 1 ? x : undefined)
     const r = payments.facility(
       loan,
-      e && !e.arrears && !e.wageClaim ? e.reserves - (e.payroll ?? 0) : 0,
+      e && !e.arrears && !e.wageClaim ? e.reserves - (jobFields.payroll(e) ?? 0) : 0,
       unencumbered(x, p),
     )
     if (e && !e.arrears && !e.wageClaim) postCash(x, -r[1], l)

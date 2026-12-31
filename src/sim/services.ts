@@ -178,7 +178,7 @@ export function prepareServices(b: Base) {
     }
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const shop = b.businesses?.[name]
-    const wage = shop?.wage
+    const wage = jobFields.wage(shop)
     const gear = b.equipment?.[name]
     const automation = efficiencyGrade(jobFields.automation(gear?.levels) ?? 1)
     const field = i < 3 ? 'medicine' : 'navigation'
@@ -207,7 +207,7 @@ export function prepareServices(b: Base) {
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
-    const hours = shop?.hours || 40
+    const hours = jobFields.hours(shop) || 40
     const seats = visits(b, name, m.quality, hours)
     const scope = tools < 1 ? tools : m.quality
     const cost =
@@ -385,7 +385,7 @@ function allocate(b: Base) {
       m = b.serviceMarket[name]
     // Orders are already set. Only the capacity per worker is needed.
     const price = m.price || (b.labor.reference * unitPrice[name]) / baseWage
-    const output = visitOutput(b, name, price, m.quality ?? 1, x?.hours ?? 40)
+    const output = visitOutput(b, name, price, m.quality ?? 1, jobFields.hours(x) ?? 40)
     m.capacity =
       x && jobFields.stateCode(x) !== jobFields.closedState
         ? (serviceStaff(b, name, x) * output * (1 - b.damage)) / m.price
@@ -439,7 +439,7 @@ function clearNetwork(
         x = b.businesses![name]
       if (!x || jobFields.stateCode(x) === jobFields.closedState) return [-1, 0]
       const price = m.price || (b.labor!.reference * unitPrice[name]) / baseWage
-      const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40)
+      const output = visitOutput(b, name, price, m.quality ?? 1, jobFields.hours(x) ?? 40)
       return [shared ? 0 : serviceStaff(b, name, x), output]
     })
   } else allocateTS(bases, w)
@@ -515,7 +515,7 @@ function matchForeign(
     const available = m.capacity - m.served - m.remoteOut
     if (available <= 1e-6) continue
     const network = name === '情報通信' ? 1 : serviceAccess(base, '情報通信')
-    const payroll = base.businesses?.[name]?.payroll ?? 0
+    const payroll = jobFields.payroll(base.businesses?.[name]) ?? 0
     const ask = Math.max(0.8 * m.price, payroll / m.capacity / 0.88)
     hosts.push({
       base,
@@ -592,7 +592,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
       (m.clients?.sales ?? 0)
     const demand = serviceOrders(m, licenseLimit(b, name))
     const cost =
-      (x.payroll ?? 0) +
+      (jobFields.payroll(x) ?? 0) +
       supplies * revenue +
       (planned ? (x.clientCost ?? 0) : 0)
     branchFacts.setCapacity(

@@ -85,7 +85,7 @@ function spareCapital(x: Business) {
     return 0
   return (
     x.reserves -
-    Math.max(0.45 * (branchFacts.capacity(x) ?? 0), x.payroll ?? 0) -
+    Math.max(0.45 * (branchFacts.capacity(x) ?? 0), jobFields.payroll(x) ?? 0) -
     (x.customerFunds ?? 0) -
     (x.merchantDue ?? 0) -
     Math.max(x.advanced ?? 0, x.float ?? 0)

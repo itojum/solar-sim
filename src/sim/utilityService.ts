@@ -143,7 +143,7 @@ export function utilityBid(
     }
   if (supply && supply.day <= w.day + days && supply.quantity >= required)
     return
-  const wage = b.labor?.reference ?? x.wage ?? 0
+  const wage = b.labor?.reference ?? jobFields.wage(x) ?? 0
   const evacuation = (wage * b.population * 0.25) / 6
   const importCost =
     i === 2 || b.blockade
@@ -151,7 +151,7 @@ export function utilityBid(
       : required * (p.price[i] + (p.freight?.[i] ?? 0))
   const alternative = Math.min(evacuation, importCost)
   const made = p.made[i]
-  const standby = Math.min(gap, 0.5 * (x.payroll ?? 0))
+  const standby = Math.min(gap, 0.5 * (jobFields.payroll(x) ?? 0))
   const guarantee = Math.min(required, made) * p.price[i]
   let kind: UtilityContract['kind']
   let request: number

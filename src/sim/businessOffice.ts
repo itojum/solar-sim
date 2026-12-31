@@ -83,7 +83,7 @@ export function officeWork(b: Base, reference: number, hours: number) {
   // Last month's domestic requests and exports are separate customers.
   const demand = o ? o.demand + o.remoteSales : 0
   const output =
-    (Math.max(1e-9, x?.wage || reference) *
+    (Math.max(1e-9, jobFields.wage(x) || reference) *
       1.29 *
       (hours / 40) *
       retrofitRate(b, 'オフィス') *
@@ -157,9 +157,9 @@ export function clearOffices(
       const staff = Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity)
       o.capacity =
         staff *
-        officeWork(b, b.labor.reference, x.hours ?? 40).output *
+        officeWork(b, b.labor.reference, jobFields.hours(x) ?? 40).output *
         (b.plots?.オフィス?.active ?? 1) *
-        (1 - (x.strike ?? 0)) *
+        (1 - (jobFields.strike(x) ?? 0)) *
         (1 - b.damage)
     }
     if (o.demand && o.capacity) post(b, b, Math.min(o.demand, o.capacity))
@@ -204,7 +204,7 @@ export function clearOffices(
     branchFacts.setRevenue(x, o.sales)
     const totalCost = branchFacts.setCost(
       x,
-      (x.payroll ?? 0) + expenses + (beforeClosing ? (x.clientCost ?? 0) : 0),
+      (jobFields.payroll(x) ?? 0) + expenses + (beforeClosing ? (x.clientCost ?? 0) : 0),
     )
     branchFacts.setCapacity(
       x,

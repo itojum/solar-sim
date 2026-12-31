@@ -14,6 +14,8 @@ import {
   setState,
   setTrainedLimit,
   setWorkers,
+  setPay,
+  postPayroll,
   state,
   trainedLimit,
   workers,
@@ -211,4 +213,38 @@ it('moves an unregistered workplace into the shared row without changing save or
   expect(workers(shop)).toBe(12.25)
   expect(automation(levels)).toBe(8)
   expect(save()).toBe(updated)
+})
+
+it('uses one employment balance through hiring, settlement, growth and reuse', () => {
+  const storage = new WorkplaceColumns()
+  const site = slot(0)
+  const shop = site.shop!
+  const fields = [
+    'wage', 'payroll', 'specialists', 'serviceOffer', 'hours', 'jobs',
+    'disbursed', 'departures', 'hired', 'dismissed', 'mobilityFraction',
+    'exitRemainder', 'quitRemainder', 'quits', 'strike',
+  ] as const
+  for (const [i, key] of fields.entries()) shop[key] = i / 2
+  const saved = structuredClone(shop)
+  storage.bind(site)
+  storage.bind(slot(storage.page.capacity))
+  expect(exportShop(shop)).toStrictEqual(saved)
+  for (const [i, key] of fields.entries()) {
+    expect(shop[key]).toBeUndefined()
+    expect(storage.columns[key][0]).toBe(i / 2)
+    setPay(shop, key, undefined)
+    expect(exportShop(shop)[key]).toBeUndefined()
+  }
+  postPayroll(shop, 3.25, workplaceRow(shop))
+  setPay(shop, 'disbursed', 0)
+  storage.columns.payroll[0] = 7
+  expect(exportShop(shop)).toMatchObject({ payroll: 7, disbursed: 0 })
+  storage.release(site)
+  expect(shop).toMatchObject({ payroll: 7, disbursed: 0 })
+  const next = slot(0, 2)
+  storage.bind(next)
+  for (const key of fields) {
+    expect(storage.columns[key][0]).toBe(0)
+    expect(Object.hasOwn(exportShop(next.shop!), key)).toBe(false)
+  }
 })

@@ -98,10 +98,10 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
     const shop = p.businesses?.[tenant]
     if (!shop || jobFields.state(shop) !== '稼働' || branchFacts.profit(shop) <= 0)
       continue
-    const jobs = Math.min(20, Math.floor((shop.jobs ?? 0) * 0.01))
+    const jobs = Math.min(20, Math.floor((jobFields.jobs(shop) ?? 0) * 0.01))
     if (!jobs) continue
     // A small module cannot claim the profit of an entire planetary industry.
-    const share = jobs / Math.max(1, shop.jobs ?? 0)
+    const share = jobs / Math.max(1, jobFields.jobs(shop) ?? 0)
     const fee = Math.min(
       branchFacts.profit(shop) * share * 0.05,
       shop.reserves * 0.1,

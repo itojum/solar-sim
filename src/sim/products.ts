@@ -986,7 +986,7 @@ function forecast(
       const row = decisionRow(farm)
       const room =
         farm && jobFields.stateCode(farm) !== jobFields.closedState && !farm.arrears
-          ? Math.max(0, farm.reserves - (row ? row.columns.payroll[row.id] : (farm.payroll ?? 0))) * 0.12 +
+          ? Math.max(0, farm.reserves - (row ? row.columns.payroll[row.id] : (jobFields.payroll(farm) ?? 0))) * 0.12 +
             Math.max(0, branchFacts.revenue(farm) ?? 0) * 0.04
           : 0
       demand = Math.min(demand, room / p.price[i])

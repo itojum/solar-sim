@@ -191,7 +191,7 @@ export function reviewYard(
   const cost =
     (a?.cost ?? 0) +
     fixed +
-    (aPlan ? aPlan.payroll[id] : (shop?.payroll ?? 0)) +
+    (aPlan ? aPlan.payroll[id] : (jobFields.payroll(shop) ?? 0)) +
     settleInvoices(b, (bills ?? materialBills(b)).造船所, fixed, 0, 0)
   const result = settleBusiness(
     w,

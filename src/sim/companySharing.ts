@@ -70,7 +70,7 @@ export function supplementWages(w: World, b: Base) {
     const inactive = employment
       ? !employment.columns.workers[employment.id] || employment.columns.state[employment.id] === jobFields.closedState
       : !x.workers || x.state === '閉鎖'
-    if (inactive || !x.payroll) {
+    if (inactive || !jobFields.payroll(x)) {
       for (const l of p.lots) l.premium = undefined
       continue
     }
@@ -88,8 +88,8 @@ export function supplementWages(w: World, b: Base) {
       e.payroll += pay
       added += pay
     }
-    x.payroll += added
-    x.disbursed = x.payroll
+    jobFields.setPay(x, 'payroll', jobFields.payroll(x)! + (added))
+    jobFields.setPay(x, 'disbursed', jobFields.payroll(x))
     total += added
   }
   if (total) {

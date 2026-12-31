@@ -62,7 +62,7 @@ function write(
         [
           p.lots.length,
           prior ?? jobFields.workers(x) ?? 0,
-          x.payroll ?? 0,
+          jobFields.payroll(x) ?? 0,
           +(jobFields.state(x) === '閉鎖'),
           x.reserves,
           x.arrears ?? 0,
@@ -72,7 +72,7 @@ function write(
           x.advanced ?? 0,
           x.float ?? 0,
           p.sharedBridge ?? 0,
-          x.hours ?? 40,
+          jobFields.hours(x) ?? 40,
           0,
           p.item,
           offset ?? 0,
@@ -140,7 +140,7 @@ function post(d: Float64Array, sites: Site[], mode: number, w?: World) {
     for (const { p, x } of shops) {
       const active = d[k + 17]
       const hires = observe && d[k + 13] ? ([] as number[]) : undefined
-      if (mode === wages && active) x.payroll = x.disbursed = d[k + 2]
+      if (mode === wages && active) jobFields.setPay(x, 'payroll', jobFields.setPay(x, 'disbursed', d[k + 2]))
       k += shopWords
       for (const l of p.lots) {
         const at = k

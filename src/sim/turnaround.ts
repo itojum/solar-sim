@@ -18,7 +18,7 @@ import type { Base, Business, World } from './types'
 // Monthly operating surplus in Cr. An idle line has no current receipts:
 // price the demand it can serve, without booking a sale or a future grant.
 function outlook(b: Base, name: string, x: Business) {
-  const wage = x.wage || b.labor?.reference || 0
+  const wage = jobFields.wage(x) || b.labor?.reference || 0
   if (name === '商社') {
     const row = b.office?.last
     return row
@@ -32,8 +32,8 @@ function outlook(b: Base, name: string, x: Business) {
     if (!wage) return 0
     const { demand, output } =
       name === 'オフィス'
-        ? officeWork(b, wage, x.hours || 40)
-        : serviceWork(b, name, wage, x.hours || 40)
+        ? officeWork(b, wage, jobFields.hours(x) || 40)
+        : serviceWork(b, name, wage, jobFields.hours(x) || 40)
     return demand * (1 - supplies) - Math.ceil(demand / output) * wage
   }
   const p = b.plant
@@ -111,7 +111,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (!x.arrears && branchFacts.losses(x) < 24) return
   }
   const merchantEntry = entry && name === '商社'
-  const wage = x.wage || b.labor?.reference || 0
+  const wage = jobFields.wage(x) || b.labor?.reference || 0
   const flow = merchantEntry && w.ground?.day === w.day
     ? w.ground.flows[b.id] : undefined
   const relief = flow?.reliefMargin ?? 0
@@ -125,11 +125,11 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       ? Math.max(outlook(b, name, x), offer - wage - 0.015)
       : outlook(b, name, x))
   const buffer = Math.max(
-    x.payroll ?? 0,
+    jobFields.payroll(x) ?? 0,
     (branchFacts.capacity(x) ?? 0) / 12,
     (branchFacts.cost(x) ?? 0) / 3,
     name === '商社'
-      ? (b.office?.posts ?? 0) * (x.wage || b.labor?.reference || 0)
+      ? (b.office?.posts ?? 0) * (jobFields.wage(x) || b.labor?.reference || 0)
       : 0,
   )
   const deficit = merchantEntry ? Math.max(0, -(b.merchants ?? 0)) : 0
@@ -203,7 +203,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       x.liquidationDeferred === undefined &&
       (x.delinquent ?? 0) < 24 &&
       (x.arrears ?? 0) > 0 &&
-      (x.disbursed ?? 0) > (x.payroll ?? 0) &&
+      (jobFields.disbursed(x) ?? 0) > (jobFields.payroll(x) ?? 0) &&
       expected > 0 &&
       !b.blockade &&
       b.damage < 0.65
@@ -223,7 +223,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (slot >= 0) b.factories!.splice(slot, 1)
     if (yard && b.facilities[5]) b.facilities[5].level = 0
     forfeit(b, factoryItems(name))
-    x.inventory = x.rate = x.payroll = branchFacts.setProfit(x, 0)
+    x.inventory = x.rate = jobFields.setPay(x, 'payroll', branchFacts.setProfit(x, 0))
     x.raised = x.outside = x.investor = undefined
     branchFacts.setTurnoverTrend(x, undefined)
     branchFacts.setEarningsTrend(x, undefined)

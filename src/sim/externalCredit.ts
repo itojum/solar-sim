@@ -419,7 +419,7 @@ function appendTerms(
     to.plant?.used[item] ?? 0,
     from.merchants ?? 0,
     x?.reserves ?? 0,
-    x?.payroll ?? 0,
+    jobFields.payroll(x) ?? 0,
     x?.arrears ?? 0,
     +(!x || jobFields.state(x) === '閉鎖'),
     price,

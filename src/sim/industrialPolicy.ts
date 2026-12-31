@@ -481,7 +481,7 @@ export function reviewFactories(
             bills[name],
             booked,
             sales.stockChange,
-            id >= 0 ? plans!.columns.payroll[id] : (shop.payroll ?? 0),
+            id >= 0 ? plans!.columns.payroll[id] : (jobFields.payroll(shop) ?? 0),
             pending && manufacturing && !b.unmanned ? overhead : 0,
             branches,
             name,

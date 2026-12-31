@@ -72,7 +72,7 @@ export function reserveMarkets(live: Live, w: World, bases: Base[]) {
           [
             1,
             jobFields.workers(x) ?? 0,
-            x.payroll ?? 0,
+            jobFields.payroll(x) ?? 0,
             jobFields.automation(gear?.levels) ?? 1,
             x.turnoverTrend ?? x.revenue ?? 0,
             c?.machines ?? 0,

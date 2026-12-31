@@ -216,7 +216,7 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
     h[head] = s.revenue ?? 0
     h[head + 2] = s.profit
   }
-  h[head + 1] = s.payroll ?? 0
+  h[head + 1] = jobFields.payroll(s) ?? 0
   h[head + 3] = orders
   h[head + 4] = p?.unitCost?.[1] ?? 2.1
   h[head + 5] = p?.unitCost?.[2] ?? 0.55
@@ -343,7 +343,7 @@ function delay(b: Base, s: Business, r: Retrofit, share: number, staff: number) 
   if (!b.unmanned) {
     const qualified = b.academy?.engineers ?? 0
     const needed = Math.ceil(
-      (s.jobs ?? 0) * 0.02 * (eraOf(r.branch, r.level) - 1),
+      (jobFields.jobs(s) ?? 0) * 0.02 * (eraOf(r.branch, r.level) - 1),
     )
     if (!staff || qualified < needed) return '技術者・操業要員不足'
   }
@@ -466,7 +466,7 @@ function installSection(
     sponsorYard(b, s, bill)
   // A retrofit may pause between sections. Keep one payroll for the
   // next shift in non-storable services, which have no inventory to sell.
-  const wageBuffer = b.plots?.[name]?.item === -1 ? (s.payroll ?? 0) : 0
+  const wageBuffer = b.plots?.[name]?.item === -1 ? (jobFields.payroll(s) ?? 0) : 0
   if ((s.arrears ?? 0) > 0 || s.reserves < bill + wageBuffer) {
     x.reason = '未払賃金の解消・内部留保の確保待ち'
     return

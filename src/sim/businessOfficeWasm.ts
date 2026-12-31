@@ -40,8 +40,8 @@ export function matchOffices(live: Live, w: World, sites: Base[]) {
       rows[k + 5] = m?.need ?? 0
       rows[k + 6] = m?.served ?? 0
       rows[k + 7] = Number(power && !b.blockade)
-      rows[k + 8] = x?.wage || b.labor?.reference || 0
-      rows[k + 9] = x?.hours ?? 40
+      rows[k + 8] = jobFields.wage(x) || b.labor?.reference || 0
+      rows[k + 9] = jobFields.hours(x) ?? 40
       rows[k + 10] = retrofitRate(b, 'オフィス')
       rows[k + 11] = x?.expansion ?? 0
       rows[k + 12] = staffingRatio('オフィス', methodAutomation(b, 'オフィス', 1))
@@ -49,7 +49,7 @@ export function matchOffices(live: Live, w: World, sites: Base[]) {
       rows[k + 14] = active ? (jobFields.workers(x) ?? 0) : 0
       rows[k + 15] = jobFields.trainedLimit(x) ?? Infinity
       rows[k + 16] = b.plots?.オフィス?.active ?? 1
-      rows[k + 17] = x?.strike ?? 0
+      rows[k + 17] = jobFields.strike(x) ?? 0
       rows[k + 18] = b.damage
       k += width
     }

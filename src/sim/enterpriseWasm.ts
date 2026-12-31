@@ -198,7 +198,7 @@ function prepare(
         Number(!!l.employer),
         p.sharedBridge ?? 0,
         Number(!!staff?.arrears),
-        staff?.disbursed ?? 0,
+        jobFields.disbursed(staff) ?? 0,
         0, // shortage is determined from stock and target in Zig
         l.made,
         l.sales,
@@ -258,7 +258,7 @@ function prepare(
 function funds(input: number[], x?: Business) {
   input.push(
     x?.reserves ?? 0,
-    x?.payroll ?? 0,
+    jobFields.payroll(x) ?? 0,
     x?.capacity ?? 0,
     x?.customerFunds ?? 0,
     x?.merchantDue ?? 0,

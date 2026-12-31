@@ -28,7 +28,7 @@ export function appendTransfer(
     previous,
     p.salePrice?.[item] || p.price[item] || q.columns.price[q.id],
     +(!!firm && jobFields.state(firm) !== '閉鎖'),
-    firm?.payroll ?? 0,
+    jobFields.payroll(firm) ?? 0,
     firm?.arrears ?? 0,
     stock(from, item),
     from.merchants ?? 0,

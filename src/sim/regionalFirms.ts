@@ -5,6 +5,7 @@ import {
   reducedState,
   runningState,
   setState,
+  setPay,
   workplaceStates,
 } from './workplaceColumns'
 import { Action, FirmDecisions, decisionReason } from './firmDecisions'
@@ -158,7 +159,6 @@ function combine(
     customerFunds += x.customerFunds ?? 0
     merchantDue += x.merchantDue ?? 0
     if (!x.newHire) newHire = undefined
-    payroll += x.payroll ?? 0
     openingSales += x.openingSales ?? 0
     const employment = part.workplace?.employment
     if (employment) {
@@ -166,7 +166,9 @@ function combine(
       const count = jobs.workers[id]
       const posts = jobs.openings[id]
       workers += count
-      idle += count * (x.strike ?? 0)
+      payroll += jobs.payroll[id]
+      hours += jobs.hours[id] * weight
+      idle += count * jobs.strike[id]
       openings += posts
       // Unlimited training contributes the number of posts to the pool.
       trainedLimit += jobs.present[id] & hasTrainingLimit
@@ -176,11 +178,12 @@ function combine(
       const count = x.workers ?? 0
       const posts = x.openings ?? 0
       workers += count
+      payroll += x.payroll ?? 0
+      hours += (x.hours ?? 0) * weight
       idle += count * (x.strike ?? 0)
       openings += posts
       trainedLimit += x.trainedLimit ?? posts
     }
-    hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0
     expansion +=
@@ -507,7 +510,7 @@ function postBranches(
     const a = columns ?? row?.columns
     const j = ids ? ids[i] : (row?.id ?? -1)
     if (!local) {
-      const payroll = shop.payroll ?? 0
+      const payroll = employment ? employment.columns.payroll[employment.id] : (shop.payroll ?? 0)
       const unpaid = due ? extra * (payroll / due) : 0
       const recovery = prior ? repaid * ((shop.arrears ?? 0) / prior) : 0
       const l = site.labor
@@ -521,7 +524,7 @@ function postBranches(
           l.paidWorkers = Math.max(0, (l.paidWorkers ?? l.employed) - count)
         }
       }
-      shop.disbursed = payroll - unpaid + recovery
+      setPay(shop, 'disbursed', payroll - unpaid + recovery, employment)
       const arrears = shop.arrears ?? 0
       shop.arrears = due
         ? Math.max(0, arrears - recovery + unpaid)

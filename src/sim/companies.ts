@@ -257,7 +257,7 @@ function settleBranchesTS(w: World, f: Company) {
       r.due = due - payment
       postCash(x, -payment, l)
       // Service employers already keep a separate operating balance.
-      const buffer = l.employer ? 0 : ((x.payroll ?? 0) * l.units) / 10
+      const buffer = l.employer ? 0 : ((jobFields.payroll(x) ?? 0) * l.units) / 10
       const net = remitBranch(r, payment, buffer)
       r.remitted = Math.max(0, Math.min(net, payment))
       f.cash += net

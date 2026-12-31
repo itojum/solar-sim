@@ -35,7 +35,7 @@ export function writeCash(
   collected = 0,
   plan = 0,
 ) {
-  data[k] = x.payroll ?? 0
+  data[k] = jobFields.payroll(x) ?? 0
   data[k + 1] = x.earningsTrend ?? NaN
   data[k + 2] = x.turnoverTrend ?? NaN
   data[k + 3] = x.reserves
@@ -55,7 +55,7 @@ export function writeCash(
   data[k + 17] = plan
   data[k + 18] = 0
   data[k + 19] = 0
-  data[k + 20] = x.disbursed ?? 0
+  data[k + 20] = jobFields.disbursed(x) ?? 0
   data[k + 21] = 0
   return k + cashWords
 }
@@ -77,7 +77,7 @@ export function postCash(
     x.arrears = data[k + 6]
     x.delinquent = data[k + 7]
   }
-  if (data[k]) x.disbursed = data[k + 20]
+  if (data[k]) jobFields.setPay(x, 'disbursed', data[k + 20])
   if (data[k + 18]) payWages(b, data[k + 18])
   if (data[k + 19]) payOwners(dividendSite, owners, data[k + 19])
   return k + cashWords

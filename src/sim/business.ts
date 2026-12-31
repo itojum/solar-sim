@@ -30,7 +30,7 @@ export function settleCash(
   dividendSite = b,
 ) {
   const row = decisionRow(x)
-  const due = row ? row.columns.payroll[row.id] : (x.payroll ?? 0)
+  const due = row ? row.columns.payroll[row.id] : (jobFields.payroll(x) ?? 0)
   const profit = branchFacts.updateTrends(x, row?.columns.profit[row.id])
   // Unsold inventory absorbs cash, sales of older lots release it. Grants
   // fund public obligations without being counted as additional sales.
@@ -81,12 +81,12 @@ export function settleCash(
   }
   x.arrears = (x.arrears ?? 0) + gap - repayment
   x.delinquent = x.arrears > due * 0.001 ? (x.delinquent ?? 0) + 1 : 0
-  x.disbursed = due - gap + repayment
+  jobFields.setPay(x, 'disbursed', due - gap + repayment)
   const l = b.labor
   if (l && gap !== repayment) {
     l.payroll = Math.max(0, l.payroll - gap + repayment)
     l.incomeTax = l.payroll * (b.incomeRate ?? incomeRate)
-    if (!x.disbursed)
+    if (!jobFields.disbursed(x))
       l.paidWorkers = Math.max(
         0,
         (l.paidWorkers ?? l.employed) - (row ? row.columns.workers[row.id] : (jobFields.workers(x) ?? 0)),

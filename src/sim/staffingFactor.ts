@@ -61,7 +61,7 @@ export function laborEfficiencyAt(
     throughputAt(b, name) *
     lines *
     serviceProductivity(x.serviceCoverage, jobFields.toolLevel(gear)) *
-    (1 - (row ? row.columns.strike[row.id] : (x.strike ?? 0))) *
+    (1 - (staff ? staff.columns.strike[staff.id] : (x.strike ?? 0))) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     utilization
   )

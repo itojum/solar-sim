@@ -40,7 +40,7 @@ export function postWorkplaceAccounts(
     if (state === jobFields.closedState) continue
     const profit = branchFacts.profit(facility)
     if (audit) {
-      audit.payroll += (facility.payroll ?? 0) * (YEAR / 30)
+      audit.payroll += (jobFields.payroll(facility) ?? 0) * (YEAR / 30)
       audit.commercial += profit * (YEAR / 30)
     }
     if (eligible && eligibleBidder(facility, profit, state)) eligible.push(site)

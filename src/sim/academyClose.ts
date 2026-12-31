@@ -17,10 +17,10 @@ function department(rows: number[], x: Business) {
   rows.push(
     jobFields.workers(x) ?? NaN,
     jobFields.trainedLimit(x) ?? Infinity,
-    x.jobs ?? Infinity,
-    +!!x.jobs,
-    x.payroll ?? 0,
-    x.hours ?? 40,
+    jobFields.jobs(x) ?? Infinity,
+    +!!jobFields.jobs(x),
+    jobFields.payroll(x) ?? 0,
+    jobFields.hours(x) ?? 40,
     0,
     0,
     0,
@@ -88,7 +88,7 @@ export function academyClose(w: World, sites: Base[]) {
     const first = shops.length
     appendSpecialists(shops, b)
     rows.push(0, 0, 0, 0, 0, shops.length - first)
-    for (let i = first; i < shops.length; i++) rows.push(shops[i].specialists!)
+    for (let i = first; i < shops.length; i++) rows.push(jobFields.specialists(shops[i])!)
   }
   return {
     rows,
@@ -125,7 +125,7 @@ export function academyClose(w: World, sites: Base[]) {
         a.education = data[i + 51]
         const count = data[i + 53]
         i += width
-        for (let n = 0; n < count; n++) shops[job++].specialists = data[i++]
+        for (let n = 0; n < count; n++) jobFields.setPay(shops[job++], 'specialists', data[i++])
       }
     },
   }

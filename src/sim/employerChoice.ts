@@ -16,7 +16,7 @@ export function applicantMix(w: World, b: Base, x: Business) {
     25 + 20 * stress + (x.arrears ? 10 : 0),
     15 + 15 * expansion,
     10 + 5 * comfort,
-    15 + 5 * comfort + 5 * unit(((x.hours ?? 40) - 40) / 4),
+    15 + 5 * comfort + 5 * unit(((jobFields.hours(x) ?? 40) - 40) / 4),
   ]
 }
 

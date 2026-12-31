@@ -103,7 +103,7 @@ export function allocate(
   // actual payroll of each employer. This reclassification sums to zero.
   for (const l of p.lots) {
     const share = p.active ? productionShare(p, l) : l.units / 10
-    l.result += share * (x.payroll ?? 0) - (l.employer!.payroll ?? 0)
+    l.result += share * (jobFields.payroll(x) ?? 0) - (l.employer!.payroll ?? 0)
   }
 }
 function allocateOutput(

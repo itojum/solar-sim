@@ -272,8 +272,13 @@ export function abandon(w: World, b: Base, reason: string, evacuated = 0) {
   b.serviceSales = undefined
   b.serviceMarket = undefined
   b.serviceDemand = undefined
-  for (const x of Object.values(b.businesses ?? {}))
-    jobFields.setWorkers(x, x.jobs = x.payroll = jobFields.setOpenings(x, 0))
+  for (const x of Object.values(b.businesses ?? {})) {
+    const row = jobFields.workplaceRow(x)
+    jobFields.setOpenings(x, 0, row)
+    jobFields.setPay(x, 'payroll', 0, row)
+    jobFields.setPay(x, 'jobs', 0, row)
+    jobFields.setWorkers(x, 0, row)
+  }
   b.stability = 0
   b.population =
     b.growth =

@@ -60,7 +60,7 @@ function applyLots(d: Float64Array, k: number, p: Workshop, owner: string) {
 function funds(d: Float64Array, k: number, x?: Business) {
   d[k] = x?.reserves ?? 0
   d[k + 1] = x?.capacity ?? 0
-  d[k + 2] = x?.payroll ?? 0
+  d[k + 2] = jobFields.payroll(x) ?? 0
   d[k + 3] = x?.customerFunds ?? 0
   d[k + 4] = x?.merchantDue ?? 0
   d[k + 5] = x?.advanced ?? 0

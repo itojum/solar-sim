@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { academyFunding } from './academyFunding'
 import { fundAcademies } from './labs'
 import { products } from './products'
@@ -367,7 +368,7 @@ function openMarkets(w: World, offices: boolean, production = false) {
   const offset = production ? 7 : 0
   // Closing an office can dismiss specialists before academy resizing.
   const defer =
-    production && clerks.some((b) => !!b.businesses?.商社?.specialists)
+    production && clerks.some((b) => !!jobFields.specialists(b.businesses?.商社))
   const academy = production && !defer ? academyFunding(w) : undefined
   const prices = offset + total + (academy?.words ?? 0)
   const ledger = live.ledger(

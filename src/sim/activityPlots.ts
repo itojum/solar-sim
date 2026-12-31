@@ -46,7 +46,7 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       const book =
         x.capitalBase ||
         branchFacts.capacity(x) ||
-        Math.max(x.payroll ?? 0, b.office?.last?.imports ?? 0, 0.1 * sales)
+        Math.max(jobFields.payroll(x) ?? 0, b.office?.last?.imports ?? 0, 0.1 * sales)
       if (!existing || book > 0) p.book = book
       p.streak =
         sales > 0 &&

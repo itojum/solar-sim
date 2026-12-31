@@ -148,7 +148,7 @@ function assign(lots: Operator[], staff: number, w?: World, b?: Base, x?: Busine
 
 // Supplements belong only to the employer who offered them.
 function ordinaryPayroll(p: Workshop, x: Business) {
-  let base = x.payroll ?? 0
+  let base = jobFields.payroll(x) ?? 0
   for (const l of p.lots) base -= l.premium ?? 0
   return Math.max(0, base)
 }
@@ -185,8 +185,8 @@ export function serviceDispute(x: Business, prior: number, p?: Workshop) {
     departures += quits
     if (p.item === -1 || !l.stopped) idle += e.workers! * (e.strike ?? 0)
   }
-  x.quits = departures
-  x.strike = departures < prior ? idle / (prior - departures) : 0
+  jobFields.setPay(x, 'quits', departures)
+  jobFields.setPay(x, 'strike', departures < prior ? idle / (prior - departures) : 0)
   return departures
 }
 
@@ -208,7 +208,7 @@ export function serviceStaff(b: Base, name: Service, x: Business) {
   const limit = row ? row.columns.trainedLimit[row.id] : (x.trainedLimit ?? Infinity)
   const trained = Math.min(workers, limit)
   if (!p || p.item !== -1 || p.lots.length < 2)
-    return trained * (1 - (x.strike ?? 0))
+    return trained * (1 - (jobFields.strike(x) ?? 0))
   const lots: Operator[] = p.lots
   sync(lots, x)
   assign(lots, workers)
@@ -250,7 +250,7 @@ export function payServiceEmployers(
   )
   const base = ordinaryPayroll(p, x)
   const workers = jobFields.workers(x) ?? 0
-  x.reserves = x.disbursed = x.arrears = x.delinquent = 0
+  x.reserves = jobFields.setPay(x, 'disbursed', x.arrears = x.delinquent = 0)
   for (const l of lots) {
     const e = l.employer!
     // Only appointments actually performed can be billed. Network receipts
@@ -267,7 +267,7 @@ export function payServiceEmployers(
       e.payroll +
       supplies * l.sales +
       ((branchFacts.cost(x)! -
-        (x.payroll ?? 0) -
+        (jobFields.payroll(x) ?? 0) -
         supplies * branchFacts.revenue(x)!) *
         l.units) /
         10
@@ -279,7 +279,7 @@ export function payServiceEmployers(
     settleCash(b, e, 0, 0, x)
     x.reserves += e.reserves
     x.arrears += e.arrears ?? 0
-    x.disbursed += e.disbursed
+    jobFields.setPay(x, 'disbursed', jobFields.disbursed(x)! + (e.disbursed))
     x.delinquent = Math.max(x.delinquent, e.delinquent ?? 0)
   }
 }

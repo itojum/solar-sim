@@ -115,7 +115,7 @@ export function replacementDesk() {
       const level = jobFields.automation(b.equipment?.[names[j]]?.levels) ?? 1
       const id = plans?.ids[names[j]]
       const spare = level > 1 && x
-        ? investable(x, 'renewal', id === undefined ? x.payroll : plans!.columns.payroll[id])
+        ? investable(x, 'renewal', id === undefined ? jobFields.payroll(x) : plans!.columns.payroll[id])
         : 0
       firms[j] =
         level > 1
@@ -139,7 +139,7 @@ export function replacementDesk() {
     )
     if (net && jobFields.stateCode(net) !== jobFields.closedState && !net.arrears && automation > 1) {
       const id = plans?.ids.情報通信
-      const payroll = id === undefined ? net.payroll : plans!.columns.payroll[id]
+      const payroll = id === undefined ? jobFields.payroll(net) : plans!.columns.payroll[id]
       const rate = id === undefined ? net.rate : plans!.columns.rate[id]
       const data = Math.min(
         0.018 * investable(net, 'renewal', payroll),
@@ -157,7 +157,7 @@ export function replacementDesk() {
       const { name, shop: x, employment: jobs } = rows[i]
       if (x.arrears || workplaceStateAt(rows, i, range) === jobFields.closedState) continue
       const id = plans?.ids[name]
-      const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
+      const payroll = id === undefined ? (jobFields.payroll(x) ?? 0) : plans!.columns.payroll[id]
       if (x.reserves > payroll) {
         const wanted = id === undefined
           ? robotOrder(b, name, x)

@@ -92,7 +92,7 @@ function seedBook(x: Business) {
   const value =
     18 *
     Math.max(
-      x.payroll ?? 0,
+      jobFields.payroll(x) ?? 0,
       branchFacts.revenue(x) ?? 0,
       branchFacts.cost(x) ?? 0,
     )

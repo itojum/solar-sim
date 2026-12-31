@@ -93,7 +93,7 @@ export function reserveClients(
       x.serviceCoverage = undefined
       continue
     }
-    const scale = Math.max(0, x.payroll ?? 0)
+    const scale = Math.max(0, jobFields.payroll(x) ?? 0)
     const level = jobFields.automation(gear?.levels) ?? 1
     const sales = Math.max(
       0,

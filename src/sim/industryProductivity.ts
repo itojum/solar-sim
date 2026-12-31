@@ -49,8 +49,9 @@ export function productivityClosing(w: World) {
       if (!staff) continue
       const sector =
         staffGroups.get(name) ?? productIndustry[factoryItems(name)[0]] ?? 11
-      if (x.hours == null) values[3 * sector + 2]++
-      else values[3 * sector + 1] += staff * x.hours * (YEAR / 7)
+      const hours = jobFields.hours(x)
+      if (hours == null) values[3 * sector + 2]++
+      else values[3 * sector + 1] += staff * hours * (YEAR / 7)
     }
   }
   return values

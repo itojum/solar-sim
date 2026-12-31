@@ -32,7 +32,7 @@ function addEmployer(x: Business, e: Business) {
   x.reserves += e.reserves
   x.arrears! += e.arrears ?? 0
   x.delinquent = Math.max(x.delinquent ?? 0, e.delinquent ?? 0)
-  x.disbursed! += e.disbursed ?? 0
+  jobFields.setPay(x, 'disbursed', jobFields.disbursed(x)! + (jobFields.disbursed(e) ?? 0))
 }
 
 function paySite(
@@ -47,14 +47,14 @@ function paySite(
   const p = b.plots?.[name]
   if (!p || p.item < 0 || p.lots.length < 2) {
     if (p && p.item >= 0 && p.lots.length === 1) p.lots[0].employer = undefined
-    x.disbursed = x.payroll ?? 0
+    jobFields.setPay(x, 'disbursed', jobFields.payroll(x) ?? 0)
     settleCash(b, x, collected, plan, joint, market)
     return
   }
   syncEmployers(p, x)
   allocate(p, b, x)
   branchFacts.updateTrends(x)
-  x.reserves = x.arrears = x.delinquent = x.disbursed = 0
+  x.reserves = x.arrears = x.delinquent = jobFields.setPay(x, 'disbursed', 0)
   // Stock and common operating items follow working equipment. Retained
   // contracts on a stopped line still carry their own wage obligations.
   const locked =
@@ -113,8 +113,8 @@ export function settleGoods(
   alignCash(branches, x.reserves)
   const row = decisionRow(x)
   const profit = branchFacts.updateTrends(x, row?.columns.profit[row.id])
-  const payroll = row ? row.columns.payroll[row.id] : (x.payroll ?? 0)
-  x.reserves = x.arrears = x.delinquent = x.disbursed = 0
+  const payroll = row ? row.columns.payroll[row.id] : (jobFields.payroll(x) ?? 0)
+  x.reserves = x.arrears = x.delinquent = jobFields.setPay(x, 'disbursed', 0)
   const firmRevenue = branchFacts.revenue(x)
   for (const { site, shop, weight } of branches) {
     const share = firmRevenue
@@ -124,7 +124,7 @@ export function settleGoods(
     const cost = branchFacts.setCost(
       shop,
       ((firmRevenue ?? 0) - profit - payroll) * share +
-        (shop.payroll ?? 0),
+        (jobFields.payroll(shop) ?? 0),
     )
     branchFacts.setProfit(shop, (branchFacts.revenue(shop) ?? 0) - cost)
     branchFacts.setCapacity(shop, (branchFacts.capacity(x) ?? 0) * weight)

@@ -87,7 +87,7 @@ export function entryYield(b: Base, name: string, day: number) {
   const cost = p.book * 0.3
   if (p.lots.length > 1 && (availableCash(x, l, p) < cost ||
       l.employer!.reserves < cost + 6 * (l.employer!.payroll ?? 0))) return 0
-  if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
+  if (investable(x) < cost || x.reserves < cost + 6 * (jobFields.payroll(x) ?? 0)) return 0
   const fraction = 2 / l.units
   const normal = Math.min(l.result, Math.min(...t.years) / 12)
   const workers = jobFields.workers(l.employer) ?? (jobFields.workers(x) ?? 0) * l.units / 10

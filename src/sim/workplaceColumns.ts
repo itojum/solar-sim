@@ -7,8 +7,23 @@ const layout = defineTable({
   workers: Float64Array,
   openings: Float64Array,
   trainedLimit: Float64Array,
+  wage: Float64Array,
+  payroll: Float64Array,
+  specialists: Float64Array,
+  serviceOffer: Float64Array,
+  hours: Float64Array,
+  jobs: Float64Array,
+  disbursed: Float64Array,
+  departures: Float64Array,
+  hired: Float64Array,
+  dismissed: Float64Array,
+  mobilityFraction: Float64Array,
+  exitRemainder: Float64Array,
+  quitRemainder: Float64Array,
+  quits: Float64Array,
+  strike: Float64Array,
   generation: Uint32Array,
-  present: Uint8Array,
+  present: Uint32Array,
   state: Uint8Array,
   automation: Uint8Array,
   tools: Uint8Array,
@@ -41,6 +56,155 @@ export const hasTrainingLimit = 4
 
 export function workplaceRow(shop: Business) {
   return (shop as Business & Partial<View>)[position]
+}
+
+// Low four bits belong to workers, openings, trainedLimit and automation.
+// A missing amount has a zero cell so additive loops need no presence test.
+const payFlags = {
+  wage: 1 << 4,
+  payroll: 1 << 5,
+  specialists: 1 << 6,
+  serviceOffer: 1 << 7,
+  hours: 1 << 8,
+  jobs: 1 << 9,
+  disbursed: 1 << 10,
+  departures: 1 << 11,
+  hired: 1 << 12,
+  dismissed: 1 << 13,
+  mobilityFraction: 1 << 14,
+  exitRemainder: 1 << 15,
+  quitRemainder: 1 << 16,
+  quits: 1 << 17,
+  strike: 1 << 18,
+}
+type PayField = keyof typeof payFlags
+const payKeys = Object.keys(payFlags) as PayField[]
+
+export function setPay<T extends number | undefined>(
+  shop: Business,
+  key: PayField,
+  value: T,
+  row = workplaceRow(shop),
+) {
+  if (!row) {
+    shop[key] = value
+    return value
+  }
+  const { columns, id } = row
+  if (!(key in shop)) shop[key] = undefined
+  columns[key][id] = value ?? 0
+  if (value === undefined) columns.present[id] &= ~payFlags[key]
+  else columns.present[id] |= payFlags[key]
+  return value
+}
+
+// The normal renewal and hiring paths write both cells before any deduction.
+// Preserve the assignment order for a previously absent key in a legacy save.
+export function postPayroll(shop: Business, due: number, row: Row | undefined) {
+  if (!row) {
+    shop.disbursed = shop.payroll = due
+    return
+  }
+  const { columns, id } = row
+  if (!('payroll' in shop)) shop.payroll = undefined
+  if (!('disbursed' in shop)) shop.disbursed = undefined
+  columns.payroll[id] = columns.disbursed[id] = due
+  columns.present[id] |= payFlags.payroll | payFlags.disbursed
+}
+
+// Standalone sites, lots and pooled accounts can be used without an index.
+// Keep their mixed readers specific to each column.
+export function wage(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.wage
+  const { columns, id } = row
+  return columns.present[id] & payFlags.wage ? columns.wage[id] : undefined
+}
+
+export function payroll(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.payroll
+  const { columns, id } = row
+  return columns.present[id] & payFlags.payroll ? columns.payroll[id] : undefined
+}
+
+export function specialists(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.specialists
+  const { columns, id } = row
+  return columns.present[id] & payFlags.specialists ? columns.specialists[id] : undefined
+}
+
+export function serviceOffer(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.serviceOffer
+  const { columns, id } = row
+  return columns.present[id] & payFlags.serviceOffer ? columns.serviceOffer[id] : undefined
+}
+
+export function hours(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.hours
+  const { columns, id } = row
+  return columns.present[id] & payFlags.hours ? columns.hours[id] : undefined
+}
+
+export function jobs(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.jobs
+  const { columns, id } = row
+  return columns.present[id] & payFlags.jobs ? columns.jobs[id] : undefined
+}
+
+export function disbursed(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.disbursed
+  const { columns, id } = row
+  return columns.present[id] & payFlags.disbursed ? columns.disbursed[id] : undefined
+}
+
+
+
+export function dismissed(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.dismissed
+  const { columns, id } = row
+  return columns.present[id] & payFlags.dismissed ? columns.dismissed[id] : undefined
+}
+
+export function mobilityFraction(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.mobilityFraction
+  const { columns, id } = row
+  return columns.present[id] & payFlags.mobilityFraction ? columns.mobilityFraction[id] : undefined
+}
+
+export function exitRemainder(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.exitRemainder
+  const { columns, id } = row
+  return columns.present[id] & payFlags.exitRemainder ? columns.exitRemainder[id] : undefined
+}
+
+export function quitRemainder(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.quitRemainder
+  const { columns, id } = row
+  return columns.present[id] & payFlags.quitRemainder ? columns.quitRemainder[id] : undefined
+}
+
+export function quits(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.quits
+  const { columns, id } = row
+  return columns.present[id] & payFlags.quits ? columns.quits[id] : undefined
+}
+
+export function strike(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.strike
+  const { columns, id } = row
+  return columns.present[id] & payFlags.strike ? columns.strike[id] : undefined
 }
 
 type Levels = Equipment['levels']
@@ -153,7 +317,13 @@ export function level(levels: Levels, key: keyof Levels) {
 }
 
 export function restoreEmployment(shop: Business, target: Business) {
-  if (!workplaceRow(shop)) return
+  const row = workplaceRow(shop)
+  if (!row) return
+  const { columns, id } = row
+  for (const key of payKeys) {
+    if (columns.present[id] & payFlags[key]) target[key] = columns[key][id]
+    else if (key in shop) target[key] = undefined
+  }
   if ('state' in shop || state(shop) !== undefined) target.state = state(shop)
   if ('workers' in shop || workers(shop) !== undefined) target.workers = workers(shop)
   if ('openings' in shop || openings(shop) !== undefined) target.openings = openings(shop)
@@ -261,6 +431,14 @@ export class WorkplaceColumns implements WorkplaceBinding {
     a.present[id] = 0
     const row = { id, columns: a }
     if (shop) {
+      for (const key of payKeys) {
+        const value = shop[key]
+        a[key][id] = value ?? 0
+        if (value !== undefined) {
+          a.present[id] |= payFlags[key]
+          shop[key] = undefined
+        }
+      }
       link(shop, row)
       employmentRevision++
       setWorkers(shop, shop.workers)
@@ -272,6 +450,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
       if ('trainedLimit' in shop) shop.trainedLimit = undefined
       if ('state' in shop) shop.state = undefined!
     } else {
+      for (const key of payKeys) a[key][id] = 0
       a.workers[id] = a.openings[id] = a.state[id] = 0
       a.trainedLimit[id] = Infinity
     }

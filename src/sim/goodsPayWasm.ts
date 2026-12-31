@@ -116,7 +116,7 @@ export function settleBooks(live: Live, firms: Firm[]) {
       k,
     )
     writeCash(d, k + 13, site, x, collected, plan)
-    if (reset) d[k + 33] = x.payroll ?? 0
+    if (reset) d[k + 33] = jobFields.payroll(x) ?? 0
     if (!n || !p) return
     let i = start + lotWords * first
     for (const l of p.lots) {
@@ -222,7 +222,7 @@ export function settleBooks(live: Live, firms: Firm[]) {
       p ||
       (!job.factory?.yard && !firmBranches(job.b, job.name))
     )
-      x.disbursed = data[k + 33]
+      jobFields.setPay(x, 'disbursed', data[k + 33])
     if (!p) return
     if (p.lots.length === 1) {
       p.lots[0].employer = undefined

@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { academyFields } from './shapes'
 import { initKnowledge } from './technology'
 import { workplaces } from './workplaces'
@@ -5,7 +6,7 @@ import type { Base, Business, World } from './types'
 
 export function appendSpecialists(shops: Business[], b: Base) {
   for (const { name, shop } of workplaces(b.businesses))
-    if (name !== '大学' && name !== '研究所' && shop.specialists)
+    if (name !== '大学' && name !== '研究所' && jobFields.specialists(shop))
       shops.push(shop)
 }
 
@@ -72,7 +73,7 @@ export function skillRoster(group: Base[], day?: number) {
         )
       }
       for (const [i, x] of shops.entries())
-        row[offset + jobs + i] = x.specialists!
+        row[offset + jobs + i] = jobFields.specialists(x)!
     },
     read(row: Float64Array, offset: number) {
       for (const [i, b] of group.entries()) {
@@ -113,7 +114,7 @@ export function skillRoster(group: Base[], day?: number) {
         }
       }
       for (const [i, x] of shops.entries())
-        x.specialists = row[offset + jobs + i]
+        jobFields.setPay(x, 'specialists', row[offset + jobs + i])
     },
   }
 }

@@ -57,7 +57,7 @@ function write(
     b.merchants ?? 0,
     +!!office,
     +(!!x && jobFields.state(x) !== '閉鎖'),
-    x?.payroll ?? 0,
+    jobFields.payroll(x) ?? 0,
     x?.arrears ?? 0,
     x?.reserves ?? 0,
     jobFields.workers(x) ?? 0,
@@ -168,7 +168,7 @@ function post(
     flow.sales = r[11]
     if (flow.spaceFee) flow.spaceFee = 0
     if (x && r[3]) {
-      x.disbursed = r[39]
+      jobFields.setPay(x, 'disbursed', r[39])
       x.arrears = r[5]
       x.delinquent = r[9]
       if (l && r[39] !== r[4]) {

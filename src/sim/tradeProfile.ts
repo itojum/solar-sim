@@ -51,13 +51,14 @@ type Ledger = ReturnType<typeof ledger>
 // number of positions offered, losses and unpaid wages instead signal
 // jobs at risk. Several products can depend on the same facility.
 function pressure(x: Business, state: number) {
-  const jobs = x.jobs ?? 0
+  const jobs = jobFields.jobs(x) ?? 0
   if (!jobs) return 0
   const withdrawn =
     state === jobFields.pausedState
       ? 1
       : unit(1 - Math.min(x.rate, (jobFields.openings(x) ?? jobs) / jobs))
-  const unpaid = x.payroll ? unit((x.arrears ?? 0) / x.payroll) : 0
+  const payroll = jobFields.payroll(x)
+  const unpaid = payroll ? unit((x.arrears ?? 0) / payroll) : 0
   return unit(
     0.65 * withdrawn + 0.2 * unit(branchFacts.losses(x) / 6) + 0.15 * unpaid,
   )
@@ -107,9 +108,10 @@ function accumulate(
     local.bids[i] += demand * p.price[i]
     if (b.blockade || state === jobFields.closedState || siteRestriction(b, f, i))
       continue
-    if (shop?.jobs && !b.unmanned) {
-      local.jobs[i] += shop.jobs
-      local.cuts[i] += shop.jobs * pressure(shop, state)
+    const count = jobFields.jobs(shop)
+    if (shop && count && !b.unmanned) {
+      local.jobs[i] += count
+      local.cuts[i] += count * pressure(shop, state)
     }
     if (!(room > 0) || state === jobFields.pausedState) continue
     local.capacity[i] += room
@@ -269,11 +271,11 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
         d[k++] = p.target[i]
         d[k++] = p.price[i]
         d[k++] = Number(blocked)
-        d[k++] = b.unmanned ? 0 : (shop?.jobs ?? 0)
+        d[k++] = b.unmanned ? 0 : (jobFields.jobs(shop) ?? 0)
         d[k++] = Number(state === jobFields.pausedState)
         d[k++] = shop?.rate ?? 0
-        d[k++] = jobFields.openings(shop) ?? shop?.jobs ?? 0
-        d[k++] = shop?.payroll ?? 0
+        d[k++] = jobFields.openings(shop) ?? jobFields.jobs(shop) ?? 0
+        d[k++] = jobFields.payroll(shop) ?? 0
         d[k++] = shop?.arrears ?? 0
         d[k++] = branchFacts.losses(shop) ?? 0
         d[k++] = room

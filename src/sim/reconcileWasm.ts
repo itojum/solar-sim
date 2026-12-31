@@ -139,7 +139,7 @@ export function reconcileLedger(
           : 0
       for (const { name, shop: x } of shops) {
         row[k++] = 0 - (x.clientCost ?? 0)
-        row[k++] = jobFields.state(x) === '閉鎖' ? 0 : (x.payroll ?? 0)
+        row[k++] = jobFields.state(x) === '閉鎖' ? 0 : (jobFields.payroll(x) ?? 0)
         row[k++] = jobFields.state(x) === '閉鎖' ? 0 : x.profit
         row[k++] = delivered * (office?.requests?.[name] ?? 0)
       }

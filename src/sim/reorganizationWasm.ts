@@ -182,7 +182,7 @@ export function annualReview(
         x.revenue ?? 0,
         x.profit,
         x.reserves,
-        x.payroll ?? 0,
+        jobFields.payroll(x) ?? 0,
         investable(x),
         l.units,
         t.units ?? 10,

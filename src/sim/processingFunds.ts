@@ -36,7 +36,7 @@ export function processingFunds(sites: Base[]) {
       x.raised ?? 0,
       x.reinvested ?? 0,
       branchFacts.capacity(x) ?? 0,
-      x.payroll ?? 0,
+      jobFields.payroll(x) ?? 0,
       branchFacts.revenue(x) ?? 0,
       x.customerFunds ?? 0,
       x.merchantDue ?? 0,

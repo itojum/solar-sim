@@ -148,7 +148,7 @@ function apply(
       }
     }
     const unemployment = b.labor?.unemployment ?? 0
-    const payroll = a ? a.payroll[id] : x.payroll
+    const payroll = a ? a.payroll[id] : jobFields.payroll(x)
     if (unemployment > 0.06 && payroll && losses <= 12) {
       const offer =
         Math.min(0.65, (unemployment - 0.06) * 5) *

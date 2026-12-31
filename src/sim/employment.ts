@@ -68,20 +68,27 @@ export function employmentProtected(b: Base) {
 export function dispute(x: Business, staff: number) {
   const age = x.delinquent ?? 0
   const debt = x.arrears ?? 0
-  const exposure = debt ? Math.min(1, debt / (x.payroll || debt)) : 0
+  const exposure = debt ? Math.min(1, debt / (jobFields.payroll(x) || debt)) : 0
   const pressure = exposure * Math.min(1, age / 3)
-  const leaving = staff * pressure * 0.06 + (x.quitRemainder ?? 0)
-  x.quits = Math.floor(leaving)
-  x.quitRemainder = staff && debt ? leaving - x.quits : 0
-  x.strike = age >= 2 && staff > x.quits ? 0.4 * pressure : 0
-  return x.quits
+  const leaving = staff * pressure * 0.06 + (jobFields.quitRemainder(x) ?? 0)
+  const quits = Math.floor(leaving)
+  jobFields.setPay(x, 'quits', quits)
+  jobFields.setPay(x, 'quitRemainder', staff && debt ? leaving - quits : 0)
+  jobFields.setPay(x, 'strike', age >= 2 && staff > quits ? 0.4 * pressure : 0)
+  return quits
 }
 
 export function dismiss(b: Base, x: Business) {
   const count = jobFields.workers(x) ?? 0
-  x.dismissed = (x.dismissed ?? 0) + count
-  jobFields.setWorkers(x, jobFields.setOpenings(x, x.specialists = x.jobs = 0))
-  x.exitRemainder = x.strike = x.quitRemainder = 0
+  jobFields.setPay(x, 'dismissed', (jobFields.dismissed(x) ?? 0) + count)
+  const row = jobFields.workplaceRow(x)
+  jobFields.setPay(x, 'jobs', 0, row)
+  jobFields.setPay(x, 'specialists', 0, row)
+  jobFields.setOpenings(x, 0, row)
+  jobFields.setWorkers(x, 0, row)
+  jobFields.setPay(x, 'quitRemainder', 0, row)
+  jobFields.setPay(x, 'strike', 0, row)
+  jobFields.setPay(x, 'exitRemainder', 0, row)
   if (b.labor && count) {
     b.labor.employed = Math.max(0, b.labor.employed - count)
     b.labor.unemployed = b.labor.force - b.labor.employed

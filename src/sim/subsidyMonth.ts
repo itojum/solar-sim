@@ -70,7 +70,7 @@ export function subsidyMonth(w: World, bases: Base[]) {
     rows.push(
       x.arrears ?? 0,
       x.rate,
-      b.labor?.reference ?? x.wage ?? 0,
+      b.labor?.reference ?? jobFields.wage(x) ?? 0,
       data.resources[r].demand,
       retail[i],
       b.households?.basicScale ?? 1,
@@ -136,7 +136,7 @@ export function subsidyMonth(w: World, bases: Base[]) {
       branchFacts.losses(x),
       branchFacts.revenue(x) ?? 0,
       jobFields.workers(x) ?? 0,
-      x.payroll ?? 0,
+      jobFields.payroll(x) ?? 0,
       +air,
       basicItems(name).length,
       +strategic.has(name),

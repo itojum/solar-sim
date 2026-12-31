@@ -223,7 +223,9 @@ export function captureClosing(w: World) {
           Number(
             (k === 'profit' || k === 'revenue' || k === 'cost'
               ? branchFacts[k](x)
-              : x[k]) ?? 0,
+              : k === 'payroll' || k === 'disbursed' || k === 'wage'
+                ? jobFields[k](x)
+                : x[k]) ?? 0,
           ),
         )
     }

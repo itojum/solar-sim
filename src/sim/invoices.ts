@@ -212,7 +212,7 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
     branchFacts.profit(desk) > 0 &&
     !desk.arrears
   ) {
-    const buffer = (desk.payroll ?? 0) + (b.office?.last?.imports ?? 0)
+    const buffer = (jobFields.payroll(desk) ?? 0) + (b.office?.last?.imports ?? 0)
     const retained = Math.min(
       b.merchants,
       branchFacts.profit(desk) * 0.25,

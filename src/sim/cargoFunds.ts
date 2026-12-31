@@ -107,7 +107,7 @@ export function cargoFunds(w: World, sites: Base[]) {
         x.delinquent ?? 0,
         +!!x.badDebt,
         +!!splitGoods(b, name),
-        x.payroll ?? 0,
+        jobFields.payroll(x) ?? 0,
         x.arrears ?? 0,
         x.customerFunds ?? 0,
         x.reserves,

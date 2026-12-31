@@ -50,7 +50,7 @@ export function purchaseInput(
     +!!pool,
     b.merchants ?? 0,
     x?.reserves ?? 0,
-    x?.payroll ?? 0,
+    jobFields.payroll(x) ?? 0,
     x?.arrears ?? 0,
     day,
     +(jobFields.state(x) === '閉鎖'),

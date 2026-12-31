@@ -43,9 +43,9 @@ function disputeRow(
     rows.push(
       prior,
       x.arrears ?? 0,
-      x.payroll ?? 0,
+      jobFields.payroll(x) ?? 0,
       x.delinquent ?? 0,
-      x.quitRemainder ?? 0,
+      jobFields.quitRemainder(x) ?? 0,
       0,
     )
   }
@@ -63,18 +63,18 @@ function applyShift(
   i: number,
   review: boolean,
 ) {
-  x.quits = out[i]
-  x.strike = out[i + 1]
-  if (out[i + 2] >= 0) x.quitRemainder = out[i + 2]
-  if (review || x.quits) {
+  jobFields.setPay(x, 'quits', out[i])
+  jobFields.setPay(x, 'strike', out[i + 1])
+  if (out[i + 2] >= 0) jobFields.setPay(x, 'quitRemainder', out[i + 2])
+  if (review || jobFields.quits(x)) {
     jobFields.setWorkers(x, out[i + 3])
-    x.specialists = out[i + 4]
+    jobFields.setPay(x, 'specialists', out[i + 4])
   }
-  if (review || (x.wage ?? 0) !== out[i + 5]) {
-    x.wage = out[i + 5]
-    x.hours = out[i + 6]
+  if (review || (jobFields.wage(x) ?? 0) !== out[i + 5]) {
+    jobFields.setPay(x, 'wage', out[i + 5])
+    jobFields.setPay(x, 'hours', out[i + 6])
   }
-  x.payroll = x.disbursed = out[i + 7]
+  jobFields.setPay(x, 'payroll', jobFields.setPay(x, 'disbursed', out[i + 7]))
 }
 
 export function renewMarket(live: Live, b: Base) {
@@ -95,7 +95,7 @@ export function renewMarket(live: Live, b: Base) {
     for (let i = first; i < end; i++) {
       const { name, shop: x, plot } = sites[i]
       disputeRow(rows, x, jobFields.workers(x) ?? 0, plot)
-      rows.push(x.specialists ?? 0, x.wage ?? 0, x.hours ?? 0, grant(b, name))
+      rows.push(jobFields.specialists(x) ?? 0, jobFields.wage(x) ?? 0, jobFields.hours(x) ?? 0, grant(b, name))
     }
     const extras = shared.get(rows)
     const result = 6 + 8 * (end - first)
@@ -104,10 +104,10 @@ export function renewMarket(live: Live, b: Base) {
       : live.run(44, rows, result)
     for (let i = first; i < end; i++) {
       const x = sites[i].shop
-      x.hired = x.reinvested = 0
-      if (jobFields.state(x) !== '閉鎖') x.dismissed = 0
+      jobFields.setPay(x, 'hired', x.reinvested = 0)
+      if (jobFields.state(x) !== '閉鎖') jobFields.setPay(x, 'dismissed', 0)
       applyShift(x, out, 6 + 8 * (i - first), false)
-      x.departures = x.quits
+      jobFields.setPay(x, 'departures', jobFields.quits(x))
     }
     l.employed = out[0]
     payroll = out[4]
@@ -189,18 +189,18 @@ export function settleMarket(
   let i = 8
   for (const name of active) {
     const x = b.businesses![name]
-    x.jobs = out[j++]
+    jobFields.setPay(x, 'jobs', out[j++])
     jobFields.setOpenings(x, out[j++])
     if (x.robots) x.robots.share = out[j]
     j++
     applyShift(x, out, i, true)
-    if (jobFields.state(x) !== '閉鎖') x.dismissed = out[i + 8]
-    x.exitRemainder = out[i + 9]
+    if (jobFields.state(x) !== '閉鎖') jobFields.setPay(x, 'dismissed', out[i + 8])
+    jobFields.setPay(x, 'exitRemainder', out[i + 9])
     jobFields.setTrainedLimit(x, out[i + 10] < 0 ? undefined : out[i + 10])
-    x.departures = out[i + 11]
-    x.hired = out[i + 12]
-    if (out[i + 13] >= 0) x.mobilityFraction = out[i + 13]
-    if (out[i + 14] >= 0) x.serviceOffer = out[i + 14]
+    jobFields.setPay(x, 'departures', out[i + 11])
+    jobFields.setPay(x, 'hired', out[i + 12])
+    if (out[i + 13] >= 0) jobFields.setPay(x, 'mobilityFraction', out[i + 13])
+    if (out[i + 14] >= 0) jobFields.setPay(x, 'serviceOffer', out[i + 14])
     i += 15
   }
   b.labor = {
@@ -257,9 +257,9 @@ export function quoteRow(
     jobFields.setState(x, '稼働')
     if (!school) x.rate = 1
   }
-  const wage = x.wage ?? 0
-  const oldWage = prior && jobFields.state(x) !== '閉鎖' ? (x.serviceOffer ?? wage) : wage
-  if (x.serviceOffer !== undefined) x.serviceOffer = undefined
+  const wage = jobFields.wage(x) ?? 0
+  const oldWage = prior && jobFields.state(x) !== '閉鎖' ? (jobFields.serviceOffer(x) ?? wage) : wage
+  if (jobFields.serviceOffer(x) !== undefined) jobFields.setPay(x, 'serviceOffer', undefined)
   const i =
     industrial && prior && !b.openingContracts
       ? (basicItems(name)[0] ??
@@ -279,13 +279,13 @@ export function quoteRow(
     industrial ? Math.max(level - 1, 20 * operatorShare(name, level)) : 0,
     ((level - 1) / 160) * Number(industrial),
     joint ? 0 : workplaceSignal(companies, plot),
-    x.mobilityFraction ?? -1,
+    jobFields.mobilityFraction(x) ?? -1,
     Number(desk.has(name)),
     grant(b, name),
     Number(protectedStaff),
     x.losses,
     arrears,
-    x.exitRemainder ?? 0,
+    jobFields.exitRemainder(x) ?? 0,
     protectedJobs && industrial
       ? joint
         ? -2
@@ -304,7 +304,7 @@ export function quoteRow(
           : +(x.losses >= 3 || arrears > 0)
         : 0,
     ),
-    x.hours!,
+    jobFields.hours(x)!,
     dynamic ? automation : -1,
     service ? 1 : office ? 2 : school ? (name === '研究所' ? 3 : 4) : 0,
     jobFields.state(x) === '閉鎖' ? 2 : jobFields.state(x) === '休止' ? 1 : 0,
@@ -377,9 +377,9 @@ export function postWorkforce(
   let i = 5
   for (const { shop: x } of sites) {
     if (out[i] >= 0) jobFields.setWorkers(x, out[i])
-    if (out[i + 1] >= 0) x.specialists = out[i + 1]
+    if (out[i + 1] >= 0) jobFields.setPay(x, 'specialists', out[i + 1])
     if (out[i + 2]) jobFields.setOpenings(x, 0)
-    if (out[i + 2] === 2) x.jobs = 0
+    if (out[i + 2] === 2) jobFields.setPay(x, 'jobs', 0)
     i += 3
   }
   l.force = force
@@ -500,8 +500,8 @@ export function workforceRow(b: Base, force: number, protect: boolean) {
     rows.push(
       jobFields.state(x) === '閉鎖' ? 2 : jobFields.state(x) === '休止' ? 1 : 0,
       jobFields.workers(x) ?? -1,
-      x.specialists ?? -1,
-      x.wage ?? NaN,
+      jobFields.specialists(x) ?? -1,
+      jobFields.wage(x) ?? NaN,
     )
   return { sites, rows }
 }

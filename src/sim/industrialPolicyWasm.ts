@@ -182,7 +182,7 @@ export function investDistrict(live: Live, sites: Base[]) {
                 !!x.capacity,
             ),
             x.capacity ?? 0,
-            x.payroll ?? 0,
+            jobFields.payroll(x) ?? 0,
             x.customerFunds ?? 0,
             x.merchantDue ?? 0,
             x.advanced ?? 0,

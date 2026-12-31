@@ -10,12 +10,11 @@ export function regularHours(b: Base) {
   // closing once; grant-funded schools have a separate schedule.
   for (const { name, shop, employment } of workplaces(b.businesses)) {
     if (name === '研究所' || name === '大学') continue
-    const row = decisionRow(shop)
+    const row = employment ?? decisionRow(shop)
     if (row) {
       const { columns, id } = row
       if (columns.workers[id] && columns.hours[id]) return columns.hours[id]
-    } else if (shop.hours && (employment ? employment.columns.workers[employment.id] : shop.workers))
-      return shop.hours
+    } else if (shop.hours && shop.workers) return shop.hours
   }
   return 40
 }

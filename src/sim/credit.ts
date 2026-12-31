@@ -611,7 +611,7 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
   const overdue = l.overdue ?? instalment * l.missed
   const due = Math.min(balance, instalment + overdue)
   // The monthly close has already deducted disbursed wages from reserves.
-  const unpaid = Math.max(0, (x.payroll ?? 0) - (x.disbursed ?? 0))
+  const unpaid = Math.max(0, (jobFields.payroll(x) ?? 0) - (jobFields.disbursed(x) ?? 0))
   const protectedCash = unpaid + (x.customerFunds ?? 0) + (x.merchantDue ?? 0)
   const liquid = x.arrears ? 0 : Math.max(0, x.reserves - protectedCash)
   const buffer = (branchFacts.capacity(x) ?? 0) * 0.12
@@ -1180,7 +1180,7 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
     const { name, shop: x } = rows[j]
     if (name === '商社') continue // Uses the port cash account and purchase loan.
     const firm = decisionRow(x)
-    const payroll = firm ? firm.columns.payroll[firm.id] : x.payroll
+    const payroll = firm ? firm.columns.payroll[firm.id] : jobFields.payroll(x)
     if (
       !payroll ||
       x.arrears ||
@@ -1965,7 +1965,7 @@ function collateral(
   if (confirmed || !line || !x) return { limit, available: limit }
   // An inquiry has no due date. Scale only new unsecured advances,
   // leaving existing principal and the quarterly default test unchanged.
-  const wageMonths = (x.arrears ?? 0) / Math.max(1e-9, x.payroll ?? 0)
+  const wageMonths = (x.arrears ?? 0) / Math.max(1e-9, jobFields.payroll(x) ?? 0)
   return {
     limit,
     available:
@@ -2051,7 +2051,7 @@ export function advanceCargo(
       Math.max(
         0,
         x.reserves -
-          (x.payroll ?? 0) -
+          (jobFields.payroll(x) ?? 0) -
           (x.arrears ?? 0) -
           (x.customerFunds ?? 0),
       ),
@@ -2064,7 +2064,7 @@ export function advanceCargo(
     bank.loans -= paid
   }
   const need =
-    periods * ((x.payroll ?? 0) + materials) +
+    periods * ((jobFields.payroll(x) ?? 0) + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
   if (need > 0 && !b.blockade && !old?.missed && jobFields.stateCode(x) !== jobFields.closedState) {

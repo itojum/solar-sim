@@ -148,7 +148,7 @@ function payrollRate(
   scale?: number,
 ) {
   const row = decisionRow(shop)
-  const payroll = row ? row.columns.payroll[row.id] : shop?.payroll
+  const payroll = row ? row.columns.payroll[row.id] : jobFields.payroll(shop)
   if (payroll === undefined) return
   if (!payroll) return 0
   const lines = row ? 1 + row.columns.expansion[row.id] : plantLines(b, shop)
@@ -172,15 +172,16 @@ export function payrollVariance(
   single?: number,
   scale?: number,
 ) {
-  if (!shop?.payroll) return 0
+  const payroll = jobFields.payroll(shop)
+  if (!payroll) return 0
   const rate = payrollRate(b, name, shop, scale) ?? 0
   const p = b.plant
-  if (!rate || !p) return shop.payroll
+  if (!rate || !p) return payroll
   if (single !== undefined)
-    return shop.payroll - allocatedWages(b, p, rate, single)
+    return payroll - allocatedWages(b, p, rate, single)
   let charged = 0
   for (const i of factoryItems(name)) charged += allocatedWages(b, p, rate, i)
-  return shop.payroll - charged
+  return payroll - charged
 }
 
 function allocatedWages(b: Base, p: Plant, rate: number, i: number) {

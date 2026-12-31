@@ -67,8 +67,9 @@ export function planOffice(b: Base, day: number) {
 export function procurementShare(b: Base) {
   const x = b.businesses?.商社
   if (x?.turnaround?.kind === '破産清算') return 0
-  if (!b.office?.posts || !x?.jobs || b.unmanned) return 1
-  return 0.25 + 0.75 * Math.min(1, (jobFields.workers(x) ?? 0) / x.jobs)
+  const jobs = jobFields.jobs(x)
+  if (!b.office?.posts || !jobs || b.unmanned) return 1
+  return 0.25 + 0.75 * Math.min(1, (jobFields.workers(x) ?? 0) / jobs)
 }
 
 export function payOffice(b: Base, sales: number) {
@@ -79,13 +80,13 @@ export function payOffice(b: Base, sales: number) {
   o.current = flows()
   const x = b.businesses?.商社
   if (!x || jobFields.stateCode(x) === jobFields.closedState) return
-  const due = x.payroll ?? 0
+  const due = jobFields.payroll(x) ?? 0
   const owed = x.arrears ?? 0
   const cash = Math.max(0, b.merchants ?? 0)
   const support = Math.min(x.reserves, Math.max(0, due + owed - cash))
   x.reserves -= support
   const paid = Math.min(due + owed, cash + support)
-  x.disbursed = paid
+  jobFields.setPay(x, 'disbursed', paid)
   x.arrears = Math.max(0, due + owed - paid)
   x.delinquent = x.arrears ? (x.delinquent ?? 0) + 1 : 0
   if (b.labor && paid !== due) {

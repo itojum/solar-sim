@@ -220,7 +220,7 @@ export function workplace(b: Base, name: string) {
     name,
     staff,
     mainRole(name),
-    shop.specialists ?? 0,
+    jobFields.specialists(shop) ?? 0,
     out,
   )
   return out
@@ -251,18 +251,22 @@ export function closeOccupations(b: Base) {
   for (let i = 0; i < sites.length; i++) {
     const { name, shop: x, gear } = sites[i]
     const columns = range ? range.columns : sites[i].employment?.columns
-    let n, openings, trained
+    let n, openings, trained, wage, experts
     if (columns) {
       const id = range ? range.ids[i] : sites[i].employment!.id
       if (columns.state[id] === jobFields.closedState) continue
       n = columns.workers[id]
       openings = columns.openings[id]
       trained = columns.trainedLimit[id]
+      wage = columns.wage[id]
+      experts = columns.specialists[id]
     } else {
       if (x.state === '閉鎖') continue
       n = x.workers ?? 0
       openings = x.openings ?? 0
       trained = x.trainedLimit ?? Infinity
+      wage = x.wage
+      experts = x.specialists ?? 0
     }
     const open = Math.max(0, openings - n)
     if (!n && !open) continue
@@ -276,10 +280,10 @@ export function closeOccupations(b: Base) {
         name,
         n,
         role,
-        x.specialists ?? 0,
+        experts,
         o.employed,
         o.wages,
-        x.wage,
+        wage,
       )
     if (open)
       distribute(

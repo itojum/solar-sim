@@ -93,7 +93,7 @@ export function reviewBasics(
     // An explicit decommissioning is not an economic pause.
     if (jobFields.state(x) === '閉鎖') continue
     const id = plans?.ids[name]
-    const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
+    const payroll = id === undefined ? (jobFields.payroll(x) ?? 0) : plans!.columns.payroll[id]
     recordSales(x, sales)
     const totalCost = branchFacts.setCost(
       x,

@@ -117,7 +117,7 @@ export function settleServices(
       if (lots) {
         x.arrears = data[k + 31]
         x.delinquent = data[k + 32]
-        x.disbursed = data[k + 45]
+        jobFields.setPay(x, 'disbursed', data[k + 45])
         for (const lot of lots) {
           const e = lot.employer!
           e.revenue = lot.sales = data[i + 6]

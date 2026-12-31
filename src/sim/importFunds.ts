@@ -113,7 +113,7 @@ export function approvedRoom(w: World, b: Base) {
 
 export function available(b: Base) {
   const x = b.businesses?.商社
-  return x ? Math.max(0, x.reserves - (x.payroll ?? 0) - (x.arrears ?? 0)) : 0
+  return x ? Math.max(0, x.reserves - (jobFields.payroll(x) ?? 0) - (x.arrears ?? 0)) : 0
 }
 
 // Commit cash at the last decision point. Every other port sees the reduced

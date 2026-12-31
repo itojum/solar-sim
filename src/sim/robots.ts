@@ -35,7 +35,7 @@ export function robotLimit(name: string, level: number) {
 // Robots keep their own hours, so they stand in for more people when shifts
 // are short.
 export const robotStaff = (hours?: number) => (postsPerRobot * 40) / (hours || 40)
-const staffPerRobot = (x: Business) => robotStaff(x.hours)
+const staffPerRobot = (x: Business) => robotStaff(jobFields.hours(x))
 
 // Fraction of the posts of a workplace covered by its robots.
 export function robotShare(
@@ -54,7 +54,7 @@ export function robotShare(
 // Units a workplace would install this period at a price it can earn back.
 export function robotOrder(b: Base, name: string, x: Business) {
   const posts = jobFields.openings(x), staff = jobFields.workers(x)
-  if (!posts || staff === undefined || x.arrears || !x.wage) return 0
+  if (!posts || staff === undefined || x.arrears || !jobFields.wage(x)) return 0
   // No vacancy and no existing cells to replace.
   if (!x.robots && staff >= posts) return 0
   return robotDemand(robotLimit(name, methodAutomation(b, name, 1)), posts, staff, staffPerRobot(x),
@@ -74,8 +74,8 @@ export function robotDemand(
 // An empty post costs the firm what its staff earn for it beyond supplies,
 // which exceeds the wage in a business that turns customers away.
 export function robotWorth(x: Business) {
-  return robotValue(staffPerRobot(x), jobFields.workers(x) ?? 0, x.wage ?? 0,
-    x.payroll ?? 0, branchFacts.profit(x))
+  return robotValue(staffPerRobot(x), jobFields.workers(x) ?? 0, jobFields.wage(x) ?? 0,
+    jobFields.payroll(x) ?? 0, branchFacts.profit(x))
 }
 
 export function robotValue(

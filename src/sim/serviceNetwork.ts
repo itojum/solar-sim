@@ -74,7 +74,7 @@ export function allocateNetwork(
         r[i + 2] = m.price
         r[i + 3] = m.quality ?? 1
         r[i + 4] = m.basic ?? m.orders
-        r[i + 5] = b.businesses![name]?.payroll ?? 0
+        r[i + 5] = jobFields.payroll(b.businesses![name]) ?? 0
         r[i + 6] = staff
         r[i + 7] = output
         r[i + 8] = c?.budget ?? 0
