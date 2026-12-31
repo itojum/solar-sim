@@ -1,3 +1,4 @@
+import { Action, FirmDecisions, decisionReason } from './firmDecisions'
 import { branchRow, present } from './branchLedger'
 import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
@@ -180,6 +181,24 @@ function combine(
     }
   }
   if (full) rate = 1
+  // Write once in membership order, before constructing the cash account.
+  const a = register.decisions?.columns
+  if (a) {
+    a.action[firm] = Action.none
+    a.flags[firm] = 0
+    a.overhead[firm] = 0
+    a.profit[firm] = profit
+    a.retained[firm] = 0
+    a.rate[firm] = rate
+    a.losses[firm] = losses
+    a.expansion[firm] = expansion
+    a.workers[firm] = workers
+    a.openings[firm] = openings
+    a.hours[firm] = hours
+    a.payroll[firm] = payroll
+    a.robotUnits[firm] = robots?.units ?? 0
+    a.robotShare[firm] = robots?.share ?? 0
+  }
   // Keep the immediately preceding closing intact. The two sets of
   // working accounts belong to this register, never to individual sites.
   const pool = books && register.pooled
@@ -331,6 +350,9 @@ export function prepareRegionalFirms(
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
+  if (regionalBooks && !engine?.world)
+    register.decisions ??= new FirmDecisions(order, byName)
+  else register.decisions = undefined
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
   else {
@@ -378,6 +400,8 @@ function postBranches(
   name: string,
   pooled: Business,
   sites: Branch[],
+  firm: number,
+  decisions?: FirmDecisions,
   ids?: Uint32Array,
 ) {
   // The regional firm pays its employees first. An unpaid wage or a
@@ -391,6 +415,12 @@ function postBranches(
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
+  const plan = decisions?.columns
+  const action = plan?.action[firm] ?? Action.none
+  const rate = plan ? plan.rate[firm] : pooled.rate
+  const losses = plan ? plan.losses[firm] : pooled.losses
+  const state = plan ? (rate === 0 ? '休止' : rate < 1 ? '減産' : '稼働') : pooled.state
+  const reason = decisionReason(action, pooled.reason, pooled.grant?.reason)
   const columns = ids && regionalBooks!.ledger.table.columns
   for (let i = 0; i < sites.length; i++) {
     const { site, shop, weight } = sites[i]
@@ -452,7 +482,7 @@ function postBranches(
     const turnover = (pooled.turnoverTrend ?? 0) * weight
     if (a) {
       a.capacity[j] = capacity
-      a.losses[j] = pooled.losses
+      a.losses[j] = losses
       a.earningsTrend[j] = earnings
       a.turnoverTrend[j] = turnover
       a.present[j] |=
@@ -462,14 +492,14 @@ function postBranches(
         present.turnoverTrend
     } else {
       shop.capacity = capacity
-      shop.losses = pooled.losses
+      shop.losses = losses
       shop.earningsTrend = earnings
       shop.turnoverTrend = turnover
     }
     shop.newHire = pooled.newHire
-    shop.state = pooled.state
-    shop.reason = pooled.reason
-    shop.rate = pooled.rate
+    shop.state = state
+    shop.reason = reason
+    shop.rate = rate
     shop.raised = pooled.raised ? pooled.raised * weight : undefined
     if (!shop.turnaround) shop.investor = pooled.investor
     const subsidy = (pooled.subsidy ?? 0) * weight
@@ -542,7 +572,8 @@ export function reviewRegionalFirms(
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
-  const names = branchRegister(market)?.order ?? []
+  const register = branchRegister(market)
+  const names = register?.order ?? []
   if (engine?.world && invoices)
     districtBills(
       engine.world,
@@ -578,7 +609,8 @@ export function reviewRegionalFirms(
       reinvestRegion(w, sites, owner)
       return
     }
-    for (const name of names) {
+    for (let firm = 0; firm < names.length; firm++) {
+      const name = names[firm]
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
@@ -592,7 +624,7 @@ export function reviewRegionalFirms(
             shop.reserves *= x.reserves / previous
         continue
       }
-      postBranches(name, x, branches, ids)
+      postBranches(name, x, branches, firm, register?.decisions, ids)
     }
     for (const b of sites) {
       const fraction = b.population / market.population

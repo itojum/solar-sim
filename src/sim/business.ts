@@ -4,9 +4,12 @@ import { goodsJobs } from './goodsPayWasm'
 import { invalidateWorkplaces } from './workplaces'
 import { clearGoodsClaims } from './servicePlots'
 import { settleGoods } from './goodsPayroll'
-import { robotOrder, robotWorth } from './robots'
-import { investmentPlan } from './investmentCash'
-import { firmBranches } from './firmBranches'
+import { methodAutomation } from './methods'
+import { robotOrder, robotWorth, robotLimit } from './robots'
+import { expansionBudget, investmentPlan } from './investmentCash'
+import { regionalBooks } from './regionalBooks'
+import { Action, decisionReason, nextRate, operatingAction, orderFlags } from './firmDecisions'
+import { firmBranches, firmDecisions } from './firmBranches'
 import { payOwners } from './equity'
 import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
@@ -137,80 +140,72 @@ export function settleBusiness(
       for (const { site } of sites) entries.push({ baseId: site.id, name })
     } else entries.push({ baseId: b.id, name })
   }
+  const plans = pending && regionalBooks ? firmDecisions(b) : undefined
+  const id = plans?.ids[name] ?? -1
+  const a = id >= 0 ? plans!.columns : undefined
+  const flags = orderFlags(protectedOrder, opportunity, wanted)
+  if (a) {
+    a.profit[id] = profit
+    a.overhead[id] = unit
+    a.flags[id] = flags
+  }
   const quote = () => {
-    let plan = 0
-    if (
-      b.plant &&
-      branchFacts.profit(x) > 0 &&
-      !x.subsidy &&
-      !x.arrears &&
-      !x.wageClaim
-    ) {
-      const i = factoryItems(name)[0]
-      if (i >= 5) {
-        plan = investmentPlan(b, x, i)
-        // A mine with actual repeat sales can save against the next export
-        // extension even while the local market is fully supplied.
-        const agreement = b.mineAgreements?.[i]
-        if (
-          agreement &&
-          agreement.seller === b.ownerId &&
-          agreement.expires > w.day &&
-          agreement.last !== undefined &&
-          w.day - agreement.last <= 90 &&
-          b.plant.inquiries?.[i] &&
-          Math.min(agreement.price, b.plant.netback?.[i] ?? 0) >
-            (b.plant.productionCost?.[i] ?? Infinity)
-        )
-          plan = Math.max(
-            plan,
-            Math.min(branchFacts.capacity(x)!, branchFacts.profit(x)),
-          )
-        const price = b.plant.price[26]
-        if (price > 0 && price <= robotWorth(x))
-          plan += Math.min(
-            robotOrder(b, name, x) * price,
-            0.1 * branchFacts.capacity(x)!,
-          )
-      }
+    if (!b.plant || x.subsidy || x.arrears || x.wageClaim) return 0
+    const surplus = a ? a.profit[id] : branchFacts.profit(x)
+    if (!(surplus > 0)) return 0
+    const i = factoryItems(name)[0]
+    if (!(i >= 5)) return 0
+    const capacity = a ? a.overhead[id] * 36 : branchFacts.capacity(x)!
+    const extension = a
+      ? expansionBudget(b, i, capacity, a.expansion[id])
+      : investmentPlan(b, x, i)
+    // A mine with actual repeat sales can save against the next export
+    // extension even while the local market is fully supplied.
+    const agreement = b.mineAgreements?.[i]
+    const repeat = !!(
+      agreement &&
+      agreement.seller === b.ownerId &&
+      agreement.expires > w.day &&
+      agreement.last !== undefined &&
+      w.day - agreement.last <= 90 &&
+      b.plant.inquiries?.[i] &&
+      Math.min(agreement.price, b.plant.netback?.[i] ?? 0) >
+        (b.plant.productionCost?.[i] ?? Infinity)
+    )
+    const price = b.plant.price[26]
+    if (a) {
+      const limit = price > 0 && a.openings[id] && a.workers[id]
+        ? robotLimit(name, methodAutomation(b, name, 1))
+        : 0
+      plans!.retain(id, extension, repeat, price, limit)
+      return a.retained[id]
     }
+    let plan = repeat ? Math.max(extension, Math.min(capacity, surplus)) : extension
+    if (price > 0 && price <= robotWorth(x))
+      plan += Math.min(robotOrder(b, name, x) * price, 0.1 * capacity)
     return plan
   }
   const finish = () => {
-    const prior = x.state
     const plan = quote()
     if (sales) settleGoods(b, name, x, sales.collected, plan)
     else settleCash(b, x, 0, plan)
+    if (a) {
+      if (plans!.operate(id, x.reserves) === Action.hearing) hearing()
+      return
+    }
     const losses = branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)
-    if (protectedOrder) {
-      x.rate = Math.min(1, x.rate + 0.35)
-      x.reason = '受注・物流復旧を優先'
-    } else if (prior === '休止') {
-      if (opportunity && (losses < 24 || x.reserves > 0)) {
-        x.rate = 0.35
-        x.reason = '需要回復で試験操業'
-      } else if (x.reserves <= 0 && losses >= 24) {
-        // An insolvency hearing is a real decision between closings. A
-        // restructuring, new contract or rescue can still prevent closure.
-        if (pending) {
-          hearing()
-          x.reason = '資金枯渇で閉鎖審査中'
-        } else if (!deferred(w, x)) close(w, b, name, x)
-        return
-      }
-    } else if (profit >= 0) {
-      x.rate = Math.min(1, x.rate + 0.15)
-      x.reason = x.rate === 1 ? '採算確保' : '黒字転換で増産'
-    } else if (wanted) {
-      // Buyers are waiting and each unit earns more than its materials cost.
-      // Shorter shifts would only spread the same wages over fewer goods.
-      x.rate = Math.min(1, x.rate + 0.15)
-      x.reason = '受注があり操業を維持'
-    } else if (losses >= 3) {
-      x.rate = Math.max(0.2, x.rate - 0.15)
-      if (losses >= 9 && x.reserves <= unit * 6) x.rate = 0
-      x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
-    } else x.reason = '内部留保で操業継続'
+    const action = operatingAction(x.rate, x.state === '休止', profit,
+      losses, x.reserves, unit, flags)
+    if (action === Action.hearing) {
+      // A pending hearing can still be averted by a new contract or rescue.
+      if (pending) {
+        hearing()
+        x.reason = decisionReason(action, x.reason)
+      } else if (!deferred(w, x)) close(w, b, name, x)
+      return
+    }
+    x.rate = nextRate(x.rate, action)
+    x.reason = decisionReason(action, x.reason)
     x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
   }
   if (pending && engine?.world)

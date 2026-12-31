@@ -391,3 +391,33 @@ it('uses current columns after an edit and posts through ordered branch IDs', ()
   expect(exportShop(active.aShop)).toEqual(reference.aShop)
   expect(exportShop(active.bShop)).toEqual(reference.bShop)
 })
+
+it('posts operating decisions by firm ID even if the cash account has stale fields', () => {
+  const s = pair()
+  const books = new RegionalBooks()
+  withRegionalBooks(books, () => {
+    s.open()
+    const plans = branchRegister(s.market)!.decisions!
+    const id = plans.ids[s.name]!
+    const pending: Array<() => void> = []
+    reviewRegionalFirms(s.w, s.market, [s.a, s.b], pending)
+    allocateSubsidies(s.w, [s.market])
+    const post = pending.pop()!
+    for (const finish of pending) finish()
+    expect(plans.columns.action[id]).not.toBe(0)
+    const pooled = s.market.businesses![s.name]
+    pooled.losses = 999
+    pooled.rate = -1
+    post()
+    for (const shop of [s.aShop, s.bShop]) {
+      expect(shop.rate).toBe(plans.columns.rate[id])
+      expect(shop.losses).toBe(plans.columns.losses[id])
+    }
+    s.open()
+    expect(branchRegister(s.market)!.decisions).toBe(plans)
+    expect(plans.columns.action[id]).toBe(0)
+    s.aShop.state = '閉鎖'
+    s.open()
+    expect(branchRegister(s.market)!.decisions).not.toBe(plans)
+  })
+})
