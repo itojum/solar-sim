@@ -278,6 +278,7 @@ export function payServiceEmployers(
 }
 
 export function closeServicePlots(w: World, shared?: PlotBatch) {
+  const scratch = branchFacts.scratch()
   const batch = shared ?? beginPlots(w)
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -292,8 +293,10 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
     for (const name of services) {
       const m = b.serviceMarket[name],
         x = b.businesses[name]
-      const firmCapacity = branchFacts.capacity(x)
-      if (!x || !m || !firmCapacity) continue
+      if (!x || !m) continue
+      const statement = branchFacts.readOutput(x, scratch)
+      const firmCapacity = statement.capacity
+      if (!firmCapacity) continue
       const p: Workshop = (plots[name] ??= cooperative(-1))
       if (p.last === w.day) continue
       p.last = w.day
@@ -306,10 +309,10 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       p.book = firmCapacity / 5
       p.streak =
         x.state === '稼働' &&
-        branchFacts.profit(x) > 0 &&
+        statement.profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
-        branchFacts.revenue(x)! > 0
+        statement.revenue! > 0
           ? p.streak + 1
           : 0
       if (p.lots.length === 1) {
@@ -317,8 +320,8 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
         l.employer = undefined
         l.made =
           m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0)
-        l.sales = branchFacts.revenue(x) ?? 0
-        l.result = branchFacts.profit(x)
+        l.sales = statement.revenue ?? 0
+        l.result = statement.profit
       }
       if (x.state === '閉鎖')
         for (const l of p.lots as Operator[]) {

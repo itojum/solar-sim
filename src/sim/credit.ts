@@ -1059,14 +1059,15 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
       !x.payroll ||
       x.arrears ||
       x.state === '閉鎖' ||
-      !(branchFacts.profit(x) > 0) ||
       !(x.stockChange && x.stockChange > 0)
     )
       continue
+    const profit = branchFacts.profit(x)
+    if (!(profit > 0)) continue
     const need =
       x.stockChange -
       x.reserves -
-      (branchFacts.profit(x) - corporateTax(branchFacts.profit(x))) -
+      (profit - corporateTax(profit)) -
       (x.subsidy ?? 0)
     if (need > 0)
       bridgePayroll(borrower(b, name), f, name, x, Math.min(need, x.payroll))
@@ -1133,18 +1134,18 @@ function proposal(w: World, b: Base, funded: Set<string>) {
   const scratch = branchFacts.scratch()
   for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
-    if (!x) continue
-    const statement = branchFacts.read(x, scratch)
-    const firmCapacity = statement.capacity
     if (
+      !x ||
       x.state === '閉鎖' ||
       x.state === '休止' ||
       x.rate < 0.65 ||
       x.arrears ||
-      !firmCapacity ||
       funded.has(name)
     )
       continue
+    const statement = branchFacts.read(x, scratch)
+    const firmCapacity = statement.capacity
+    if (!firmCapacity) continue
     // An isolated bad month need not cancel a viable project.
     const expected =
       0.4 * statement.profit +

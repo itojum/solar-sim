@@ -923,7 +923,7 @@ function postImport(a: Accounts, item: number, value: number, duty: number) {
   a.incoming[item] += value
 }
 
-export function closeAccounts(w: World) {
+export function closeAccounts(w: World, taxes?: Record<string, number>) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
     : benchmarkServices(w))
@@ -1043,7 +1043,7 @@ export function closeAccounts(w: World) {
   }
   if (live) volumes(live, w, prices, sites, indices)
   postReceipts(w, w.bodyAccounts)
-  reconcile(w, prices, indices)
+  reconcile(w, prices, indices, taxes)
   if (live) postMargins(live, w, prices.trade, indices)
   else bookMargins(w, prices, indices)
   linkYear(w)
