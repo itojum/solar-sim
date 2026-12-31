@@ -17,22 +17,7 @@ const statements = defineTable({
   minLosses: f64,
   anyRevenue: Uint8Array,
 })
-const factories = defineTable({
-  scale: f64,
-  normal: f64,
-  price: f64,
-  lines: f64,
-  inputs: f64,
-  gap: f64,
-  available: f64,
-  made: f64,
-  fixed: f64,
-  materials: f64,
-  batch: f64,
-  actual: f64,
-})
 export type RegionPacket = {
-  count: number
   branches: number
   groups: number
   input?: {
@@ -44,10 +29,9 @@ export type RegionPacket = {
   skills?: Float64Array
   offers?: Page
   statements: Page
-  factories: Page
 }
 export function transfers(packet: RegionPacket) {
-  const buffers = [packet.statements.buffer, packet.factories.buffer]
+  const buffers = [packet.statements.buffer]
   if (packet.input?.jobs) buffers.push(packet.input.jobs.mask.buffer)
   if (packet.skills) buffers.push(packet.skills.buffer)
   if (packet.offers) buffers.push(packet.offers.buffer)
@@ -55,8 +39,7 @@ export function transfers(packet: RegionPacket) {
 }
 
 export function closeRegions(p: RegionPacket) {
-  const n = p.branches,
-    m = p.count - n
+  const n = p.branches
   if (
     !Number.isInteger(n) ||
     n < 0 ||
@@ -64,10 +47,7 @@ export function closeRegions(p: RegionPacket) {
     p.groups < 0 ||
     p.groups > p.statements.capacity ||
     !p.input ||
-    n > p.input.ids.length ||
-    !Number.isInteger(m) ||
-    m < 0 ||
-    m > p.factories.capacity
+    n > p.input.ids.length
   )
     throw RangeError('invalid regional row count')
   const a = statements.attach(p.statements).columns
@@ -137,19 +117,6 @@ export function closeRegions(p: RegionPacket) {
   }
   if (jobs && slot !== jobs.count) throw RangeError('invalid offer count')
   if (cursor !== n) throw RangeError('incomplete branch range')
-  const f = factories.attach(p.factories).columns
-  for (let i = 0; i < m; i++) {
-    const scale = f.scale[i],
-      normal = f.normal[i],
-      lines = f.lines[i],
-      inputs = f.inputs[i]
-    f.fixed[i] = scale * normal * f.price[i] * 0.012 * lines
-    if (Number.isNaN(inputs)) continue
-    f.materials[i] = inputs * Math.min(scale * lines * normal, f.gap[i])
-    f.batch[i] =
-      inputs * Math.min(Math.max(scale * normal, f.available[i]), f.gap[i])
-    f.actual[i] = inputs * f.made[i]
-  }
 }
 
 class Entries {
@@ -167,27 +134,19 @@ class Entries {
   }
   ids = this.allocateIds(256)
   statements = statements.allocate(256, this.shared)
-  factories = factories.allocate(64, this.shared)
   packet: RegionPacket = {
-    count: 0,
     branches: 0,
     groups: 0,
     statements: this.statements.page,
-    factories: this.factories.page,
   }
   // The input IDs stay on the progression side. Reuse unchanged ranges
   // when this page comes around again, even after ownership transfer.
   ranges: { ids: Uint32Array; offset: number }[] = []
-  // Absolute positions make stale slots precede the current page, even
-  // when a plant skipped a month or changed its product mix.
-  firstFactory = 0
-  readonly items = new WeakMap<Business, number[]>()
   reset() {
     this.skills = this.packet.skills = undefined
     this.jobs.reset()
     this.packet.offers = undefined
-    this.firstFactory += this.packet.count - this.packet.branches
-    this.packet.count = this.packet.branches = this.packet.groups = 0
+    this.packet.branches = this.packet.groups = 0
   }
   restore(p: RegionPacket) {
     if (this.skills && p.skills) this.skills.result = p.skills
@@ -195,7 +154,6 @@ class Entries {
       this.jobs.result = offers.attach(p.offers)
     if (p !== this.packet) {
       this.statements = statements.attach(p.statements)
-      this.factories = factories.attach(p.factories)
       this.packet = p
     }
   }
@@ -209,7 +167,6 @@ export class RegionalBooks {
   current = new Entries()
   prior = new Entries()
   busy = false
-  reused = 0
   branchesReused = 0
   checks = 0
   skipOpening() {
@@ -222,7 +179,6 @@ export class RegionalBooks {
   begin() {
     if (this.busy) throw Error('regional books in flight')
     this.busy = true
-    this.reused = 0
     this.branchesReused = 0
     this.checks = 0
     const old = this.prior
@@ -271,7 +227,6 @@ export class RegionalBooks {
       } else e.ranges[i] = { ids: group.ids, offset: p.branches }
     }
     e.jobs.record(list, group.ids, p.branches)
-    p.count += list.length
     p.branches += list.length
     e.statements.columns.end[i] = p.branches
     group.result = i
@@ -300,66 +255,8 @@ export class RegionalBooks {
     if (!group || group.list !== list) return -1
     this.checks++
     if (group.changed === this.ledger.generation) return -1
-    this.reused += list.length
     this.branchesReused += list.length
     return group.result
-  }
-  factory(
-    head: Business,
-    item: number,
-    scale: number,
-    normal: number,
-    price: number,
-    lines: number,
-  ) {
-    if (this.busy) throw Error('regional books in flight')
-    const e = this.current,
-      p = e.packet,
-      k = p.count++ - p.branches
-    if (k === p.factories.capacity) {
-      e.factories = factories.grow(e.factories, k * 2)
-      p.factories = e.factories.page
-    }
-    let items = e.items.get(head)
-    if (!items) e.items.set(head, (items = []))
-    items[item] = e.firstFactory + k
-    const a = e.factories.columns
-    a.scale[k] = scale
-    a.normal[k] = normal
-    a.price[k] = price
-    a.lines[k] = lines
-    a.inputs[k] = NaN
-    const j = (this.prior.items.get(head)?.[item] ?? -1) - this.prior.firstFactory,
-      r = this.prior.factories.columns
-    const hit =
-      j >= 0 &&
-      r.scale[j] === scale &&
-      r.normal[j] === normal &&
-      r.price[j] === price &&
-      r.lines[j] === lines
-    if (hit) this.reused++
-    return { k, j: hit ? j : -1, fixed: hit ? r.fixed[j] : undefined }
-  }
-  materials(
-    { k, j }: { k: number; j: number },
-    inputs: number,
-    gap: number,
-    available: number,
-    made: number,
-  ) {
-    const a = this.current.factories.columns,
-      r = this.prior.factories.columns
-    a.inputs[k] = inputs
-    a.gap[k] = gap
-    a.available[k] = available
-    a.made[k] = made
-    if (j < 0 || r.inputs[j] !== inputs) return
-    const same = r.gap[j] === gap && r.available[j] === available
-    return {
-      materials: same ? r.materials[j] : undefined,
-      batch: same ? r.batch[j] : undefined,
-      made: r.made[j] === made ? r.actual[j] : undefined,
-    }
   }
 }
 // Only the closing step can see a completed page. Neither the world nor

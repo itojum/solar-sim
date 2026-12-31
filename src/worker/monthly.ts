@@ -42,7 +42,7 @@ export class Monthly {
   }
 
   advance(slot: number, step: () => void) {
-    if (slot === 0 && (this.books.current.packet.count || this.books.current.skills)) {
+    if (slot === 0 && (this.books.current.packet.branches || this.books.current.skills)) {
       // A discarded request can still occupy the port at the next opening.
       // Commit the new rows exactly once even if we cannot dispatch. Otherwise
       // a rebuilt list could reserve the same unbound shop a second time.

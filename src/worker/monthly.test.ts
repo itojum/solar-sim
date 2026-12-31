@@ -57,7 +57,8 @@ it('preserves the entire world and sends only one page per populated month', () 
     }
     if (slot === 28 && day >= 30) {
       expect(queue).toHaveLength(1)
-      expect(queue[0].page.count).toBeGreaterThan(0)
+      expect(queue[0].page.branches).toBeGreaterThan(0)
+      expect(queue[0].page).not.toHaveProperty('factories')
       reply()
     }
     if (slot === 29) {
@@ -118,33 +119,18 @@ it('discards late results, ignores stale sequences and falls back on worker fail
   monthly.advance(29, () => expect(regionalBooks!.start(list)).toBe(0))
 })
 
-it('checks price, availability and actual output independently', () => {
-  const { monthly, reply } = fixture()
-  const shop = {} as Business
-  monthly.advance(29, () => {
-    const book = regionalBooks!
-    const row = book.factory(shop, 5, 4, 3, 10, 2)
-    expect(book.materials(row, 6, 100, 14, 3)).toBeUndefined()
-  })
+it('transfers only the settlement page for a closing without hiring or skill plans', () => {
+  const { monthly, reply, queue } = fixture()
+  const list = [{ shop: { profit: 2, losses: 0 } }] as Branch[]
+  monthly.advance(29, () => regionalBooks!.record(list))
   monthly.advance(0, () => {})
+  expect(queue).toHaveLength(1)
+  const page = queue[0].page
+  expect(page.branches).toBe(1)
+  const buffer = page.statements.buffer
+  expect(transfers(page)).toEqual(buffer instanceof ArrayBuffer ? [buffer] : [])
   reply()
-  monthly.advance(29, () => {
-    const book = regionalBooks!
-    const row = book.factory(shop, 5, 4, 3, 10, 2)
-    expect(row.fixed).toBe(4 * 3 * 10 * 0.012 * 2)
-    expect(book.materials(row, 6, 100, 14, 3)).toEqual({
-      materials: 144,
-      batch: 84,
-      made: 18,
-    })
-    expect(book.materials(row, 6, 100, 15, 3)).toEqual({
-      materials: undefined,
-      batch: undefined,
-      made: 18,
-    })
-    expect(book.materials(row, 6, 100, 14, 0)?.made).toBeUndefined()
-    expect(book.factory(shop, 5, 4, 3, 11, 2).fixed).toBeUndefined()
-  })
+  monthly.advance(29, () => expect(regionalBooks!.start(list)).toBe(0))
 })
 
 it('keeps the authoritative rows writable during a request and invalidates only the edited firm', () => {
@@ -309,23 +295,6 @@ it('ignores a hiring factor changed during the request and a delayed reply', () 
     expect(regionalBooks!.offerIndex(site, shop)).toBe(0)
     expect(regionalBooks!.prior.jobs.result!.columns.margin[0]).toBe(1 / 3)
   })
-})
-
-it('ignores old factory slots after a product disappears from a reused page', () => {
-  const { monthly, reply } = fixture()
-  const shop = {} as Business
-  const other = {} as Business
-  let previous: Business | undefined
-  for (const head of [shop, shop, other, shop, shop]) {
-    monthly.advance(29, () => {
-      const book = regionalBooks!
-      const row = book.factory(head, 5, 4, 3, 10, 2)
-      expect(row.fixed !== undefined).toBe(head === shop && previous === shop)
-    })
-    monthly.advance(0, () => {})
-    reply()
-    previous = head
-  }
 })
 
 it('keeps grown branch IDs shared and read-only during the monthly request', () => {

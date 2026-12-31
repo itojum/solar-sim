@@ -1,5 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { regionalBooks } from './regionalBooks'
 import { factoryBuild } from './factoryBuild'
 import { engine } from '../wasm/engine'
 import {
@@ -408,10 +407,9 @@ export function reviewFactories(
       }
     } else
       for (const i of items) {
-        const row = branches?.length
-          ? regionalBooks?.factory(branches[0].shop, i, scale, normal[i], products[i].price, lines)
-          : undefined
-        fixed += row?.fixed ?? fullOverhead(scale, i, lines)
+        // Four multiplications cost less work than staging an ID, comparing
+        // four columns and shipping a second copy for the next review.
+        fixed += fullOverhead(scale, i, lines)
         if (
           branches
             ? !branches.some(({ site }) => !siteRestriction(site, f, i))
@@ -424,15 +422,11 @@ export function reviewFactories(
         let inputs = 0
         const recipe = processRecipe(b, i)
         for (const [j, n] of recipe) inputs += n * p.price[j]
-        const cached = row && regionalBooks?.materials(
-          row, inputs, target - stock, p.available?.[i] ?? 0, p.made[i],
-        )
         if (target > stock && p.price[i] > inputs * 1.05) {
           wanted = true
-          materials += cached?.materials ??
-            inputs * Math.min(scale * lines * normal[i], target - stock)
+          materials += inputs * Math.min(scale * lines * normal[i], target - stock)
           // Automated lines take in more than the size of the town suggests.
-          batch += cached?.batch ??
+          batch +=
             inputs *
             Math.min(
               Math.max(scale * normal[i], p.available?.[i] ?? 0),
@@ -440,7 +434,7 @@ export function reviewFactories(
             )
         }
         // The bill for what this month's output took in is still to be paid.
-        batch += cached?.made ?? inputs * p.made[i]
+        batch += inputs * p.made[i]
         if (
           !rate &&
           target > stock &&

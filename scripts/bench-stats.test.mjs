@@ -697,7 +697,12 @@ test('SoA statistics observe the timed run without replaying or resetting it', a
   }
   const sim = {
     Monthly,
-    regionalBooks: { prior: { packet: { count: 1 } }, current: { packet: {} }, reused: 1 },
+    regionalBooks: {
+      prior: { packet: { branches: 2 } },
+      current: { packet: { branches: 2 } },
+      branchesReused: 2,
+      reused: 9, // A legacy build also included seven factory rows.
+    },
     step(w) {
       if (++w.day % 30 === 0) w.accountsDay = w.day
     },
@@ -716,6 +721,8 @@ test('SoA statistics observe the timed run without replaying or resetting it', a
   assert.equal(world.day, 61)
   assert.ok(continuation instanceof Monthly)
   assert.equal(result.economy.length, 2)
+  assert.equal(result.reused, 4)
+  assert.equal(result.ready, 2)
   assert.equal(result.sent, 0)
   assert.deepEqual(events, [['closing', 30], ['sample', 30], ['sample', 59], ['closing', 60]])
 })

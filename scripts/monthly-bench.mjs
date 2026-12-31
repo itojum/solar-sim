@@ -80,11 +80,12 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
   const runDay = () => sim.step(world)
   const close = () => {
     const books = sim.regionalBooks
-    if (books?.prior.packet.count) counts.ready++
+    if (books?.prior.packet.branches ?? books?.prior.packet.count) counts.ready++
     else if (counts.sent) counts.missed++
     runDay()
-    if (books) counts.reused += books.reused
     if (books) {
+      // Compare branch reuse on both revisions, excluding legacy factory rows.
+      counts.reused += books.branchesReused ?? books.reused
       counts.branchesReused += books.branchesReused ?? 0
       counts.migrated = books.ledger?.migrated ?? 0
       counts.branchRows += books.current.packet.branches ?? 0

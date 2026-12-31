@@ -315,7 +315,7 @@ async function main() {
       for (const [field, label] of [['wallUs', '経過時間'], ['progressUs', '進行スレッドCPU時間']])
         console.log(report(rows, { years, rounds, field, label }))
       console.log('\n### 月次処理の稼働状況（シード別、全計測回の合計）\n')
-      console.log('| シード | 版 | 方式 | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用行 |')
+      console.log('| シード | 版 | 方式 | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用支店行 |')
       console.log('|---|---|---|---:|---:|---:|---:|---:|')
       for (const { seed, pairs } of rows) {
         for (const [side, route] of modes.entries()) {
