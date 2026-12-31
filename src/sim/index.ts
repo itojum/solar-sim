@@ -2,6 +2,7 @@ import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
 import { worldLedgers } from './shapes'
+import { regionalBooks } from './regionalBooks'
 import { withWorkplaces } from './workplaces'
 import { closeCycles } from './cycle'
 import { orbitalMetrology } from './orbitalIndustry'
@@ -274,6 +275,9 @@ function closeMonth(w: World, cycle: number) {
     }
     if (b.plant) captureInputs(b.plant)
   }
+  // Profits, ownership and plot results are final. Salvage and warrant
+  // release do not change them before the budget consumes this closing.
+  const taxes = regionalBooks && !wasm?.world ? {} : undefined
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle)
@@ -281,10 +285,10 @@ function closeMonth(w: World, cycle: number) {
       buyForExport(w)
     })
     updateBilateralTrade(w)
-    closeAccounts(w)
+    closeAccounts(w, taxes)
   })
   reviewSalvage(w)
-  closeBudget(w)
+  closeBudget(w, true, taxes)
   auditBudgets(w)
   creditMonth(w)
   closeAllPlots(w)

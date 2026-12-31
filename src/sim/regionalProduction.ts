@@ -1,4 +1,4 @@
-import { bindProduction, productionTable } from './productionTable'
+import { bindProduction, productionTable, totalProduction } from './productionTable'
 import { regionalBooks } from './regionalBooks'
 import { aggregateDistricts } from './regionalOpening'
 import { engine } from '../wasm/engine'
@@ -124,16 +124,18 @@ let inherited: (keyof Base)[] | undefined
 // Opening quantities and quotes always come from today's individual lots.
 // Monthly arrays belong exclusively to this ledger. In particular never
 // clear a city's digging, prospects, warrant or quality arrays in place.
-function resetPlant(p: Plant, first: Plant) {
+function resetPlant(p: Plant, first: Plant, production: District['production']) {
   // The Wasm opening ledger overwrites every cell in these columns.
   if (!engine?.world) {
     clearRow(p.stock)
     clearRow(p.price)
     clearRow(p.made)
-    clearRow(p.used)
-    clearRow(p.inputs)
-    clearRow(p.target)
-    clearRow(p.useTrend!)
+    if (!production) {
+      clearRow(p.used)
+      clearRow(p.inputs)
+      clearRow(p.target)
+      clearRow(p.useTrend!)
+    }
     clearRow(p.unitCost!)
     clearRow(p.productionCost!)
     clearRow(p.productionFreight!)
@@ -189,10 +191,12 @@ function opening(
       const amount = q.stock[i]
       p.stock[i] += amount
       p.made[i] += q.made[i]
-      p.used[i] += q.used[i]
-      p.inputs[i] += q.inputs[i]
-      p.target[i] += q.target[i]
-      p.useTrend![i] += q.useTrend?.[i] ?? 0
+      if (!production) {
+        p.used[i] += q.used[i]
+        p.inputs[i] += q.inputs[i]
+        p.target[i] += q.target[i]
+        p.useTrend![i] += q.useTrend?.[i] ?? 0
+      }
       p.spoiled![i] += q.spoiled?.[i] ?? 0
       p.price[i] += q.price[i] * share
       p.productionCost![i] += q.productionCost![i] * share
@@ -224,6 +228,7 @@ function opening(
       if (!offers[i] || offers[i].price < bid.price) offers[i] = bid
     }
   }
+  if (production) totalProduction(production)
   for (let i = 0; i < 40; i++)
     if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
 }
@@ -271,7 +276,7 @@ function districtBook(sites: Base[], world?: World): District {
   } else {
     const m = d.market
     copyFields(m, first, inherited!)
-    resetPlant(m.plant!, first.plant!)
+    resetPlant(m.plant!, first.plant!, d.production)
     if (!engine?.world) {
       clearRow(m.supplyOrders!)
       d.weight.fill(0)
