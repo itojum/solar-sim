@@ -29,7 +29,8 @@ export function laborEfficiencyAt(
   const gear = line ? line.gear : b.equipment?.[name]
   // The serviceable structure is retained by routine physical upkeep.
   // The remaining machinery suffers when actual replacement orders lapse.
-  const row = decisionRow(x)
+  // A physical workplace cannot also be a regional cash account.
+  const row = jobs || !x ? undefined : decisionRow(x)
   const original = row ? row.columns.originalBase[row.id] : x?.originalBase
   const condition = original
     ? 0.85 + (0.15 * (row ? row.columns.capitalBase[row.id] : (x?.capitalBase ?? 0))) / original
@@ -49,18 +50,20 @@ export function laborEfficiencyAt(
   // supervise at most one additional station, even in an advanced plant.
   // Regional production supplies the physical site's line. A separate
   // query against the pooled market must use the firm's opening share.
+  const machine = jobFields.machineFor(gear, jobs)
+  const tools = jobFields.toolLevelAt(gear, machine)
   const automated = x.manualShift
     ? 0
     : automationRate(
         name,
-        jobFields.automation(gear?.levels) ?? b.labor.automation,
+        jobFields.automationAt(gear, machine) ?? b.labor.automation,
         line || x.robots || !row ? x.robots?.share : row.columns.robotShare[row.id],
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
-    throughputAt(b, name) *
+    throughputAt(b, name, line && line.gear !== b.equipment?.[name] ? undefined : tools ?? null) *
     lines *
-    serviceProductivity(x.serviceCoverage, jobFields.toolLevel(gear)) *
+    serviceProductivity(x.serviceCoverage, tools) *
     (1 - (staff ? staff.columns.strike[staff.id] : (x.strike ?? 0))) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     utilization

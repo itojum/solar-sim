@@ -984,27 +984,33 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
   const index = baseIndex(w)
-  const journal = live ? undefined : openJournal(w, index.byBody.size, blank)
+  const journal = live ? undefined : openJournal(w, index, blank)
   for (const id in w.factions) {
     const f = w.factions[id]
     if (!f.mergedInto) f.accounts = journal ? journal.add(journal.nations, id) : blank()
     else if (journal && f.accounts) journal.add(journal.nations, id, f.accounts)
   }
   const trade = live ? undefined : beginTradePeriod(w)
-  for (const b of index.all) {
+  for (let k = 0; k < index.all.length; k++) {
+    const b = index.all[k]
     let body = w.bodyAccounts[b.bodyId]
     if (!body) {
       body = w.bodyAccounts[b.bodyId] = journal ? journal.add(journal.bodies, b.bodyId) : blank()
     }
     const a = (b.accounts = blank()),
       p = b.plant
+    if (journal) {
+      journal.sites.nation[k] = journal.nations[b.ownerId]
+      journal.sites.region[k] = journal.bodies[b.bodyId]
+      journal.sites.price[k] = NaN
+    }
     if (b.status === 'abandoned') continue
     a.residents = b.unmanned ? 0 : b.population
     if (live) sites.push(b)
     else {
-      const { sums, nations, bodies } = journal!
-      sums.residents[nations[b.ownerId]] += a.residents
-      sums.residents[bodies[b.bodyId]] += a.residents
+      const { sums, sites } = journal!
+      sums.residents[sites.nation[k]] += a.residents
+      sums.residents[sites.region[k]] += a.residents
     }
     if (!p) continue
     // The commercial ledger has settled. Only now add own-account goods to
@@ -1020,9 +1026,10 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     if (live) continue
-    const index = consumerIndex(b)
-    indices.set(b, index)
-    const serviceUnits = recordVolumes(w, b, index, prices, trade?.[b.ownerId])
+    const deflator = consumerIndex(b)
+    journal!.sites.price[k] = deflator
+    indices.set(b, deflator)
+    const serviceUnits = recordVolumes(w, b, deflator, prices, trade?.[b.ownerId])
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     const rent = housingOutput(b) * annual
     a.gross += services + rent
@@ -1048,9 +1055,9 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       a.real += infra.publicUnits * prices.infrastructure * annual
     }
     a.gdp = a.gross - a.intermediate
-    const { production, nations, bodies } = journal!
-    production(nations[b.ownerId], a)
-    production(bodies[b.bodyId], a)
+    const { production, sites: locations } = journal!
+    production(locations.nation[k], a)
+    production(locations.region[k], a)
   }
   let relief = true
   if (live) {
@@ -1061,7 +1068,7 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   } else {
     // Reconciliation initializes the sector and audit rows. It reads no
     // receipt totals, so sales and margins can now share the same pass.
-    reconcile(w, prices, journal!, indices, taxes)
+    reconcile(w, prices, journal!, taxes)
     relief = postJournal(w, prices, indices, trade, journal!)
     journal!.close()
   }

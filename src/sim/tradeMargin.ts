@@ -44,10 +44,11 @@ export function marginPoster<T>(
     body: T,
     output: number,
     inputs: number,
+    price = NaN,
   ) => {
     const net = output - inputs
     if (!output && !inputs) return
-    let index = deflators.get(b)
+    let index = Number.isNaN(price) ? deflators.get(b) : price
     if (index === undefined) {
       index = consumerIndex(b) || 100
       deflators.set(b, index)

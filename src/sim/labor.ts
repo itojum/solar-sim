@@ -605,8 +605,9 @@ export function recruit(b: Base, automation: number, companies?: World['companie
       ? range.columns.workers[range.ids[i]]
       : employment ? employment.columns.workers[employment.id] : (shop.workers ?? 0)
     if (!n) continue
-    trained += n * (efficiencyGrade(jobFields.automation(gear?.levels) ?? 1) - 1)
-    const tools = jobFields.toolLevel(gear)
+    const machine = jobFields.machineFor(gear, employment)
+    trained += n * (efficiencyGrade(jobFields.automationAt(gear, machine) ?? 1) - 1)
+    const tools = jobFields.toolLevelAt(gear, machine)
     if (tools != null)
       logTools +=
         n * Math.log(toolsAt(b, name, tools) * throughput(b, name))
@@ -820,7 +821,8 @@ function prepareOffers(
     const service = serviceName !== undefined
     const gear = b.equipment?.[name]
     const job = site?.employment
-    const equipmentLevel = jobFields.automation(gear?.levels)
+    const machine = jobFields.machineFor(gear, job)
+    const equipmentLevel = jobFields.automationAt(gear, machine)
     let level = school
       ? 1
       : service
@@ -861,7 +863,7 @@ function prepareOffers(
     // Operators compete on what the installed machines can deliver.
     // Offices can bid for premium work only if households ordered it.
     // Farm wage offers absorb one third of the log change in area per worker.
-    const output = toolsAt(b, name, jobFields.toolLevel(gear) ?? null)
+    const output = toolsAt(b, name, jobFields.toolLevelAt(gear, machine) ?? null)
     const tools = name === '農場' ? Math.cbrt(output) : output
     const scope =
       service && tools > 1
