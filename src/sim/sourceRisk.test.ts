@@ -1,6 +1,8 @@
 import { it, expect } from 'vitest'
 import { createWorld } from './index'
 import { sourceRisk } from './sourceRisk'
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
+import type { TradePeriod } from './dutyPolicy'
 import { bookSale, closeAccounts } from './accounts'
 import { relationKey } from './core'
 import { open } from './portQuotes'
@@ -133,4 +135,39 @@ it('shares the window totals across sellers without counting periods missing a b
   expect(premium(b, 'f0', 15)).toBeCloseTo(0.02, 14)
   rows[1].volumes!.f0[15] = 1
   expect(sourceRisk(w)(b, 'f0', 15)).toBe(0)
+})
+
+it('resolves a supplier once per published window and refreshes same-day revisions', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b1
+  if (!open(b)) throw Error()
+  const seller = w.bases.b0.ownerId
+  w.relations[relationKey(b.ownerId, seller)] = 0
+  for (const i of [15, 16]) b.plant.target[i] = b.plant.stock[i] = 100
+  let reads = 0
+  const row: TradePeriod = {
+    day: 30, balance: 0, gdp: 0,
+    used: new Float64Array(40).fill(20),
+    incoming: new Float64Array(40).fill(10),
+    made: [],
+    volumes: {
+      get [seller]() {
+        reads++
+        return { 15: 8, 16: 9 }
+      },
+    },
+  }
+  const rows = w.factions[b.ownerId].tradeWindow = [row]
+  withRegionalBooks(new RegionalBooks(), () => {
+    const premium = sourceRisk(w)
+    expect(premium(b, seller, 15)).toBeCloseTo(0.02, 14)
+    expect(sourceRisk(w)(b, seller, 16)).toBeCloseTo(0.03, 14)
+    expect(reads).toBe(1)
+    rows[0] = { ...row, volumes: { [seller]: { 15: 4 } } }
+    expect(premium(b, seller, 15)).toBe(0)
+    expect(premium(b, seller, 16)).toBe(0)
+    rows.push({ ...row, day: 60 })
+    expect(premium(b, seller, 15)).toBe(0)
+    expect(reads).toBe(2)
+  })
 })

@@ -1,57 +1,84 @@
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
 import { products } from './products'
+import { regionalBooks } from './regionalBooks'
 import { relationKey } from './core'
 import { stock, type Port } from './portQuotes'
 import type { World } from './types'
 import type { TradePeriod } from './dutyPolicy'
 
-// Most sellers never reach the head of a bid queue. Build only the
-// requested cells. All sellers share the buyer's denominators per item.
-function concentration() {
+type Supplier = {
+  baskets: Record<number, number>[]
+  risk: Float64Array
+}
+
+// Keep the chronological order of published periods. Only rank sellers
+// actually considered by the market, and only sum products that are quoted.
+function concentration(rows: TradePeriod[]) {
   return {
+    latest: rows[rows.length - 1],
+    periods: rows.filter(row => row.volumes),
     used: new Float64Array(products.length),
     imported: new Float64Array(products.length).fill(NaN),
-    sellers: new Map<string, Float64Array>(),
+    sellers: new Map<string, Supplier | null>(),
   }
 }
 
-function exposure(cache: ReturnType<typeof concentration>, rows: TradePeriod[], seller: string, i: number) {
-  let risks = cache.sellers.get(seller)
-  if (!risks) cache.sellers.set(seller, risks = new Float64Array(products.length).fill(NaN))
-  if (!Number.isNaN(risks[i])) return risks[i]
+type Concentration = ReturnType<typeof concentration>
+function exposure(cache: Concentration, seller: string, i: number) {
+  let supplier = cache.sellers.get(seller)
+  if (supplier === undefined) {
+    // Resolve this seller once across products. A seller with no deliveries
+    // needs neither an item table nor any buyer-wide denominator.
+    const baskets: Supplier['baskets'] = []
+    for (const row of cache.periods) {
+      const basket = row.volumes![seller]
+      if (basket) baskets.push(basket)
+    }
+    supplier = baskets.length
+      ? { baskets, risk: new Float64Array(products.length).fill(NaN) }
+      : null
+    cache.sellers.set(seller, supplier)
+  }
+  if (!supplier) return 0
+  const { risk, baskets } = supplier
+  if (!Number.isNaN(risk[i])) return risk[i]
   let supplied = 0
+  for (const basket of baskets) supplied += basket[i] ?? 0
+  if (!supplied) return (risk[i] = 0)
   if (Number.isNaN(cache.imported[i])) {
     let used = 0, imported = 0
-    for (const row of rows) {
-      if (!row.volumes) continue
+    for (const row of cache.periods) {
       used += row.used[i] ?? 0
       imported += row.incoming[i] ?? 0
-      supplied += row.volumes[seller]?.[i] ?? 0
     }
     cache.used[i] = used
     cache.imported[i] = imported
-  } else {
-    for (const row of rows) supplied += row.volumes?.[seller]?.[i] ?? 0
   }
   const imported = cache.imported[i]
   const share = imported ? supplied / imported : 0
-  return risks[i] = share > 0.6
+  return risk[i] = share > 0.6
     ? 0.2 * (share - 0.6) * (imported / Math.max(cache.used[i], imported))
     : 0
 }
 
+// finishTradePeriod publishes a new row even on a same-day revision.
+// Standalone callers may edit their own history between separate quotes.
+const published = new WeakMap<TradePeriod[], Concentration>()
 export function sourceRisk(w: World) {
   if (engine?.world) return riskBook(w, engine.world)
-  const memo = new Map<string, ReturnType<typeof concentration>>()
+  const memo = regionalBooks ? published : new WeakMap<TradePeriod[], Concentration>()
   return function premium(to: Port, seller: string, i: number) {
     const buyer = to.ownerId
     if (buyer === seller || stock(to, i) < 0.15 * to.plant.target[i]) return 0
     const rows = w.factions[buyer].tradeWindow
     if (!rows?.length) return 0
-    let partners = memo.get(buyer)
-    if (!partners) memo.set(buyer, (partners = concentration()))
-    const risk = exposure(partners, rows, seller, i)
+    let partners = memo.get(rows)
+    if (!partners || partners.latest !== rows[rows.length - 1]) {
+      partners = concentration(rows)
+      memo.set(rows, partners)
+    }
+    const risk = exposure(partners, seller, i)
     if (!risk) return 0
     const trust = w.relations[relationKey(buyer, seller)] ?? 0
     return risk * Math.max(0, 1 - Math.max(0, trust) / 60)
