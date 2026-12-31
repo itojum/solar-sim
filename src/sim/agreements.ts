@@ -284,10 +284,10 @@ export function fillLocalOrder(
   price: number,
   manifest?: Manifest,
   delayed = false,
+  row = orderRow(a),
 ) {
   bindSellers(a, manifest, delayed)
   const demand = a.reprice ? lineDemand(w.bases[a.to], a.item) : 0
-  const row = orderRow(a)
   confirmOrder(w, a, quantity, price, demand, 30, row)
   delivered(a, quantity, row)
 }
