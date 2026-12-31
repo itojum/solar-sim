@@ -118,10 +118,14 @@ function nextRate(current: number, need: number, giveback: number) {
 
 // Flow figures are annualized at the same rate as GDP. Cash, auctions and
 // outstanding principal post only the elapsed 30 days, once per closing.
-export function closeBudget(w: World, updatePrices = true) {
+export function closeBudget(
+  w: World,
+  updatePrices = true,
+  assessed?: Record<string, number>,
+) {
   if (engine?.world) return closeFiscal(engine.world, w, updatePrices)
   const paid = releaseWarrants(w)
-  const taxes = taxByOwner(w)
+  const taxes = assessed ?? taxByOwner(w)
   const claims = claimBooks(w)
   const sites: Record<string, Base[]> = {}
   for (const id in w.bases) {

@@ -31,6 +31,7 @@ export const present = Object.fromEntries(
 type Shop = Business & { regionalRow?: Row }
 type Row = { ledger: BranchLedger; id: number; group: Group }
 type Group = {
+  list: Branch[]
   ids: Uint32Array
   changed: number
   active: number
@@ -149,14 +150,30 @@ export class BranchLedger {
   }
 
   previous(list: Branch[]) {
-    const group = this.groups.get(list)
-    return group && group.active === this.generation - 1 ? group : undefined
+    const known = this.groups.get(list)
+    const prior = this.generation - 1
+    if (known) return known.active === prior ? known : undefined
+    // Rebuilding a district register creates new lists even for unaffected
+    // firms. Only the same ordered set of shops can reuse the old totals.
+    if (!list.length) return
+    const first = branchRow(list[0].shop)
+    if (!first || first.ledger !== this) return
+    const group = first.group
+    const old = group.list
+    if (group.active !== prior || old.length !== list.length) return
+    for (let i = 0; i < list.length; i++)
+      if (old[i].shop !== list[i].shop || old[i].site !== list[i].site) return
+    this.groups.delete(old)
+    this.groups.set(list, group)
+    group.list = list
+    return group
   }
 
   record(list: Branch[]) {
     let group = this.groups.get(list)
     if (!group || group.active < this.generation - 1) {
       group = {
+        list,
         ids: new Uint32Array(list.length),
         changed: -1,
         result: -1,

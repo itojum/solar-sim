@@ -91,7 +91,7 @@ export function allocate(
   p: Workshop,
   b: Base,
   x: Business,
-  statement = branchFacts.read(x),
+  statement = branchFacts.readOutput(x),
 ) {
   allocateOutput(p, b, x, statement)
   if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
@@ -107,7 +107,7 @@ function allocateOutput(
   p: Workshop,
   b: Base,
   x: Business,
-  statement: ReturnType<typeof branchFacts.read>,
+  statement: ReturnType<typeof branchFacts.readOutput>,
 ) {
   const total = p.active * 10
   let made = b.plant?.made[p.item] ?? 0,
@@ -177,7 +177,7 @@ export function closePlots(w: World, shared?: PlotBatch) {
       const item = factoryItems(name)[0],
         x = b.businesses[name]
       if (!(item >= 0) || !x) continue
-      const statement = branchFacts.read(x, scratch)
+      const statement = branchFacts.readOutput(x, scratch)
       const firmCapacity = statement.capacity
       if (!firmCapacity) continue
       const plots = (b.plots ??= {})

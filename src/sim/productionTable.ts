@@ -34,6 +34,26 @@ export function productionTable(count: number) {
   return { rows, output, capacity, columns }
 }
 
+// All site views are bound before this pass. Accumulate in site order
+// and overwrite each total once, without first clearing the total row.
+export function totalProduction(table: ReturnType<typeof productionTable>) {
+  const { used, inputs, target, useTrend } = table.columns
+  const end = used.length - goods
+  for (let i = 0; i < goods; i++) {
+    let use = 0, input = 0, goal = 0, trend = 0
+    for (let k = i; k < end; k += goods) {
+      use += used[k]
+      input += inputs[k]
+      goal += target[k]
+      trend += useTrend[k]
+    }
+    used[end + i] = use
+    inputs[end + i] = input
+    target[end + i] = goal
+    useTrend[end + i] = trend
+  }
+}
+
 // Only copy at first binding or after replacement. Daily meters and the
 // next opening then use the same cells. Leave absent optional rows absent
 // until distribution would normally create them.

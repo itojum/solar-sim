@@ -128,3 +128,30 @@ it('skips zero shares but still divides inputs by population without regional ca
     )
   })
 })
+
+it('overwrites all four opening totals in site order after a series disappears', () => {
+  const w = coldWorld(2026)
+  const sites = surfaceStores(w, 'f0', 'earth').slice(0, 3)
+  expect(sites).toHaveLength(3)
+  const fields = ['used', 'target', 'inputs', 'useTrend'] as const
+  withRegionalBooks(new RegionalBooks(), () => {
+    for (const [j, site] of sites.entries()) {
+      for (const field of fields)
+        site.plant![field] = Array(40).fill([1e16, 1, 1][j])
+    }
+    const first = openDistrict(sites, w)
+    for (const field of fields) {
+      const row = first.market.plant![field]!
+      expect(Array.from(row)).toEqual(Array(40).fill(1e16))
+      row.fill(NaN)
+      sites[0].plant![field]!.fill(2)
+    }
+    sites[0].plant!.useTrend = undefined
+    const next = openDistrict(sites, w)
+    expect(next).toBe(first)
+    for (const field of fields)
+      expect(Array.from(next.market.plant![field]!)).toEqual(
+        Array(40).fill(field === 'useTrend' ? 2 : 4),
+      )
+  })
+})
