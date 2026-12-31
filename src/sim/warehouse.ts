@@ -1,4 +1,4 @@
-import { orderNumber } from './loanLedger'
+import { activeOrder, orderNumber, orderState } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { merchantFlow, procurementShare } from './merchantOffice'
@@ -233,7 +233,7 @@ export function buyForExport(w: World) {
     const a = w.agreements?.[key]
     if (
       !a ||
-      a.state !== '有効' ||
+      orderState(a) !== activeOrder ||
       !mineProduct(a.item) ||
       a.reprice ||
       orderNumber(a, 'next') >= orderNumber(a, 'expires')

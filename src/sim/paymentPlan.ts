@@ -1,4 +1,4 @@
-import { orderNumber } from './loanLedger'
+import { activeOrder, orderNumber, orderState } from './loanLedger'
 import { shipIds } from './shipIds'
 import type { Contract } from './commerce'
 import { mineProduct } from './factories'
@@ -67,7 +67,7 @@ export function paymentPlan(w: World) {
     if (
       !a ||
       !line.cycle ||
-      a.state !== '有効' ||
+      orderState(a) !== activeOrder ||
       a.reprice ||
       orderNumber(a, 'expires') < Math.max(w.day, orderNumber(a, 'next')) ||
       orderNumber(a, 'interval') <= 0
