@@ -1,7 +1,7 @@
 import { decisionRow } from './firmDecisions'
 import * as jobFields from './workplaceColumns'
 import { regionalBooks } from './regionalBooks'
-import { bindLoan, loanRow, loanNumber, setLoanNumber, loanBalance, newLoan, setLoanBalance } from './loanLedger'
+import { bindLoan, releaseLoan, loanRow, loanNumber, setLoanNumber, loanBalance, newLoan, setLoanBalance } from './loanLedger'
 import { branchRow } from './branchLedger'
 import { defineTable } from '../storage/soa'
 import * as branchFacts from './branchFacts'
@@ -133,7 +133,8 @@ function appendLoan(bank: Bank, loan: Loan) {
 
 // IDs are book positions + 1, valid only in an append-only scope.
 // Zero ends a chain. Balance slots are independent of these temporary IDs.
-const loanLinks = defineTable({ site: Uint32Array, firm: Uint32Array })
+const loanLinks = defineTable({ site: Uint32Array, firm: Uint32Array, cell: Uint32Array })
+type LoanColumns = ReturnType<typeof bindLoan>['columns']
 type Chain = { first: number; last: number }
 type Firm = Chain & { cargo: number; debt: number | undefined }
 type Site = Chain & { merchant: number; firms: Map<string, Firm> }
@@ -141,6 +142,7 @@ type Branches = {
   book: Loan[]
   read: number
   links: ReturnType<typeof loanLinks.allocate>
+  columns?: LoanColumns
   sites: Map<string, Site>
 }
 // In TS monthly progression the only destructive book edit is service().
@@ -175,13 +177,14 @@ function loanIndex(bank: Bank) {
     index = resident.get(bank)
     if (index) branches.set(bank, index)
   }
-  if (!index || index.book !== book || index.read > book.length) {
+  const migrate = regionalBooks && !wasm?.world
+  if (!index || index.book !== book || index.read > book.length || !!index.columns !== !!migrate) {
     index = {
       book,
       read: 0,
       sites: new Map(),
       // ID zero is reserved. Allow new lines during clearing without
-      // copying both link columns on the very first append.
+      // copying the link columns on the very first append.
       links: loanLinks.allocate(book.length + 1 + Math.max(8, book.length >>> 3)),
     }
     branches.set(bank, index)
@@ -191,7 +194,6 @@ function loanIndex(bank: Bank) {
   if (book.length >= index.links.page.capacity)
     index.links = loanLinks.grow(index.links, 2 * book.length)
   const links = index.links.columns
-  const migrate = regionalBooks && !wasm?.world
   while (index.read < book.length) {
     const loan = book[index.read]
     const id = ++index.read
@@ -216,6 +218,8 @@ function loanIndex(bank: Bank) {
       // Append in the same order as a lazy rebuild. A changed balance
       // leaves the total dirty until a customer requests it.
       const row = bindLoan(bank, loan, firm)
+      index.columns ??= row.columns
+      links.cell[id] = row.id
       if (firm.debt !== undefined && countsForClient(loan)) {
         const balance = row.columns.balance[row.id]
         if (balance > 0) firm.debt += balance
@@ -282,12 +286,13 @@ export function clientDebt(bank: Bank | undefined, base: string) {
       const firm = site.firms.get(name)
       if (!firm) return
       if (firm.debt === undefined) {
-        const next = index.links.columns.firm
+        const { firm: next, cell } = index.links.columns
+        const balances = index.columns!.balance
         let total = 0
         for (let id = firm.first; id; id = next[id]) {
           const loan = index.book[id - 1]
           if (!countsForClient(loan)) continue
-          const balance = loanBalance(loan)
+          const balance = balances[cell[id]]
           if (balance > 0) total += balance
         }
         firm.debt = total
@@ -301,9 +306,12 @@ export function businessDebt(bank: Bank | undefined, base: string) {
   if (!bank?.book.length) return
   const balances = new Map<string, number>()
   const index = loanIndex(bank)
-  const next = index?.links.columns.site
+  const links = index?.links.columns
+  const next = links?.site
+  const amounts = index?.columns?.balance
   let id = index ? index.sites.get(base)?.first : 1
   while (id && id <= bank.book.length) {
+    const at = id
     const loan = bank.book[id - 1]
     id = next ? next[id] : id + 1
     if (
@@ -314,7 +322,7 @@ export function businessDebt(bank: Bank | undefined, base: string) {
       loan.home
     )
       continue
-    const balance = loanBalance(loan)
+    const balance = amounts ? amounts[links!.cell[at]] : loanBalance(loan)
     if (balance > 0)
       balances.set(loan.name, (balances.get(loan.name) ?? 0) + balance)
   }
@@ -611,13 +619,13 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
 
 // One quarterly payment on an operating business loan. Neither a deferral
 // nor a refinance transfers new cash or recognizes future profits as assets.
-function serviceFirm(x: Business, l: Loan, bank: Bank, row: ReturnType<typeof loanRow>) {
-  const missed = row ? row.columns.missed[row.id] : l.missed
-  const rate = row ? row.columns.rate[row.id] : l.rate
-  let balance = row ? row.columns.balance[row.id] : l.balance
+function serviceFirm(x: Business, l: Loan, bank: Bank, columns: LoanColumns | undefined, id: number) {
+  const missed = columns ? columns.missed[id] : l.missed
+  const rate = columns ? columns.rate[id] : l.rate
+  let balance = columns ? columns.balance[id] : l.balance
   const term = l.term ?? (l.bridge ? 4 : 16)
   const interest = balance * rate * quarter
-  const instalment = (row ? row.columns.principal[row.id] : l.principal) / term
+  const instalment = (columns ? columns.principal[id] : l.principal) / term
   const overdue = l.overdue ?? instalment * missed
   const due = Math.min(balance, instalment + overdue)
   // The monthly close has already deducted disbursed wages from reserves.
@@ -634,7 +642,7 @@ function serviceFirm(x: Business, l: Loan, bank: Bank, row: ReturnType<typeof lo
   x.reserves -= paid + principal
   bank.cash += paid + principal
   balance -= principal
-  setLoanBalance(l, balance, row)
+  setLoanBalance(l, balance)
   l.overdue = Math.max(0, due - principal)
   if (paid + 1e-9 >= interest && l.overdue <= 1e-9) {
     setLoanNumber(l, 'missed', 0)
@@ -815,21 +823,31 @@ function service(
   let count = 0
   bank.loans = 0
   const migrate = regionalBooks && !payments
-  for (const l of bank.book) {
-    const row = migrate ? bindLoan(bank, l) : loanRow(l)
+  // Use the indexed prefix in book order. Newly appended and acquired
+  // contracts join this bank's columns during this same pass.
+  const prior = migrate ? resident.get(bank) : undefined
+  const index = prior?.book === bank.book && prior.read <= bank.book.length ? prior : undefined
+  const cells = index?.links.columns.cell
+  const indexed = index?.read ?? 0
+  const table = index?.columns
+  for (let pos = 0; pos < bank.book.length; pos++) {
+    const l = bank.book[pos]
+    const row = pos < indexed ? undefined : migrate ? bindLoan(bank, l) : loanRow(l)
+    const columns = table ?? row?.columns
+    const id = pos < indexed ? cells![pos + 1] : row?.id ?? -1
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
-    const age = row ? ++row.columns.age[row.id] : ++l.age
+    const age = columns ? ++columns.age[id] : ++l.age
     if (l.operator || l.branch || l.company) {
       if (l.operator) serviceOperator(w, bank, l, payments)
       else if (l.branch) collectBranch(w, bank, l, quarter, payments)
       else if (payments) payments.company(l, bank)
       else serviceCompany(w, bank, l)
-      const balance = row ? row.columns.balance[row.id] : l.balance
+      const balance = columns ? columns.balance[id] : l.balance
       if (balance > 0) {
         bank.loans += balance
         bank.book[count++] = l
-      }
+      } else releaseLoan(l)
       continue
     }
     if (l.merchant !== undefined) {
@@ -860,11 +878,11 @@ function service(
           }
         } else setLoanNumber(l, 'missed', 0)
       }
-      const balance = row ? row.columns.balance[row.id] : l.balance
+      const balance = columns ? columns.balance[id] : l.balance
       if (balance > 0) {
         bank.loans += balance
         bank.book[count++] = l
-      }
+      } else releaseLoan(l)
       continue
     }
     if (l.home) {
@@ -872,20 +890,22 @@ function service(
         const sale = auctionHomes(b, loanBalance(l))
         bank.cash += sale
         bank.writeOff += loanBalance(l) - sale
+        releaseLoan(l)
       } else if (loanBalance(l) > 1e-9) {
         bank.loans += loanBalance(l)
         bank.book[count++] = l
-      }
+      } else releaseLoan(l)
       continue
     }
     if (l.cargo) {
       if (!collectCargo(b, x, l, bank, b && plan.get(b), payments)) {
         bank.writeOff += loanBalance(l)
         audit?.settle(l, loanBalance(l), true)
+        releaseLoan(l)
       } else if (loanBalance(l) > 1e-9) {
         bank.loans += loanBalance(l)
         bank.book[count++] = l
-      }
+      } else releaseLoan(l)
       continue
     }
     // Repayment starts when the factory opens.
@@ -900,13 +920,14 @@ function service(
     }
     if (!x || b.status === 'abandoned' || jobFields.stateCode(x) === jobFields.closedState) {
       bank.writeOff += loanBalance(l)
+      releaseLoan(l)
       continue
     }
     const surplus = payments
       ? payments.firm(x, l, bank)
-      : serviceFirm(x, l, bank, row)
-    const balance = row ? row.columns.balance[row.id] : l.balance
-    if ((row ? row.columns.missed[row.id] : l.missed) >= 4) {
+      : serviceFirm(x, l, bank, columns, id)
+    const balance = columns ? columns.balance[id] : l.balance
+    if ((columns ? columns.missed[id] : l.missed) >= 4) {
       bank.writeOff += balance
       if (l.pit && x.pit) {
         const left = Math.max(0, 1 - balance / Math.max(1e-9, x.pit.value))
@@ -931,6 +952,7 @@ function service(
         x.pit.value *= left
       }
       setLoanBalance(l, 0)
+      releaseLoan(l)
       if (!l.bridge && !l.pit)
         x.expansion = Math.max(
           b && x.pit?.pooled ? Math.min(x.expansion ?? 0, pitShare(b, x)) : 0,
@@ -940,7 +962,7 @@ function service(
       continue
     }
     bank.loans += balance
-    let stake = row ? row.columns.stake[row.id] : l.stake
+    let stake = columns ? columns.stake[id] : l.stake
     // Household participation receives a finite profit share, never
     // guaranteed redemption. It is outside the domestic bank balance sheet.
     if (l.foreign && stake > 0) {
@@ -968,10 +990,12 @@ function service(
       else if (owner.id !== b.ownerId) owner.bank!.foreign += stake
     }
     if (balance > 0 || stake > 0) bank.book[count++] = l
+    else releaseLoan(l)
   }
   if (count !== bank.book.length) {
     // A subsequent loan can restore the old length before the next query.
     resident.delete(bank)
+    branches?.delete(bank)
     bank.book.length = count
   }
   if (payments) return

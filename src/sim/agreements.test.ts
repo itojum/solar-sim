@@ -1,5 +1,5 @@
 import { exportWorld } from './worldSnapshot'
-import { exportOrder, orderNumber, orderRow } from './loanLedger'
+import { exportOrder, orderNumber, orderRow, setOrderNumber } from './loanLedger'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
 import { expect, it } from 'vitest'
 import {
@@ -324,4 +324,50 @@ it('reviews missed orders and renews the same indexed contract as a plain ledger
   withRegionalBooks(books, () => fillLocalOrder(w, terms, 12, 23))
   expect(orderNumber(terms, 'misses')).toBe(0)
   expect(exportOrder(terms)).toStrictEqual(reference)
+})
+
+it('reuses a retired ID only after delivery and keeps the live route order', () => {
+  const { w, a, b, i, terms, key } = pair()
+  const other = i + 1
+  b.plant!.used[other] = 100
+  placeOrder(w, a, b, other, 10, 20)
+  const second = w.agreements![lineKey(a, b, other)]
+  withRegionalBooks(new RegionalBooks(), () => {
+    dueAgreements(w)
+    const old = orderRow(terms)!
+    const id = old.id
+    terms.state = '終了'
+    terms.ended = w.day - 90
+    setOrderNumber(terms, 'inTransit', 1)
+    dueAgreements(w)
+    expect(w.agreements![key]).toBe(terms)
+    setOrderNumber(terms, 'inTransit', 0)
+    dueAgreements(w)
+    expect(orderRow(terms)).toBeUndefined()
+    placeOrder(w, a, b, i, 15, 21, 'spot')
+    const fresh = w.agreements![key]
+    expect(orderRow(fresh)!.id).toBe(id)
+    expect(old.id).toBe(-1)
+    setOrderNumber(terms, 'next', Infinity)
+    w.day = orderNumber(fresh, 'next')
+    const due = dueAgreements(w)
+    expect(due.indexOf(second)).toBeGreaterThanOrEqual(0)
+    expect(due.indexOf(fresh)).toBeGreaterThan(due.indexOf(second))
+    ordersByPort(w)
+    expect(orderNumber(fresh, 'misses')).toBe(1)
+  })
+})
+
+it('keeps a single contract table and stable live handles beyond its initial capacity', () => {
+  const { w, terms, key } = pair()
+  const copy = { ...terms }
+  w.agreements = { [key]: terms }
+  for (let i = 0; i < 150; i++) w.agreements['extra' + i] = { ...copy, quantity: i + 1 }
+  withRegionalBooks(new RegionalBooks(), () => dueAgreements(w))
+  const first = orderRow(terms)!
+  const last = orderRow(w.agreements.extra149)!
+  expect(first.columns).toBe(last.columns)
+  expect(first.columns.quantity.buffer).toBe(last.columns.interval.buffer)
+  expect(first.columns.quantity[first.id]).toBe(copy.quantity)
+  expect(first.columns.quantity[last.id]).toBe(150)
 })
