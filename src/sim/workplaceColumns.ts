@@ -44,7 +44,8 @@ function attach(target: object, row: Row, fields: PropertyDescriptorMap) {
       next.trainedLimit[row.id] = old.trainedLimit[previous.id]
       next.state[row.id] = old.state[previous.id]
     } else next.automation[row.id] = old.automation[previous.id]
-    next.present[row.id] |= old.present[previous.id]
+    // A replacement may carry only one side of the previous pair.
+    next.present[row.id] |= old.present[previous.id] & (fields === employment ? 7 : 8)
     ;(target as View)[position] = row
     return
   }
@@ -68,6 +69,12 @@ function attach(target: object, row: Row, fields: PropertyDescriptorMap) {
 }
 
 function detach(target: object, fields: PropertyDescriptorMap) {
+  // A shop can survive many equipment changes. Keep its property layout
+  // stable and move the surviving values off the released page.
+  if (Object.getOwnPropertyDescriptor(target, position)?.writable) {
+    attach(target, provisional(), fields)
+    return
+  }
   for (const key in fields) {
     if (Object.prototype.propertyIsEnumerable.call(target, key))
       Object.defineProperty(target, key, {

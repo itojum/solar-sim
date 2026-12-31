@@ -146,6 +146,8 @@ it('moves provisional columns into the shared row without changing save order', 
   expect(store.columns.workers[row.id]).toBe(12.25)
   expect(store.columns.automation[row.id]).toBe(8)
   store.release(row)
+  expect(workplaceRow(shop)!.columns).not.toBe(store.columns)
+  expect(Object.getOwnPropertyDescriptor(shop, 'workers')!.get).toBe(accessor)
   store.bind({ ...row, generation: 2 })
   expect(shop.workers).toBe(12.25)
   expect(levels.automation).toBe(8)
