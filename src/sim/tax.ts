@@ -2,6 +2,12 @@ import * as branchFacts from './branchFacts'
 import { operatingSites, workplaces } from './workplaces'
 import type { Base, World } from './types'
 import { YEAR } from './core'
+import { eligibleBidder, type Bidder, type AuctionCandidates } from './bonds'
+
+export type TaxAssessment = {
+  payments: Record<string, number>
+  bidders: AuctionCandidates
+}
 
 // Operating profit is the taxable surplus. A loss in one facility neither
 // generates a refund nor cancels a profitable neighbour's tax liability.
@@ -18,11 +24,14 @@ export function postWorkplaceAccounts(
   b: Base,
   payments: Record<string, number> | undefined,
   audit?: { payroll: number; commercial: number },
+  bidders?: AuctionCandidates,
 ) {
   if (!b.businesses) return
   const sites = payments ? operatingSites(b) : workplaces(b.businesses)
   let amount = 0
-  for (const { shop: facility, plot: p } of sites) {
+  const eligible: Bidder[] | undefined = bidders && []
+  for (const site of sites) {
+    const { shop: facility, plot: p } = site
     if (audit) facility.valueAdded = 0 - (facility.clientCost ?? 0)
     if (facility.state === '閉鎖') continue
     const profit = branchFacts.profit(facility)
@@ -30,6 +39,7 @@ export function postWorkplaceAccounts(
       audit.payroll += (facility.payroll ?? 0) * (YEAR / 30)
       audit.commercial += profit * (YEAR / 30)
     }
+    if (eligible && eligibleBidder(facility, profit)) eligible.push(site)
     if (!payments) continue
     let tax = corporateTax(profit)
     if (p && p.lots.length > 1 && (p.item === -1 || p.item >= 0)) {
@@ -46,6 +56,7 @@ export function postWorkplaceAccounts(
     facility.tax = tax
     amount += facility.tax
   }
+  if (bidders && eligible) bidders.set(b, eligible)
   if (payments) payments[b.ownerId] = (payments[b.ownerId] ?? 0) + amount
 }
 

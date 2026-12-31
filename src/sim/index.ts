@@ -280,7 +280,9 @@ function closeMonth(w: World, cycle: number) {
   }
   // Profits, ownership and plot results are final. Salvage and warrant
   // release do not change them before the budget consumes this closing.
-  const taxes = regionalBooks && !wasm?.world ? {} : undefined
+  const taxes = regionalBooks && !wasm?.world
+    ? { payments: {}, bidders: new Map() }
+    : undefined
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle, loans)

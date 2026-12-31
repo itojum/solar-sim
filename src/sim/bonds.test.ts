@@ -2,7 +2,8 @@ import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { closeBudget, mergeBudget, fiscalSnapshot } from './budget'
-import { openAuction, term } from './bonds'
+import { openAuction, term, type AuctionCandidates } from './bonds'
+import { postWorkplaceAccounts } from './tax'
 import { prepareHouseholds } from './households'
 import { YEAR } from './core'
 
@@ -49,6 +50,28 @@ function country() {
   }
   return { w, f, b, a, shop, groups, close }
 }
+
+it('keeps tax-order candidates but reads current balances and payroll at auction', () => {
+  const { w, f, b, shop } = country()
+  const shops = b.businesses!
+  shops.損失 = { ...shop, profit: -1 }
+  shops.閉鎖 = { ...shop, state: '閉鎖' }
+  shops.給与支払 = { ...shop, payroll: 0 }
+  shops.休止 = { ...shop, state: '休止' }
+  shops.滞納 = { ...shop, arrears: 1 }
+  shops.入金 = { ...shop, reserves: 0 }
+  const bidders: AuctionCandidates = new Map()
+  postWorkplaceAccounts(b, {}, undefined, bidders)
+  expect(bidders.get(b)!.map(row => row.name)).toEqual(['製造業', '給与支払', '入金'])
+  shops.給与支払.payroll = 50
+  shops.入金.reserves = 120
+  const inspect = (candidates?: AuctionCandidates) =>
+    openAuction(w, f, [b], 1000, 100, 0, false, 0.1, candidates)
+  const auction = inspect(bidders)
+  expect(auction).toEqual(inspect())
+  expect(auction.investors.filter(x => x.owner.key.startsWith('C/')).map(x => x.owner.key))
+    .toEqual(['C/b0/製造業', 'C/b0/入金'])
+})
 
 it('pays every investor from the same ledger that funds the auction and keeps reserves separate', () => {
   const { w, close, b, shop, groups } = country()
