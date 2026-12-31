@@ -39,7 +39,7 @@ import type { Base, Business, World } from './types'
 import { enterprises, factoryItems } from './factories'
 import { normal, products } from './products'
 import { incomeRate } from './tax'
-import { isService, serviceWork, prepareServices, supplies } from './services'
+import { isService, serviceWork, prepareServices, supplies, type Service } from './services'
 
 // Share realized surplus with scarce crews. Quote one more shift against
 // existing earnings; the ordinary payroll and arrears checks still apply.
@@ -644,10 +644,20 @@ type Roster = {
   factories: string[]
   facilities: string[]
   active: Set<string>
-  posts: { name: string; factory: boolean; slot?: number }[]
+  posts: {
+    name: string
+    factory: boolean
+    slot?: number
+    serviceName?: Service
+    school: boolean
+    office: boolean
+    basic: boolean
+  }[]
+  rows?: ReturnType<typeof workplaces>
+  inactive: Business[]
 }
 const rosters = new WeakMap<Base, Roster>()
-function roster(b: Base) {
+function roster(b: Base): Roster {
   const names = enterprises(b)
   const previous = rosters.get(b)
   if (
@@ -668,9 +678,19 @@ function roster(b: Base) {
   const factory = new Set(factories)
   const posts = Array.from(active, (name) => {
     const slot = facilities.indexOf(name)
-    return { name, factory: factory.has(name), slot: slot < 0 ? undefined : slot }
+    const school = academic(name)
+    const serviceName = isService(name) ? name : undefined
+    return {
+      name,
+      factory: factory.has(name),
+      slot: slot < 0 ? undefined : slot,
+      school,
+      serviceName,
+      office: desk.has(name),
+      basic: !school && !serviceName && basicItems(name).length > 0,
+    }
   })
-  const current = { names, factories, facilities, active, posts }
+  const current: Roster = { names, factories, facilities, active, posts, inactive: [] }
   rosters.set(b, current)
   return current
 }
@@ -700,18 +720,26 @@ function prepareOffers(
   const protectedJobs = employmentProtected(b)
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
-  const { active, posts } = roster(b)
+  const list = roster(b)
+  const { active, posts, inactive } = list
   const live = engine?.world
   const rows = live && marketRows(b, force, hours, scale, reference, premium)
-  for (const { name, shop: x } of workplaces(books)) {
-    if (!active.has(name)) {
-      x.departures = x.workers ?? 0
-      x.hired = x.disbursed = 0
-      x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
-    }
+  // A different roster starts with no rows. Even with the same roster,
+  // workplaces replaces its array on a rename, reorder or shop replacement.
+  const current = workplaces(books)
+  if (list.rows !== current) {
+    list.rows = current
+    inactive.length = 0
+    for (const { name, shop } of current)
+      if (!active.has(name)) inactive.push(shop)
+  }
+  for (const x of inactive) {
+    x.departures = x.workers ?? 0
+    x.hired = x.disbursed = 0
+    x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
   }
   const scratch = branchFacts.scratch()
-  for (const { name, factory, slot } of posts) {
+  for (const { name, factory, slot, serviceName, school, office, basic } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
@@ -722,8 +750,7 @@ function prepareOffers(
       newHire: true,
       reason: '初回決算待ち',
     }))
-    const service = isService(name)
-    const school = academic(name)
+    const service = serviceName !== undefined
     const gear = b.equipment?.[name]
     let level = school
       ? 1
@@ -732,7 +759,7 @@ function prepareOffers(
           ? 2
           : 1
         : (gear?.levels.automation ?? automation)
-    if (!school && !service && basicItems(name).length) {
+    if (basic) {
       x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
       if (x.manualShift) level = 1
     }
@@ -761,7 +788,7 @@ function prepareOffers(
     const tools = name === '農場' ? Math.cbrt(output) : output
     const scope =
       service && tools > 1
-        ? Math.min(systemScope(tools), b.serviceMarket?.[name]?.quality ?? 1)
+        ? Math.min(systemScope(tools), b.serviceMarket?.[serviceName]?.quality ?? 1)
         : tools
     x.method =
       name === 'オフィス'
@@ -868,7 +895,7 @@ function prepareOffers(
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
     if (school && x.state === '休止') x.state = '稼働'
-    const visits = service ? serviceWork(b, name, reference, hours) : undefined
+    const visits = service ? serviceWork(b, serviceName, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
     x.openings = planPositions(b, name, x, hours, force, level, school, slot, tasks)
@@ -938,7 +965,7 @@ function prepareOffers(
       reputation: 0,
       share: 0,
     })
-    bid.office = desk.has(name)
+    bid.office = office
     bid.shareService = shareService
     bid.shiftWage = shiftWage
     bid.retained = retained
