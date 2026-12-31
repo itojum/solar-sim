@@ -49,18 +49,20 @@ export function laborEfficiencyAt(
   // supervise at most one additional station, even in an advanced plant.
   // Regional production supplies the physical site's line. A separate
   // query against the pooled market must use the firm's opening share.
+  const machine = jobFields.machineFor(gear, jobs)
+  const tools = jobFields.toolLevelAt(gear, machine)
   const automated = x.manualShift
     ? 0
     : automationRate(
         name,
-        jobFields.automation(gear?.levels) ?? b.labor.automation,
+        jobFields.automationAt(gear, machine) ?? b.labor.automation,
         line || x.robots || !row ? x.robots?.share : row.columns.robotShare[row.id],
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
-    throughputAt(b, name) *
+    throughputAt(b, name, line && line.gear !== b.equipment?.[name] ? undefined : tools ?? null) *
     lines *
-    serviceProductivity(x.serviceCoverage, jobFields.toolLevel(gear)) *
+    serviceProductivity(x.serviceCoverage, tools) *
     (1 - (x.strike ?? 0)) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     utilization
