@@ -20,10 +20,10 @@ on:
         default: '2026,0,1,3'
         type: string
       mode:
-        description: TS・SoA比較（worker 両版非同期、sync 両版同期、parallel 同一版の同期→非同期、paired 両版×同期・非同期10年、direct 旧直接進行の診断）
+        description: TS・SoA比較（worker 両版非同期、sync 両版同期、parallel 同一版の同期→非同期、詳細診断はsync）
         type: choice
         default: worker
-        options: [worker, sync, parallel, paired, direct]
+        options: [worker, sync, parallel]
       allow_changes:
         description: 経済モデル変更時のみ月別指標・最終世界の差を報告に留める（worker、sync）
         default: false
@@ -61,7 +61,7 @@ jobs:
     outputs:
       base: ${{ steps.base.outputs.commit }}
       head: ${{ steps.head.outputs.commit }}
-      monthly: ${{ steps.diff.outputs.monthly }}
+      brief: ${{ steps.diff.outputs.brief }}
       changed: ${{ steps.diff.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
@@ -87,12 +87,9 @@ jobs:
           HEAD_SHA: ${{ steps.head.outputs.commit }}
           ZIG: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
+          if [[ ! "$MODE" =~ ^(worker|sync|parallel)$ ]]; then exit 1; fi
           if [[ "$ZIG" = true && ( "$MODE" != worker || "$YEARS" != 200 ) ]]; then
             echo "::error::Wasm実験はTS比較の選択を既定のままにして200年を指定してください"
-            exit 1
-          fi
-          if [[ "$MODE" = paired && "$YEARS" != 10 ]]; then
-            echo "::error::両版の同期・非同期を測るpairedは10年専用です"
             exit 1
           fi
           if [[ "$MODE" = parallel && "$BASE_SHA" != "$HEAD_SHA" ]]; then
@@ -103,13 +100,13 @@ jobs:
             echo "::error::経済変化の許容はworkerとsync専用です"
             exit 1
           fi
-          if [[ "$ZIG" != true && "$MODE" != direct ]]; then echo "monthly=true" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$ZIG" != true && "$MODE" != sync ]]; then echo "brief=true" >> "$GITHUB_OUTPUT"; fi
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
           files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
             src/sim 'src/worker/monthly*.ts' src/data src/orbit src/wasm scripts/zig.mjs 'tsconfig*.json' package.json package-lock.json .nvmrc \
             ':(exclude)*.test.*' ':(exclude)*.md')
-          if [[ -z "$files" && "$ZIG" != true && "$MODE" != parallel && "$MODE" != paired ]]; then
+          if [[ -z "$files" && "$ZIG" != true && "$MODE" != parallel ]]; then
             echo "計算コードと設定に差がないため、計測を省略しました。" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -119,7 +116,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.changes.outputs.monthly == 'true' && inputs.years == '200' && 45 || 20 }}
+    timeout-minutes: ${{ inputs.years == '200' && 45 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -182,7 +179,7 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
           MODE: ${{ inputs.mode }}
-          MONTHLY: ${{ needs.changes.outputs.monthly }}
+          BRIEF: ${{ needs.changes.outputs.brief }}
           ALLOW_CHANGES: ${{ inputs.allow_changes }}
           RESIDENT: ${{ inputs.resident }}
           WASM: ${{ inputs.wasm }}
@@ -192,7 +189,7 @@ jobs:
           report="$GITHUB_STEP_SUMMARY"
           if [ "$YEARS" = 200 ]; then
             options=(--rounds 1 --together --output bench-stats.json)
-            if [ "$MONTHLY" = true ]; then
+            if [ "$BRIEF" = true ]; then
               options=(--rounds 1 --together)
             else
               report=bench-report.md
@@ -209,7 +206,7 @@ jobs:
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
           } | tee "$report"
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.years == '200' && needs.changes.outputs.monthly != 'true' }}
+        if: ${{ inputs.years == '200' && needs.changes.outputs.brief != 'true' }}
         with:
           name: bench-stats-${{ matrix.seeds }}
           path: |
@@ -219,7 +216,7 @@ jobs:
 
   summary:
     needs: [changes, bench]
-    if: ${{ !cancelled() && needs.changes.outputs.monthly != 'true' && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.changes.outputs.brief != 'true' && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
