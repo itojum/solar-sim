@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { exportWorld } from './branchLedger'
+import { exportWorld } from './worldSnapshot'
 import {
   PopulationColumns,
   exportPopulation,

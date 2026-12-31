@@ -1,4 +1,4 @@
-import { exportWorld } from './branchLedger'
+import { exportWorld } from './worldSnapshot'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
 import { exportBank, exportLoan, loanBalance, setLoanBalance } from './loanLedger'
 import { material } from './materialId'

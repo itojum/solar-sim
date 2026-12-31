@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { exportShop, exportWorld } from '../sim/branchLedger'
+import { exportShop } from '../sim/branchLedger'
+import { exportWorld } from '../sim/worldSnapshot'
 import { layOutBusiness, layOutWorld } from '../sim/shapes'
 import { workplaceData } from '../sim/skillSnapshot'
 import type { Base, Business, World } from '../sim/types'

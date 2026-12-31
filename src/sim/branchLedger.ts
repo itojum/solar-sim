@@ -1,10 +1,6 @@
-import { exportShips } from './shipColumns'
-import { exportBank, exportOrder } from './loanLedger'
-import { exportEquipment, restoreEmployment, workplaceRow } from './workplaceColumns'
-import { exportPopulation } from './populationColumns'
-import { exportPlant } from './productionTable'
+import { restoreEmployment, workplaceRow } from './workplaceColumns'
 import { defineTable } from '../storage/soa'
-import type { Business, World } from './types'
+import type { Business } from './types'
 import type { Branch } from './firmBranches'
 
 export const facts = defineTable({
@@ -70,60 +66,6 @@ export function exportShop(shop: Business) {
   if (branchRow(shop)) copy.regionalRow = undefined
   restoreEmployment(shop, copy)
   return materialize(shop, copy)
-}
-
-export function exportWorld(world: World) {
-  const bases = { ...world.bases }
-  for (const id in bases) {
-    const base = exportPopulation(bases[id])
-    bases[id] = base
-    if (base.plant?.inputs instanceof Float64Array)
-      bases[id] = { ...base, plant: exportPlant(base.plant) }
-    if (base.equipment) {
-      let equipment: typeof base.equipment | undefined
-      for (const name in base.equipment) {
-        const gear = base.equipment[name]
-        const saved = exportEquipment(gear)
-        if (saved === gear) continue
-        equipment ??= { ...base.equipment }
-        equipment[name] = saved
-      }
-      if (equipment) bases[id] = { ...bases[id], equipment }
-    }
-    const shops = base.businesses
-    if (!shops) continue
-    let copy: typeof shops | undefined
-    for (const key in shops) {
-      const shop = shops[key]
-      if (!branchRow(shop) && !workplaceRow(shop)) continue
-      copy ??= { ...shops }
-      copy[key] = exportShop(shop)
-    }
-    if (copy) bases[id] = { ...bases[id], businesses: copy }
-  }
-  const factions = { ...world.factions }
-  for (const id in factions) {
-    const f = factions[id]
-    if (f.bank) factions[id] = { ...f, bank: exportBank(f.bank) }
-    if (!f.tradeWindow?.some((row) => row.made instanceof Float64Array)) continue
-    factions[id] = {
-      ...factions[id],
-      tradeWindow: f.tradeWindow.map((row) => ({
-        ...row,
-        incoming: Array.from(row.incoming),
-        made: Array.from(row.made),
-        used: Array.from(row.used),
-      })),
-    }
-  }
-  const saved = { ...world, bases, factions }
-  if (world.ships) saved.ships = exportShips(world.ships)
-  if (world.agreements) {
-    const agreements = { ...world.agreements }
-    for (const key in agreements) agreements[key] = exportOrder(agreements[key])
-    saved.agreements = agreements
-  }
-  return saved
 }
 
 export class BranchLedger {

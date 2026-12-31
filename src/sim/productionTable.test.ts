@@ -3,7 +3,7 @@ import { coldWorld } from './index'
 import { surfaceStores } from './region'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
 import { distributeProduction, openDistrict } from './regionalProduction'
-import { exportWorld } from './branchLedger'
+import { exportWorld } from './worldSnapshot'
 import { regionalCapacity } from './products'
 
 it('uses one site by product table from opening to production and allocation', () => {

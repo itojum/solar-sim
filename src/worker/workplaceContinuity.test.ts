@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { exportWorld } from '../sim/branchLedger'
+import { exportWorld } from '../sim/worldSnapshot'
 import { automation, exportEquipment, workers } from '../sim/workplaceColumns'
 import type { Equipment } from '../sim/methods'
 import { closeRegions, regionalBooks } from '../sim/regionalBooks'

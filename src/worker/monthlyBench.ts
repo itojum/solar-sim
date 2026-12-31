@@ -3,5 +3,5 @@
 export * from '../sim'
 export { Monthly } from './monthly'
 export { closeRegions, regionalBooks, transfers } from '../sim/regionalBooks'
-export { exportWorld } from '../sim/branchLedger'
+export { exportWorld } from '../sim/worldSnapshot'
 export { workers as staffAt, state as businessState } from '../sim/workplaceColumns'

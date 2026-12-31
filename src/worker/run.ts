@@ -1,6 +1,7 @@
 import { exportBank } from '../sim/loanLedger'
 import { exportOccupations } from '../sim/populationColumns'
-import { exportShop, exportWorld } from '../sim/branchLedger'
+import { exportShop } from '../sim/branchLedger'
+import { exportWorld } from '../sim/worldSnapshot'
 import { engine } from '../wasm/engine'
 import { startMonthly, type Monthly } from './monthly'
 import { displayPlant } from '../wasm/state'

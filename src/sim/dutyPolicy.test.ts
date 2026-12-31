@@ -1,4 +1,4 @@
-import { exportWorld } from './branchLedger'
+import { exportWorld } from './worldSnapshot'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
 import { collectTradePeriod } from './dutyPolicy'
 import { it, expect } from 'vitest'

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { pathReceiver, pathSender } from '../worker/flightPaths'
-import { exportWorld } from './branchLedger'
+import { exportWorld } from './worldSnapshot'
 import { empty } from './core'
 import { coldWorld } from './index'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
