@@ -1,3 +1,4 @@
+import { FirmDecisions } from './firmDecisions'
 import { it, expect } from 'vitest'
 import { openDistrict } from './regionalProduction'
 import { prepareRegionalFirms } from './regionalFirms'
@@ -249,4 +250,32 @@ it('bridges one remote supply journey without postponing expiry or double-paying
   w.day += 360
   b.distance = 4000
   expect(utilityBid({ world: w }, b, f, x, 0)?.contract.until).toBe(w.day + 960)
+})
+
+it('prices regional standby pay and minimum production from the decision row', () => {
+  const { w, b, p, f, x } = fixture()
+  const name = b.facilities[0].type
+  const decisions = new FirmDecisions([name], b.businesses!)
+  const account = decisions.account(0)
+  account.state = x.state
+  const a = decisions.columns
+  a.profit[0] = -10
+  a.losses[0] = 8
+  a.workers[0] = 10
+  a.payroll[0] = 6
+  a.rate[0] = 0.35
+  b.labor = undefined
+  const contract = utilityBid({ world: w }, b, f, account, 0)!.contract
+  expect(contract.minimumRate).toBeGreaterThan(0)
+  const need = contract.requirement
+  b.stock.water = 0.6 * need
+  b.reserves.water = 10 * need
+  p.made[0] = 0.2
+  const supply = { day: w.day + 24, quantity: need }
+  const book = { world: w, inbound: new Map([[b.id, [supply]]]) }
+  expect(utilityBid(book, b, f, account, 0)?.contract).toMatchObject({
+    kind: '待機',
+    request: 3,
+    minimumRate: 0.35,
+  })
 })
