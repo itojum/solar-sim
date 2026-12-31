@@ -1,3 +1,4 @@
+import { defineTable } from '../storage/soa'
 import * as branchFacts from './branchFacts'
 import { quote, reservePurchase, collectMerchant } from './shippingCreditWasm'
 import {
@@ -119,16 +120,17 @@ export type Bank = {
   book: Loan[]
   cash: number
 }
-// Production and market clearing only append loans. Keep live references
-// in ledger order: balances change on every settlement.
-// Discard the index before quarterly write-offs, mergers or a save reload.
+// IDs are book positions + 1, valid only in an append-only scope.
+// Zero ends a chain. Balances and delinquency always live in the book.
+const loanLinks = defineTable({ site: Uint32Array, firm: Uint32Array })
+type Chain = { first: number; last: number }
+type Firm = Chain & { cargo: number }
+type Site = Chain & { merchant: number; firms: Map<string, Firm> }
 type Branches = {
-  siteRead: number
-  merchantRead: number
-  cargoRead: number
-  sites?: Map<string, Loan[]>
-  merchants?: Map<string, Loan>
-  cargo?: Map<string, Map<string, Loan>>
+  book: Loan[]
+  read: number
+  links: ReturnType<typeof loanLinks.allocate>
+  sites: Map<string, Site>
 }
 let branches: Map<Bank, Branches> | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
@@ -147,52 +149,93 @@ export function withLoanIndex<T>(run: () => T, w?: World) {
 
 function loanIndex(bank: Bank) {
   const book = bank.book
-  // For a handful of contracts, a linear scan beats building a second table.
-  if (!branches || book.length <= 24) return
+  if (!branches || !book.length) return
   let index = branches.get(bank)
-  if (!index) {
-    index = { siteRead: 0, merchantRead: 0, cargoRead: 0 }
+  if (!index || index.book !== book || index.read > book.length) {
+    index = {
+      book,
+      read: 0,
+      sites: new Map(),
+      links: loanLinks.allocate(book.length + 1),
+    }
     branches.set(bank, index)
+  }
+  if (index.read === book.length) return index
+  if (book.length >= index.links.page.capacity)
+    index.links = loanLinks.grow(index.links, 2 * book.length)
+  const links = index.links.columns
+  while (index.read < book.length) {
+    const loan = book[index.read]
+    const id = ++index.read
+    let site = index.sites.get(loan.base)
+    if (!site) {
+      site = { first: id, last: id, merchant: 0, firms: new Map() }
+      index.sites.set(loan.base, site)
+    } else {
+      links.site[site.last] = id
+      site.last = id
+    }
+    if (loan.merchant !== undefined && !site.merchant) site.merchant = id
+    let firm = site.firms.get(loan.name)
+    if (!firm) {
+      firm = { first: id, last: id, cargo: 0 }
+      site.firms.set(loan.name, firm)
+    } else {
+      links.firm[firm.last] = id
+      firm.last = id
+    }
+    if (loan.cargo && !loan.pit && !firm.cargo) firm.cargo = id
   }
   return index
 }
 
-// Trading mostly needs merchant lines, production mostly needs workplaces.
-// Each index reads only the appends since its own previous lookup.
-function localLoans(bank: Bank, base: string) {
+// Outside a batch there is no index to maintain. Use the same predicate
+// on the book, including the site and name checks, in either path.
+function findLoan(bank: Bank, base: string, match: (loan: Loan) => boolean) {
   const index = loanIndex(bank)
-  if (!index) return bank.book
-  const sites = (index.sites ??= new Map<string, Loan[]>())
-  while (index.siteRead < bank.book.length) {
-    const loan = bank.book[index.siteRead++]
-    const list = sites.get(loan.base)
-    if (list) list.push(loan)
-    else sites.set(loan.base, [loan])
+  if (!index) return bank.book.find(match)
+  const next = index.links.columns.site
+  for (let id = index.sites.get(base)?.first; id; id = next[id]) {
+    const loan = bank.book[id - 1]
+    if (match(loan)) return loan
   }
-  return sites.get(base) ?? []
+}
+
+function* firmLoans(bank: Bank, base: string, name: string) {
+  const index = loanIndex(bank)
+  if (!index) {
+    for (const loan of bank.book)
+      if (loan.base === base && loan.name === name) yield loan
+    return
+  }
+  const next = index.links.columns.firm
+  for (
+    let id = index.sites.get(base)?.firms.get(name)?.first;
+    id;
+    id = next[id]
+  )
+    yield bank.book[id - 1]
 }
 
 export function merchantLoan(bank: Bank, base: string) {
   const index = loanIndex(bank)
-  if (!index) {
-    for (const l of bank.book)
-      if (l.base === base && l.merchant !== undefined) return l
-    return
+  if (index) {
+    const id = index.sites.get(base)?.merchant
+    return id ? bank.book[id - 1] : undefined
   }
-  const merchants = (index.merchants ??= new Map<string, Loan>())
-  while (index.merchantRead < bank.book.length) {
-    const loan = bank.book[index.merchantRead++]
-    // Preserve the first matching line, including a zero principal.
-    if (loan.merchant !== undefined && !merchants.has(loan.base))
-      merchants.set(loan.base, loan)
-  }
-  return merchants.get(base)
+  for (const l of bank.book)
+    if (l.base === base && l.merchant !== undefined) return l
 }
 
 export function businessDebt(bank: Bank | undefined, base: string) {
   if (!bank?.book.length) return
   const balances = new Map<string, number>()
-  for (const loan of localLoans(bank, base))
+  const index = loanIndex(bank)
+  const next = index?.links.columns.site
+  let id = index ? index.sites.get(base)?.first : 1
+  while (id && id <= bank.book.length) {
+    const loan = bank.book[id - 1]
+    id = next ? next[id] : id + 1
     if (
       loan.base === base &&
       !loan.operator &&
@@ -202,6 +245,7 @@ export function businessDebt(bank: Bank | undefined, base: string) {
       loan.balance > 0
     )
       balances.set(loan.name, (balances.get(loan.name) ?? 0) + loan.balance)
+  }
   return balances
 }
 
@@ -891,7 +935,9 @@ function successor(w: World, id: string) {
 function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
   const trend = branchFacts.earningsTrend(x)
   if (
-    localLoans(bank, b.id).some(
+    findLoan(
+      bank,
+      b.id,
       (l) => l.base === b.id && l.name === name && l.missed > 0,
     )
   )
@@ -1013,7 +1059,9 @@ function bridgePayroll(
   )
   if (
     amount < 0.5 * claim ||
-    localLoans(bank, b.id).some(
+    findLoan(
+      bank,
+      b.id,
       (l) => !l.cargo && !l.pit && l.base === b.id && l.name === name,
     )
   )
@@ -1041,8 +1089,7 @@ function bridgePayroll(
 export function inventoryDebt(bank: Bank, b: Base, name: string) {
   let missed = false
   let ordinary = false
-  for (const l of localLoans(bank, b.id)) {
-    if (l.base !== b.id || l.name !== name) continue
+  for (const l of firmLoans(bank, b.id, name)) {
     if (l.missed > 0) missed = true
     if (!l.cargo && !l.pit) ordinary = true
   }
@@ -1314,7 +1361,7 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
 
 // One running loan per borrower at a site. New instalments add to it.
 function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
-  return draw(f, localLoans(f.bank!, fresh.base).find(find), fresh)
+  return draw(f, findLoan(f.bank!, fresh.base, find), fresh)
 }
 
 function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
@@ -1400,8 +1447,8 @@ export function recoveryLoan(
 
   let exposure = 0
   let available = 3 * (expected - corporateTax(expected))
-  for (const l of localLoans(bank, b.id)) {
-    if (l.base !== b.id || l.name !== name || !l.balance) continue
+  for (const l of firmLoans(bank, b.id, name)) {
+    if (!l.balance) continue
     if (l.bridge || l.missed || l.overdue) return decline
     exposure += l.balance
     available -= l.balance * l.rate * quarter
@@ -1632,7 +1679,7 @@ export function settlePurchaseLoan(
 export function homeCredit(b: Base, f: Faction) {
   const bank = f.bank
   if (!bank || bank.crisis) return 0
-  const old = localLoans(bank, b.id).find((l) => l.home && l.base === b.id)
+  const old = findLoan(bank, b.id, (l) => !!l.home && l.base === b.id)
   if (old?.missed) return 0
   let income = 0
   for (const g of b.households?.groups ?? [])
@@ -1676,9 +1723,8 @@ export function projectCredit(
   )
     return 0
   let outstanding = 0
-  for (const l of localLoans(bank, b.id)) {
-    if (l.home || l.cargo || l.pit || l.base !== b.id || l.name !== name)
-      continue
+  for (const l of firmLoans(bank, b.id, name)) {
+    if (l.home || l.cargo || l.pit) continue
     if (l.bridge || l.missed) return 0
     outstanding += l.balance
   }
@@ -1689,7 +1735,7 @@ const ownPit = (b: Base, name: string) => (l: Loan) =>
 export function pitCredit(b: Base, f: Faction, name: string) {
   const bank = f.bank
   if (!bank || bank.crisis) return 0
-  const old = localLoans(bank, b.id).find(ownPit(b, name))
+  const old = findLoan(bank, b.id, ownPit(b, name))
   if (old?.missed) return 0
   return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
 }
@@ -1870,22 +1916,11 @@ export function fundUntilPayment(b: Base, f: Faction) {
   }
 }
 
-// Preserve the first cargo line at each workplace in ledger order.
-function indexCargo(cargo: Map<string, Map<string, Loan>>, loan: Loan) {
-  if (!loan.cargo || loan.pit) return
-  let firms = cargo.get(loan.base)
-  if (!firms) cargo.set(loan.base, (firms = new Map()))
-  if (!firms.has(loan.name)) firms.set(loan.name, loan)
-}
-
-// A small or unindexed loan book includes other ports' contracts.
 function cargoLoan(bank: Bank, b: Base, name: string) {
   const index = loanIndex(bank)
   if (index) {
-    const cargo = (index.cargo ??= new Map<string, Map<string, Loan>>())
-    while (index.cargoRead < bank.book.length)
-      indexCargo(cargo, bank.book[index.cargoRead++])
-    return cargo.get(b.id)?.get(name)
+    const id = index.sites.get(b.id)?.firms.get(name)?.cargo
+    return id ? bank.book[id - 1] : undefined
   }
   for (const l of bank.book)
     if (l.cargo && !l.pit && l.base === b.id && l.name === name) return l
@@ -1900,7 +1935,9 @@ export function cargoContext(w: World) {
     cargoLoan,
     splitGoods,
     delinquent(bank: Bank, b: Base, name: string) {
-      return localLoans(bank, b.id).some(
+      return !!findLoan(
+        bank,
+        b.id,
         (l) => l.base === b.id && l.name === name && l.missed > 0,
       )
     },
