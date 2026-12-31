@@ -1,3 +1,4 @@
+import * as jobFields from './workplaceColumns'
 import { plannedSkill } from './skillPlans'
 import { currentSkills } from './skillSnapshot'
 import { engine as wasm } from '../wasm/engine'
@@ -466,7 +467,7 @@ export function ordersFor(
     // only when local providers have actually adopted them.
     const access = Math.min(
       1,
-      Math.max(0, (b.equipment?.情報通信?.procedures ?? 1) - 1),
+      Math.max(0, (jobFields.procedureLevel(b.equipment?.情報通信) ?? 1) - 1),
     )
     const services = Math.min(
       standardBill +

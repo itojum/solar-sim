@@ -103,7 +103,7 @@ export function reserveClients(
     const equipment = capital ? capital.machines + capital.digital : 0
     const assets =
       equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
-    const tools = gear?.tools ?? 2
+    const tools = jobFields.toolLevel(gear) ?? 2
     // Subscription and technology transfer are distinct recurring services.
     // The research itself has already been paid for by the academy.
     const software =

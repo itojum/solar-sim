@@ -284,7 +284,7 @@ function calculateCost(
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation =
     factor * 0.034 * (1 + 0.05 * (efficiencyGrade(automation) - 1))
-  const cluster = name && i >= 15 ? (gear?.cluster ?? 0) : 0
+  const cluster = name && i >= 15 ? jobFields.clusterStrength(gear) : 0
   const processing =
     factor * (item.hazard ? 0.041 : 0.027) * (1 - 0.35 * cluster)
   // Lost machine time and rejected batches burden each usable unit. Physical
@@ -369,7 +369,7 @@ export function prepareCosts(
     c.damage[i] = b.damage
     c.maintenancePaid[i] = b.maintenancePaid ?? 1
     c.hazard[i] = item.hazard ? 1 : 0
-    c.cluster[i] = name && i >= 15 ? (gear?.cluster ?? 0) : 0
+    c.cluster[i] = name && i >= 15 ? jobFields.clusterStrength(gear) : 0
     c.spoilage[i] = item.spoilage
   }
 }

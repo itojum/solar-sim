@@ -58,8 +58,8 @@ export function learnCluster(
   const supply = links ? local / links : 0
   const target =
     depth * (0.45 + 0.35 * supply + 0.2 * Math.min(1, lines / 1500))
-  const old = gear.cluster ?? 0
-  gear.cluster = old + (target - old) * (target > old ? 0.035 : 0.015)
+  const old = jobFields.clusterStrength(gear)
+  jobFields.setEquipment(gear, 'cluster', old + (target - old) * (target > old ? 0.035 : 0.015))
 }
 
 // Per-closing scratch. Companies bid only for replacements they can pay

@@ -34,7 +34,7 @@ export const toolOutput = [0.25, 0.5, 1, 1.5, 2.5, 4]
 export function toolsAt(
   b: Base,
   name: string,
-  level: ToolLevel | null | undefined = b.equipment?.[name]?.tools,
+  level: ToolLevel | null | undefined = jobFields.toolLevel(b.equipment?.[name]),
 ) {
   if (level == null) return 1
   const potential = name === '農場' ? farmOutput[level] : toolOutput[level]
@@ -56,7 +56,7 @@ export function throughputAt(b: Base, name: string) {
 // A missing sector contributes the standard productivity of one.
 export function openingEarnings(b: Base) {
   if (b.kind !== 'city' || !b.equipment) return 1
-  const line = b.factories?.find((name) => b.equipment?.[name]?.tools != null)
+  const line = b.factories?.find((name) => jobFields.toolLevel(b.equipment?.[name]) != null)
   const processing = line ? toolsAt(b, line) : 1
   const farm = toolsAt(b, '農場')
   const offices = toolsAt(b, '情報通信')

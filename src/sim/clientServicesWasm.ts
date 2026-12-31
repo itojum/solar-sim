@@ -79,7 +79,7 @@ export function reserveMarkets(live: Live, w: World, bases: Base[]) {
             c?.digital ?? 0,
             c?.structure ?? 0,
             c?.transport ?? 0,
-            gear?.tools ?? 2,
+            jobFields.toolLevel(gear) ?? 2,
             x.advanced ?? 0,
             x.float ?? 0,
             debt?.get(name) ?? 0,

@@ -594,9 +594,10 @@ export function recruit(b: Base, automation: number, companies?: World['companie
       : employment ? employment.columns.workers[employment.id] : (shop.workers ?? 0)
     if (!n) continue
     trained += n * (efficiencyGrade(jobFields.automation(gear?.levels) ?? 1) - 1)
-    if (gear?.tools != null)
+    const tools = jobFields.toolLevel(gear)
+    if (tools != null)
       logTools +=
-        n * Math.log(toolsAt(b, name, gear.tools) * throughput(b, name))
+        n * Math.log(toolsAt(b, name, tools) * throughput(b, name))
     occupied += n
   }
   // Index reservation pay to both essentials and the broad consumer basket.
@@ -846,7 +847,7 @@ function prepareOffers(
     // Operators compete on what the installed machines can deliver.
     // Offices can bid for premium work only if households ordered it.
     // Farm wage offers absorb one third of the log change in area per worker.
-    const output = toolsAt(b, name, gear?.tools ?? null)
+    const output = toolsAt(b, name, jobFields.toolLevel(gear) ?? null)
     const tools = name === '農場' ? Math.cbrt(output) : output
     const scope =
       service && tools > 1

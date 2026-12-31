@@ -197,3 +197,31 @@ it('keeps inventory, prices and costs in the site rows across openings and saves
     expect(columns.stock[15]).toBe(9)
   })
 })
+
+it('keeps sales, grades and export orders in the same product page through reordering and saving', () => {
+  const w = coldWorld(2026)
+  const sites = surfaceStores(w, 'f0', 'earth').slice(0, 2)
+  const q = sites[0].plant!
+  const fields = [
+    'openingStock', 'quality', 'outputGrade', 'inputGrade', 'salePrice',
+    'spoiled', 'inquiries', 'netback', 'afloat',
+  ] as const
+  for (const key of fields) q[key] = Array(40).fill(1.25)
+  withRegionalBooks(new RegionalBooks(), () => {
+    const { rows, columns } = openDistrict(sites, w).production!
+    for (const key of fields) {
+      expect(q[key]).toBe(rows[0][key])
+      columns[key][7] = 4.5
+      expect(q[key]![7]).toBe(4.5)
+    }
+    const saved = exportWorld(w).bases[sites[0].id].plant!
+    const next = openDistrict([...sites].reverse(), w).production!
+    for (const key of fields) {
+      expect(q[key]).toBe(next.rows[1][key])
+      expect(next.columns[key][47]).toBe(4.5)
+      next.columns[key][47]++
+      expect(Array.isArray(saved[key])).toBe(true)
+      expect(saved[key]![7]).toBe(4.5)
+    }
+  })
+})

@@ -88,6 +88,7 @@ export function basicCosts(
     for (let i = 0; i < 5; i++) {
       const name = basicName(b, i)!
       const gear = b.equipment?.[name],
+        tools = jobFields.toolLevel(gear),
         x = b.businesses?.[name]
       rows.push(
         diggingAt(b, i),
@@ -97,7 +98,7 @@ export function basicCosts(
         +(x?.payroll !== undefined),
         x?.payroll ?? 0,
         payrollBase(name),
-        name === '農場' || gear?.tools == null ? 1 : toolOutput[gear.tools],
+        name === '農場' || tools == null ? 1 : toolOutput[tools],
         x?.expansion ?? 0,
         x?.pit && !x.pit.pooled ? x.pit.units : 0,
         x?.rate ?? 0,

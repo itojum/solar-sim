@@ -11,6 +11,13 @@ const layout = defineTable({
   present: Uint8Array,
   state: Uint8Array,
   automation: Uint8Array,
+  tools: Uint8Array,
+  procedures: Float64Array,
+  cluster: Float64Array,
+  commissioned: Float64Array,
+  samples: Uint8Array,
+  head: Uint8Array,
+  gearPresent: Uint8Array,
 })
 type Columns = ReturnType<typeof layout.allocate>['columns']
 export const workplaceStates = [undefined, '稼働', '減産', '休止', '閉鎖'] as const
@@ -154,13 +161,70 @@ export function restoreEmployment(shop: Business, target: Business) {
     target.trainedLimit = trainedLimit(shop)
 }
 
+const equipmentFields = ['tools', 'procedures', 'cluster', 'commissioned', 'samples', 'head'] as const
+type EquipmentField = (typeof equipmentFields)[number]
+const gearFlags = { tools: 1, procedures: 2, cluster: 4, commissioned: 8, samples: 16, head: 32 }
+
+export function equipmentRow(gear?: Equipment) {
+  return (gear as (Equipment & Partial<View>) | undefined)?.[position]
+}
+
+export function toolLevel(gear?: Equipment) {
+  const row = equipmentRow(gear)
+  if (!row) return gear?.tools
+  const { id, columns } = row
+  return columns.gearPresent[id] & gearFlags.tools ? columns.tools[id] as Equipment['tools'] : undefined
+}
+
+export function procedureLevel(gear?: Equipment) {
+  const row = equipmentRow(gear)
+  if (!row) return gear?.procedures
+  const { id, columns } = row
+  return columns.gearPresent[id] & gearFlags.procedures ? columns.procedures[id] : undefined
+}
+
+// Zero is also the neutral production and costing multiplier input.
+export function clusterStrength(gear?: Equipment) {
+  const row = equipmentRow(gear)
+  return row ? row.columns.cluster[row.id] : gear?.cluster ?? 0
+}
+
+export function setEquipment<K extends EquipmentField>(
+  gear: Equipment, key: K, value: Equipment[K], row = equipmentRow(gear),
+) {
+  if (!row) {
+    gear[key] = value
+    return
+  }
+  const { id, columns } = row
+  columns[key][id] = value ?? 0
+  if (value === undefined) columns.gearPresent[id] &= ~gearFlags[key]
+  else {
+    columns.gearPresent[id] |= gearFlags[key]
+    if (!(key in gear)) gear[key] = undefined!
+  }
+}
+
+function restoreEquipment(gear: Equipment, target: Equipment) {
+  const row = equipmentRow(gear)
+  if (!row) return
+  const { id, columns } = row
+  for (const key of equipmentFields)
+    if (columns.gearPresent[id] & gearFlags[key])
+      (target as Record<EquipmentField, number>)[key] = columns[key][id]
+}
+
 export function exportEquipment(gear: Equipment) {
   const levels = gear.levels as Levels & Partial<View>
-  if (!levels[position]) return gear
-  const copy = { ...levels }
-  if ('automation' in levels || automation(levels) !== undefined)
-    copy.automation = automation(levels)
-  return { ...gear, levels: copy }
+  if (!levels[position] && !equipmentRow(gear)) return gear
+  const saved = { ...gear }
+  restoreEquipment(gear, saved)
+  if (levels[position]) {
+    saved.levels = { ...levels }
+    if ('automation' in levels || automation(levels) !== undefined)
+      saved.levels.automation = automation(levels)
+  }
+  return saved
 }
 
 function bound(target?: object) {
@@ -179,7 +243,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
     return this.table.page
   }
 
-  bind({ id, generation, shop, levels }: WorkplaceSlot) {
+  bind({ id, generation, shop, gear, levels }: WorkplaceSlot) {
     const a = this.columns
     if (id >= this.page.capacity) {
       const next = layout.grow(
@@ -191,7 +255,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
       this.table = { columns: a, page: next.page }
     }
     if (a.generation[id] === generation) return
-    if (a.generation[id] || bound(shop) || bound(levels))
+    if (a.generation[id] || bound(shop) || bound(gear) || bound(levels))
       throw Error('workplace is already bound')
     a.generation[id] = generation
     a.present[id] = 0
@@ -211,6 +275,14 @@ export class WorkplaceColumns implements WorkplaceBinding {
       a.workers[id] = a.openings[id] = a.state[id] = 0
       a.trainedLimit[id] = Infinity
     }
+    a.gearPresent[id] = 0
+    if (gear) {
+      link(gear, row)
+      for (const key of equipmentFields) {
+        setEquipment(gear, key, gear[key], row)
+        if (key in gear) gear[key] = undefined!
+      }
+    }
     if (levels) {
       link(levels, row)
       setAutomation(levels, levels.automation)
@@ -218,7 +290,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
     } else a.automation[id] = 0
   }
 
-  release({ id, generation, shop, levels }: WorkplaceSlot) {
+  release({ id, generation, shop, gear, levels }: WorkplaceSlot) {
     const a = this.columns
     if (a.generation[id] !== generation) return
     if (shop) {
@@ -230,6 +302,10 @@ export class WorkplaceColumns implements WorkplaceBinding {
       if ('automation' in levels || automation(levels) !== undefined)
         levels.automation = automation(levels)
       ;(levels as Levels & Partial<View>)[position] = undefined
+    }
+    if (gear) {
+      restoreEquipment(gear, gear)
+      ;(gear as Equipment & Partial<View>)[position] = undefined
     }
     a.generation[id] = 0
   }

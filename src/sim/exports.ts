@@ -1,3 +1,4 @@
+import type { ProductRow } from './accounts'
 import { engine } from '../wasm/engine'
 import { baseIndex } from './baseIndex'
 import { shipIds } from './shipIds'
@@ -62,9 +63,9 @@ function countAfloat(w: World) {
     if (row) clearRow(row)
   }
   const events: number[] = []
-  const slots = new Map<number[], Map<number, number>>()
+  const slots = new Map<ProductRow, Map<number, number>>()
   let n = 0
-  function add(row: number[], i: number, value: number, price: number) {
+  function add(row: ProductRow, i: number, value: number, price: number) {
     if (!engine?.world) {
       row[i] += value * price
       return

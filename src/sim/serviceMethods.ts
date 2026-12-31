@@ -62,7 +62,7 @@ export function learnProcedures(
   const effort =
     systems * research * Math.min(1, load) * (b.maintenancePaid ?? 1)
   if (!(effort > 0)) return
-  const current = gear.procedures ?? 1
+  const current = jobFields.procedureLevel(gear) ?? 1
   // Reproduce locally documented methods before attempting new ones.
   const known = a.archive?.[name] ?? 1
   const speed = field?.speed ?? 0.002
@@ -71,10 +71,10 @@ export function learnProcedures(
   const advance = current * speed * effort * (1 - current / limit)
   const recovery = (known - current) * 0.05 * effort
   const gain = Math.max(advance, recovery)
-  if (gain > 0) gear.procedures = current + gain
+  if (gain > 0) jobFields.setEquipment(gear, 'procedures', current + gain)
 }
 export function throughput(b: Base, name: string) {
-  const gain = (b.equipment?.[name]?.procedures ?? 1) - 1
+  const gain = (jobFields.procedureLevel(b.equipment?.[name]) ?? 1) - 1
   if (!gain || !(b.stock.energy > 0)) return 1
   return (
     1 +

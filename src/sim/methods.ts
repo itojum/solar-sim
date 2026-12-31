@@ -187,15 +187,17 @@ export function installOpeningTools(
 ) {
   const gear = (b.equipment ??= {})
   for (const name of b.factories ?? [])
-    if (processing(name)) (gear[name] ??= fresh(b, f)).tools = machines
-  ;(gear.農場 ??= fresh(b, f)).tools = farm
-  for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
+    if (processing(name)) jobFields.setEquipment(gear[name] ??= fresh(b, f), 'tools', machines)
+  ;jobFields.setEquipment(gear.農場 ??= fresh(b, f), 'tools', farm)
+  for (const name of offices) jobFields.setEquipment(gear[name] ??= fresh(b, f), 'tools', systems)
 }
 
 function remember(x: Equipment, s: Business, b: Base, name: string) {
   const h = ((b.methodHistory ??= {})[name] ??= [])
-  if (!h.length) x.head = x.samples = 0
-  x.samples = Math.min(12, x.samples + 1)
+  const machine = jobFields.equipmentRow(x)
+  const head = h.length ? (machine ? machine.columns.head[machine.id] : x.head) : 0
+  const samples = h.length ? (machine ? machine.columns.samples[machine.id] : x.samples) : 0
+  jobFields.setEquipment(x, 'samples', Math.min(12, samples + 1), machine)
   let orders = 0
   const p = b.plant
   // Every plant has a single catalogue product. Services have none.
@@ -208,17 +210,17 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   const row = branchRow(s)
   if (row) {
     const a = row.columns
-    h[x.head] = a.present[row.id] & present.revenue ? a.revenue[row.id] : 0
-    h[x.head + 2] = a.profit[row.id]
+    h[head] = a.present[row.id] & present.revenue ? a.revenue[row.id] : 0
+    h[head + 2] = a.profit[row.id]
   } else {
-    h[x.head] = s.revenue ?? 0
-    h[x.head + 2] = s.profit
+    h[head] = s.revenue ?? 0
+    h[head + 2] = s.profit
   }
-  h[x.head + 1] = s.payroll ?? 0
-  h[x.head + 3] = orders
-  h[x.head + 4] = p?.unitCost?.[1] ?? 2.1
-  h[x.head + 5] = p?.unitCost?.[2] ?? 0.55
-  x.head = (x.head + 6) % 72
+  h[head + 1] = s.payroll ?? 0
+  h[head + 3] = orders
+  h[head + 4] = p?.unitCost?.[1] ?? 2.1
+  h[head + 5] = p?.unitCost?.[2] ?? 0.55
+  jobFields.setEquipment(x, 'head', (head + 6) % 72, machine)
   return h
 }
 function quote(
@@ -292,7 +294,7 @@ function quote(
     const saved = robotic
       ? 1 -
         (staffingRatio(name, level) / staffingRatio(name, level - 1)) *
-          (name === '農場' ? farmLaborRatio(x.tools ?? 2) : 1)
+          (name === '農場' ? farmLaborRatio(jobFields.toolLevel(x) ?? 2) : 1)
       : 0
     const efficiency = robotic
       ? (Math.min(0.35, saved) * wages) / n +
@@ -373,7 +375,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const s = b.businesses[name]
     const jobs = jobFields.workplaceRow(s)
     if (jobs ? jobs.columns.state[jobs.id] === jobFields.closedState : s.state === '閉鎖') {
-      const learned = gear[name]?.procedures
+      const learned = jobFields.procedureLevel(gear[name])
       if (b.academy && learned && learned > 1) {
         const archive = (b.academy.archive ??= {})
         archive[name] = Math.max(archive[name] ?? 1, learned)
@@ -390,7 +392,9 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const automation = jobFields.automation(x.levels)
     if (!x.trial && fullyUpgraded(name, x, automation)) {
       if (b.methodHistory?.[name]) delete b.methodHistory[name]
-      x.samples = x.head = 0
+      const machine = jobFields.equipmentRow(x)
+      jobFields.setEquipment(x, 'samples', 0, machine)
+      jobFields.setEquipment(x, 'head', 0, machine)
       x.offer = undefined
       x.reason = '全方式の更新完了'
       continue
@@ -491,10 +495,10 @@ function installSection(
     r.branch === 'automation' &&
     (processing(name) || offices.has(name) || name === '農場')
   ) {
-    x.tools ??= 2
-    if (x.tools < 5) x.tools++
+    const level = jobFields.toolLevel(x) ?? 2
+    if (level < 5) jobFields.setEquipment(x, 'tools', (level + 1) as ToolLevel)
   }
-  x.commissioned = w.day
+  jobFields.setEquipment(x, 'commissioned', w.day)
   x.reason = '設備更新完了'
   x.trial = undefined
   if (

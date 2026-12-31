@@ -115,7 +115,7 @@ import { reserveMaterials } from './regionalMaterials'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal, Faction } from './types'
 
-type ProductRow = number[] | Float64Array
+export type ProductRow = number[] | Float64Array
 export type Plant = {
   periodServices?: {
     household: number
@@ -141,17 +141,17 @@ export type Plant = {
     civil?: number
   }
   nutrientBill?: number
-  openingStock?: number[]
+  openingStock?: ProductRow
   origins?: import('./origins').Origins
-  quality?: number[]
-  outputGrade?: number[]
-  inputGrade?: number[]
+  quality?: ProductRow
+  outputGrade?: ProductRow
+  inputGrade?: ProductRow
   consumerBase?: number
   homeFood?: number
   unpaid?: number[]
-  salePrice?: number[]
+  salePrice?: ProductRow
   essentialPaid?: number
-  spoiled?: number[]
+  spoiled?: ProductRow
   // Physical units per 30 days, indexed by product, no monetary conversion.
   // Per-product maximum over 30 days. Shared inputs cannot be summed across lines.
   available?: ProductRow
@@ -168,13 +168,13 @@ export type Plant = {
   digging?: number[]
   // Goods merchants would ship to other bodies, per 30 days, and the
   // price left after duty and freight (weighted mean for processed goods).
-  inquiries?: number[]
+  inquiries?: ProductRow
   // Possible sales of a factory not yet built. Never warehouse orders.
   prospects?: Record<number, { volume: number; price: number }>
-  netback?: number[]
+  netback?: ProductRow
   // Goods sent to other ports and not yet paid for, in Cr at the local price
   // on departure.
-  afloat?: number[]
+  afloat?: ProductRow
   periodGross?: number[]
   periodInputs?: number[]
   household?: number

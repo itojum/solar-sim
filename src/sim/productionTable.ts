@@ -21,6 +21,15 @@ const fields = {
   forecast: Float64Array,
   plan: Float64Array,
   inputs: Float64Array,
+  openingStock: Float64Array,
+  quality: Float64Array,
+  outputGrade: Float64Array,
+  inputGrade: Float64Array,
+  salePrice: Float64Array,
+  spoiled: Float64Array,
+  inquiries: Float64Array,
+  netback: Float64Array,
+  afloat: Float64Array,
 }
 const keys = Object.keys(fields) as (keyof typeof fields)[]
 const table = defineTable({ ...fields, capacity: Float64Array })
@@ -90,7 +99,16 @@ export function bindProduction(
     plant.useTrend === row.useTrend &&
     plant.forecast === row.forecast &&
     plant.plan === row.plan &&
-    plant.inputs === row.inputs
+    plant.inputs === row.inputs &&
+    (plant.openingStock === undefined || plant.openingStock === row.openingStock) &&
+    (plant.quality === undefined || plant.quality === row.quality) &&
+    (plant.outputGrade === undefined || plant.outputGrade === row.outputGrade) &&
+    (plant.inputGrade === undefined || plant.inputGrade === row.inputGrade) &&
+    (plant.salePrice === undefined || plant.salePrice === row.salePrice) &&
+    (plant.spoiled === undefined || plant.spoiled === row.spoiled) &&
+    (plant.inquiries === undefined || plant.inquiries === row.inquiries) &&
+    (plant.netback === undefined || plant.netback === row.netback) &&
+    (plant.afloat === undefined || plant.afloat === row.afloat)
   )
     return
   for (const key of keys) {

@@ -779,7 +779,7 @@ export function regionalCapacity(d: District, f: Faction) {
           continue
         const effective = lines * rates[i]
         const tech = productivity(gear?.levels ?? local, i)
-        const cluster = gear?.cluster ?? 0
+        const cluster = jobFields.clusterStrength(gear)
         const n =
           earth && i >= 5 && b.cityFocus !== products[i].name
             ? earthOutput(i, region, effective, tech, cluster)
@@ -1374,7 +1374,7 @@ export function manufacture(
         rate *
         (i < 15 ? 1 / diggingAt(b, i) : 1) *
         (1 + 0.35 * (h?.spillover ?? 0)) *
-        (1 + 0.25 * (gear?.cluster ?? 0))
+        (1 + 0.25 * jobFields.clusterStrength(gear))
     // Product IDs are in recipe order. A downstream line can use material
     // already in stock plus upstream capacity, excluding protected dock lots.
     // These marginal ceilings do not allocate stock or alter actual orders.
@@ -1636,7 +1636,7 @@ function prepareProduction(
       c.throughputBase[i] = district
         ? district.capacity[i] * normal[i]
         : capacity * normal[i] * tech * location
-      c.clusterFactor[i] = district ? 1 : 1 + 0.25 * (gear?.cluster ?? 0)
+      c.clusterFactor[i] = district ? 1 : 1 + 0.25 * jobFields.clusterStrength(gear)
       c.rate[i] = rates[i]
       c.setup[i] = i === 24 && priorGlass !== !!p.glassBoards ? changeRate : 1
       const shop = line.shop

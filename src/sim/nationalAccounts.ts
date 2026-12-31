@@ -69,7 +69,7 @@ function postGoods(
   p: NonNullable<Base['plant']>,
   d: Audit,
   v: number[],
-  stocks: number[],
+  stocks: number[] | Float64Array,
   prices: ReturnType<typeof realPrices>,
   output: number,
 ) {

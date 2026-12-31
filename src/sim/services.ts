@@ -199,7 +199,7 @@ export function prepareServices(b: Base) {
         (0.35 * expansion) / (1 + expansion))
     // Above standard, networked systems support richer tasks. Older
     // systems need more staff time per ordinary visit (see visits).
-    const tools = toolsAt(b, name, gear?.tools ?? null)
+    const tools = toolsAt(b, name, jobFields.toolLevel(gear) ?? null)
     // Qualification and equipment are fixed for all three demand passes.
     const scopeGain = (scopes[i] = specialistScope(b, name, takeUp))
     m.quality =
@@ -294,8 +294,8 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
   const skill = (gear?.levels[specialist] ?? 1) - 1
   return (
     (throughput(b, name) *
-      Math.min(1, toolsAt(b, name, gear?.tools ?? null)) *
-      serviceProductivity(shop?.serviceCoverage, gear?.tools) *
+      Math.min(1, toolsAt(b, name, jobFields.toolLevel(gear) ?? null)) *
+      serviceProductivity(shop?.serviceCoverage, jobFields.toolLevel(gear)) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'
           ? 1 + 0.52 * medicalEfficiency(b)
