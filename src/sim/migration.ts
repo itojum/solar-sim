@@ -1,4 +1,4 @@
-import { shipNumber } from './shipColumns'
+import { shipRow } from './shipColumns'
 import { resettle } from './scheduleWasm'
 import { residentBook } from './migrationWallets'
 import { engine } from '../wasm/engine'
@@ -179,7 +179,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
     Ship,
     'kind' | 'passengers' | 'credentials' | 'originId' | 'travel'
   > = { kind: 'cargo', passengers: n, originId: a.id, travel: 'migration' }
-  boardSkills(a, group)
+  boardSkills(a, group, n)
   if (a.households && b.households) {
     const fraction = n / a.population
     for (let i = 0; i < a.households.groups.length; i++) {
@@ -197,7 +197,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
   b.population += n
   if (a.demography) a.demography.outgoing += n
   if (b.demography) b.demography.incoming += n
-  landSkills(w, b, group)
+  landSkills(w, b, group, false, n)
 }
 // Freeze opportunities for one month. Process the strongest destinations
 // first so nobody travels twice. Reserve capacity immediately for each move.
@@ -232,8 +232,10 @@ export function migrate(w: World) {
     const s = w.ships[id]
     if (!s) continue
     if (!s.travel) continue
-    if (s.route && s.travel !== 'return') reserve(s.targetId, shipNumber(s, 'passengers'))
-    if (s.travel !== 'migration') reserve(s.originId, shipNumber(s, 'passengers'))
+    const row = shipRow(s)
+    const passengers = row ? row.fleet.data.columns.passengers[row.id] : s.passengers
+    if (s.route && s.travel !== 'return') reserve(s.targetId, passengers)
+    if (s.travel !== 'migration') reserve(s.originId, passengers)
   }
   if (engine?.world) return migrateLedger(engine.world, w, grouped, reserved)
   for (const group of grouped.values()) {

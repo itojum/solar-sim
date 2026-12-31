@@ -1,4 +1,5 @@
 import { defineTable } from '../storage/soa'
+import type { baseIndex } from './baseIndex'
 import type { Accounts } from './accounts'
 import type { realPrices } from './chain'
 import { YEAR } from './core'
@@ -24,14 +25,42 @@ const totals = defineTable({
   imports: Float64Array,
   customs: Float64Array,
 })
-// The columns live only for one closing. No statement retains the page or
-// depends on the next closing's row order.
+const locations = defineTable({
+  nation: Uint32Array,
+  region: Uint32Array,
+  price: Float64Array,
+})
+type Pages = {
+  amounts: ReturnType<typeof totals.allocate>
+  reset: Uint8Array
+  sites: ReturnType<typeof locations.allocate>
+}
+const available = new WeakMap<World, Pages>()
+
+// Statements retain no views. Only a completed closing can recycle its
+// pages. The site's nation, body and deflator are refreshed even on the
+// same day, independently of membership order and earlier ownership.
+function acquire(w: World, size: number, count: number) {
+  const pages = available.get(w)
+  if (pages) {
+    available.delete(w)
+    if (pages.amounts.page.capacity >= size && pages.sites.page.capacity >= count) {
+      pages.reset.fill(0)
+      return pages
+    }
+  }
+  const amounts = totals.allocate(size)
+  return { amounts, reset: new Uint8Array(amounts.page.buffer), sites: locations.allocate(count) }
+}
+
 export type Journal = ReturnType<typeof openJournal>
-export function openJournal(w: World, bodiesCount: number, blank: () => Accounts) {
+export function openJournal(w: World, index: ReturnType<typeof baseIndex>, blank: () => Accounts) {
   const accounts: Accounts[] = []
   const nations: Record<string, number> = Object.create(null)
   const bodies: Record<string, number> = Object.create(null)
-  const { columns: sums } = totals.allocate(Object.keys(w.factions).length + bodiesCount)
+  const pages = acquire(w, Object.keys(w.factions).length + index.byBody.size, index.all.length)
+  const sums = pages.amounts.columns
+  const sites = pages.sites.columns
   function add(index: Record<string, number>, key: string, previous?: Accounts) {
     const id = accounts.length
     index[key] = id
@@ -98,8 +127,9 @@ export function openJournal(w: World, bodiesCount: number, blank: () => Accounts
         a.tradeInputs = sums.tradeInputs[i]
       }
     }
+    available.set(w, pages)
   }
-  return { accounts, nations, bodies, sums, add, production, record, close }
+  return { accounts, nations, bodies, sums, sites, index, add, production, record, close }
 }
 
 // Post in journal order, including domestic trades and third-party carriers.
@@ -114,16 +144,17 @@ export function postJournal(
   const margin = marginPoster(w, prices, indices, journal.record)
   const receipts = w.unposted
   if (!receipts?.length) return false
-  const { accounts, nations, bodies, sums } = journal
+  const { accounts, nations, sites, index, sums } = journal
+  const { all, rowById } = index
   let hasFreight = false
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
-    const from = w.bases[d.from],
-      to = w.bases[d.to]
+    const left = rowById[d.from], right = rowById[d.to]
+    const from = all[left], to = all[right]
     const seller = nations[d.seller],
       buyer = nations[d.buyer]
-    const origin = bodies[from.bodyId],
-      target = bodies[to.bodyId]
+    const origin = sites.region[left],
+      target = sites.region[right]
     const source = from.accounts!,
       destination = to.accounts!
     const carrier = d.haulage ? nations[d.haulage.owner] : undefined
@@ -159,10 +190,10 @@ export function postJournal(
       if (trade) recordDelivery(trade[d.buyer], d)
     } else if (d.freight && d.quantity && d.from !== d.to) hasFreight = true
     const m = tradeMargins(d)
-    margin(from, seller, origin, m.seller, m.inputs)
-    margin(to, buyer, target, m.importer, 0)
+    margin(from, seller, origin, m.seller, m.inputs, sites.price[left])
+    margin(to, buyer, target, m.importer, 0, sites.price[right])
     if (carrier !== undefined)
-      margin(to, carrier, target, m.carrier, 0)
+      margin(to, carrier, target, m.carrier, 0, sites.price[right])
   }
   return hasFreight
 }

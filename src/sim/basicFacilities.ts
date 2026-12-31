@@ -73,7 +73,7 @@ export function reviewBasics(
     }
     const inputs = basicItems(name)
     const infrastructure = inputs.length === 0
-    const allocated = perUnit * equipmentUpkeep(b, j)
+    const allocated = perUnit * equipmentUpkeep(b, j, plans ?? null)
     const sales = sellOutput(b, name, inputs)
     const revenue = sales.revenue
     const cost =

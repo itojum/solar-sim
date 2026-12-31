@@ -1,4 +1,4 @@
-import { removeShip, setShipNumber, shipNumber } from './shipColumns'
+import { shipRow, waitingMask, removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { aidRow } from './aidStudy'
 import { nutrientItem } from './nutrients'
 import { region, returnTerms } from './returnStudy'
@@ -235,7 +235,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     setShipNumber(ship, 'kit', expedition.kit)
     if (expedition.nutrientCargo) setShipNumber(ship, 'nutrientCargo', expedition.nutrientCargo)
     setShipNumber(ship, 'colonyChance', expedition.colonyChance)
-    boardSkills(p, ship)
+    boardSkills(p, ship, crew)
     p.population -= crew
     census(p).outgoing += crew
     residentsChanged(p, f)
@@ -456,7 +456,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       if (expedition.repairCargo) setShipNumber(ship, 'repairCargo', expedition.repairCargo)
       if (expedition.core) setShipNumber(ship, 'core', expedition.core)
       setShipNumber(ship, 'colonyChance', expedition.colonyChance)
-      boardSkills(origin, ship)
+      boardSkills(origin, ship, passengers)
       origin.population -= passengers
       if (passengers) census(origin).outgoing += passengers
       residentsChanged(origin, f)
@@ -780,7 +780,7 @@ function settle(w: World, s: Ship, route: Route) {
     endMigration(w, s, existing)
     existing.population += passengers
     if (passengers) census(existing).incoming += passengers
-    landSkills(w, existing, s)
+    landSkills(w, existing, s, false, passengers)
     if (kit) existing.kit = (existing.kit ?? 0) + kit
     if (reopening) refresh(existing, w.factions[existing.ownerId])
     else residentsChanged(existing, w.factions[existing.ownerId])
@@ -824,7 +824,7 @@ function settle(w: World, s: Ship, route: Route) {
     s.foundingTech,
   )
   endMigration(w, s, b)
-  landSkills(w, b, s, true)
+  landSkills(w, b, s, true, passengers)
   if (kit) b.kit = kit
   if (nutrientCargo) b.plant!.stock[nutrientItem] += nutrientCargo
   if (core) b.grid!.nuclear += core
@@ -958,7 +958,8 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
     const s = w.ships[id]
     if (!s) continue
     const r = s.route
-    if (shipNumber(s, 'waitingFuel') != null) {
+    const row = shipRow(s)
+    if (row ? row.fleet.data.columns.present[row.id] & waitingMask : s.waitingFuel != null) {
       retryDepot(w, s)
       continue
     }

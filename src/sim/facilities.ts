@@ -1,5 +1,6 @@
 import * as jobFields from './workplaceColumns'
 import { decisionRow } from './firmDecisions'
+import { firmDecisions } from './firmBranches'
 import * as branchFacts from './branchFacts'
 import { residentialCoverage } from './housing'
 import { invalidateWorkplaces } from './workplaces'
@@ -118,12 +119,19 @@ export function rebuildSurplus(
   return Number.isFinite(expected) ? Math.max(0, expected) : 0
 }
 
+function factoryUnits(name: string, lines: number, rate: number) {
+  return 0.15 * plantSize(name) * lines * (0.3 + 0.7 * rate)
+}
+
 export function factoryUpkeep(b: Base, name: string) {
   const x = b.businesses?.[name]
-  const row = decisionRow(x)
-  const lines = row ? 1 + row.columns.expansion[row.id] : plantLines(b, x)
-  const rate = row ? row.columns.rate[row.id] : (x?.rate ?? 1)
-  return 0.15 * plantSize(name) * lines * (0.3 + 0.7 * rate)
+  // Only a cash account lacks an operating rate. A detached quote can
+  // retain its own account even after the market has opened a new book.
+  if (x && x.rate === undefined) {
+    const row = decisionRow(x)
+    if (row) return factoryUnits(name, 1 + row.columns.expansion[row.id], row.columns.rate[row.id])
+  }
+  return factoryUnits(name, plantLines(b, x), x?.rate ?? 1)
 }
 // The total adds factories first. Invoices apportion equipment first, so
 // store the individual weights in invoice order without reordering the sum.
@@ -131,13 +139,18 @@ export function maintenanceUnits(b: Base, weights?: number[]) {
   const v = b.vintage
   let units = 0.35 * (b.industryProjects ?? 0) * upkeepFactor(v, v?.industry)
   let slot = b.facilities.length
+  const plans = firmDecisions(b) ?? null
+  const a = plans?.columns
   for (const name of b.factories ?? []) {
-    const value = factoryUpkeep(b, name)
+    const id = plans?.ids[name]
+    const value = id === undefined
+      ? factoryUpkeep(b, name)
+      : factoryUnits(name, 1 + a!.expansion[id], a!.rate[id])
     if (weights) weights[slot++] = value
     units += value
   }
   for (let i = 0; i < b.facilities.length; i++) {
-    const value = equipmentUpkeep(b, i)
+    const value = equipmentUpkeep(b, i, plans)
     if (weights) weights[i] = value
     units += value
   }
@@ -152,18 +165,25 @@ export function maintenanceUnits(b: Base, weights?: number[]) {
   return units
 }
 
+function localRate(b: Base, name: string) {
+  const shop = b.businesses?.[name]
+  if (!shop) return 1
+  if (shop.rate !== undefined) return shop.rate
+  const row = decisionRow(shop)
+  return row ? row.columns.rate[row.id] : 1
+}
+
 // Growing beds and homes were one structure in earlier versions. Each now
 // needs half of its upkeep.
 const homeUpkeep = 0.5
 // Standing maintenance keeps idle facilities viable. A working dry dock
 // requires more upkeep than a production line.
-export function equipmentUpkeep(b: Base, i: number) {
+export function equipmentUpkeep(b: Base, i: number, plans = firmDecisions(b) ?? null) {
   const equipment = b.facilities[i]
   if (!equipment?.level) return 0
   const name = i === 5 ? '造船所' : equipment.type
-  const shop = b.businesses?.[name]
-  const row = decisionRow(shop)
-  const rate = row ? row.columns.rate[row.id] : (shop?.rate ?? 1)
+  const id = plans?.ids[name]
+  const rate = id === undefined ? localRate(b, name) : plans!.columns.rate[id]
   const scale =
     i === 5 ? (b.unmanned ? 6 : 3) : i === 3 && !b.unmanned ? 1 - homeUpkeep : 1
   // The other plants grow with the town and so does their upkeep. A slip is

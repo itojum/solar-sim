@@ -1,4 +1,4 @@
-import { setOrderNumber, orderNumber } from './loanLedger'
+import { orderRow, orderNumber } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { lotRows, priceRows, type LotRow, type PriceRow } from './groundRows'
 import {
@@ -44,7 +44,7 @@ import { resources } from './core'
 import { bookSale } from './accounts'
 import {
   acceptOrder,
-  agreedPrice,
+  quotedPrice,
   fillLocalOrder,
   placeOrder,
   type Agreement,
@@ -516,10 +516,8 @@ function quote(
   // A duty can only lower the bid. Fixed contracts must also cover
   // the floor and fit the pre-duty bid.
   if (!(floor < bid)) return
-  if (terms && !terms.reprice) {
-    const price = orderNumber(terms, 'unitPrice')
-    if (!(price > floor && price <= bid)) return
-  }
+  const fixed = terms && !terms.reprice ? orderNumber(terms, 'unitPrice') : undefined
+  if (fixed !== undefined && !(fixed > floor && fixed <= bid)) return
   const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
@@ -533,7 +531,7 @@ function quote(
     net = values[6]
   } else {
     const gross = 1 + duty
-    price = agreedPrice(terms, floor, bid / gross)
+    price = quotedPrice(fixed, floor, bid / gross)
     if (!(price > 0 && yieldRatio > 0)) return
     unit = price * gross
     landed = unit / grade
@@ -1314,7 +1312,7 @@ export function groundMarket(
     order: Request,
     terms: Agreement | undefined,
     manual: boolean,
-    contractLimit = orderNumber(terms, 'quantity') ?? Infinity,
+    contractLimit = terms ? orderNumber(terms, 'quantity') : Infinity,
   ) {
     const mass = products[i].mass
     const { columns: buy, id: buyerId } = order
@@ -1594,8 +1592,14 @@ export function groundMarket(
         invoice: invoice?.[3] ?? amount * unit,
       }
       if (terms) {
-        setOrderNumber(terms, 'delivered', orderNumber(terms, 'delivered') - amount)
-        setOrderNumber(terms, 'inTransit', orderNumber(terms, 'inTransit') + amount)
+        const row = orderRow(terms)
+        if (row) {
+          row.columns.delivered[row.id] -= amount
+          row.columns.inTransit[row.id] += amount
+        } else {
+          terms.delivered -= amount
+          terms.inTransit += amount
+        }
         terms.reason = '地上輸送中'
         parcel.agreement = {
           key: lineKey(from, to, i),

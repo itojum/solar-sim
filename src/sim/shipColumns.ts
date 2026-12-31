@@ -27,6 +27,7 @@ const fields = Object.keys(numbers) as Field[]
 const bits = Object.fromEntries(
   fields.map((key, i) => [key, 1 << i]),
 ) as Record<Field, number>
+export const berthMask = bits.berths
 export const failureMask = bits.failureDay
 export const waitingMask = bits.waitingFuel
 const schema = defineTable({ ...numbers, present: Uint32Array })
