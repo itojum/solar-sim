@@ -7,6 +7,8 @@ import {
   ownerOutput,
   type Manifest,
 } from './ownerStock'
+import { factoryItems, firstPlant } from './factories'
+import { installed } from './industry'
 import { firmBranches } from './firmBranches'
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
@@ -145,19 +147,31 @@ export function sellOutput(
   name: string,
   items: readonly number[],
   branches = firmBranches(b, name),
+  measureScale = false,
 ) {
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
   const total = blankSales()
-  if (!branches) localOutput(b, name, items, total)
-  else
-    for (const { site, shop } of branches)
-      localOutput(site, name, items, total, shop)
+  // Only a complete catalogue line can stand in for the payroll basket.
+  const single =
+    items.length === 1 && items === factoryItems(name) ? items[0] : undefined
+  if (!branches) {
+    const scale = measureScale ? installed(b) : undefined
+    total.scale = scale ?? 0
+    localOutput(b, name, items, total, single, scale)
+  } else {
+    for (const { site, shop } of branches) {
+      const scale = measureScale ? installed(site) : undefined
+      if (scale !== undefined) total.scale += scale
+      localOutput(site, name, items, total, single, scale, shop)
+    }
+  }
   return total
 }
 
 function blankSales() {
   const sale = {
+    scale: 0,
     collected: NaN,
     revenue: 0,
     soldCost: 0,
@@ -170,13 +184,15 @@ function blankSales() {
   sale.collected = sale.transit = 0
   return sale
 }
-type Sales = ReturnType<typeof blankSales>
+export type Sales = Omit<ReturnType<typeof blankSales>, 'scale'>
 
 function localOutput(
   b: Base,
   name: string,
   items: readonly number[],
   total: Sales,
+  single: number | undefined,
+  scale: number | undefined,
   branch?: Business,
 ) {
   const shop = branch ?? b.businesses?.[name]
@@ -220,7 +236,7 @@ function localOutput(
   }
   // Absorb actual factory wages into units made. Idle payroll remains an
   // expense if there is no output. Never count the same wages twice.
-  const wages = payrollVariance(b, name, shop)
+  const wages = payrollVariance(b, name, shop, single, scale)
   // For a finite numerator, the overflow threshold is at most one.
   // Avoid forming a subnormal quotient for ordinary small payrolls.
   const active =
@@ -228,7 +244,8 @@ function localOutput(
     ((madeCost > 1 && Number.isFinite(wages)) ||
       madeCost > Math.abs(wages) / Number.MAX_VALUE)
   const adjustment = active ? Math.max(0, 1 + wages / madeCost) : 1
-  for (const i of items) {
+  for (let k = 0; k < items.length; k++) {
+    const i = items[k]
     const purchase = ledger.purchases?.[i]
     if (purchase) {
       collected += purchase.revenue
@@ -251,7 +268,10 @@ function localOutput(
     const spoiled = p.spoiled?.[i] ?? 0
     let local = Math.max(0, p.used[i] - spoiled - unpaid)
     let room = p.stock[i]
-    const plots = workshop(b, i)
+    const plots =
+      single !== undefined && single >= firstPlant
+        ? b.plots?.[name]
+        : workshop(b, i)
     let spoilage = Math.min(prior, spoiled)
     if (plots && plots.lots.length > 1) {
       const fixed = ledger.direct?.[i] ?? 0

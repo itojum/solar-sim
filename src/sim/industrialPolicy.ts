@@ -381,15 +381,11 @@ export function reviewFactories(
     const name = names[k]
     const branches = firmBranches(b, name)
     const report = reports?.[k]
-    const scale = report
-      ? 0
-      : branches
-        ? branches.reduce((n, branch) => n + installed(branch.site), 0)
-        : installed(b)
     const shop = b.businesses?.[name]
     const rate = shop?.rate ?? 1
     const items = factoryItems(name)
-    const sales = sellOutput(b, name, items, branches)
+    const sales = sellOutput(b, name, items, branches, !report)
+    const scale = sales.scale
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
       materials = 0,

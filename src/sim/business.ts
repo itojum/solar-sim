@@ -12,7 +12,7 @@ import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
 import { record } from './core'
 import { factoryItems } from './factories'
-import { forfeit, hasCargo, recordSales, type sellOutput } from './sales'
+import { forfeit, hasCargo, recordSales, type Sales } from './sales'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
 
@@ -100,7 +100,7 @@ export function settleBusiness(
   overhead: number,
   opportunity: boolean,
   protectedOrder: boolean,
-  sales?: ReturnType<typeof sellOutput>,
+  sales?: Sales,
   pending?: Array<() => void>,
   // Orders are waiting at a price that covers more than the materials.
   wanted = false,

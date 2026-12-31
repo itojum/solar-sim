@@ -139,13 +139,18 @@ export function payrollBase(name: string) {
   return value
 }
 
-function payrollRate(b: Base, name: string, shop: Business | undefined) {
+function payrollRate(
+  b: Base,
+  name: string,
+  shop: Business | undefined,
+  scale?: number,
+) {
   if (shop?.payroll === undefined) return
   if (!shop.payroll) return 0
   const basis =
     payrollBase(name) *
     throughputAt(b, name) *
-    installed(b) *
+    (scale ?? installed(b)) *
     plantLines(b, shop) *
     Math.max(0.1, shop.rate)
   return basis > 0 ? shop.payroll / basis : 0
@@ -158,18 +163,22 @@ export function payrollVariance(
   b: Base,
   name: string,
   shop = b.businesses?.[name],
+  single?: number,
+  scale?: number,
 ) {
   if (!shop?.payroll) return 0
-  const rate = payrollRate(b, name, shop) ?? 0
+  const rate = payrollRate(b, name, shop, scale) ?? 0
+  const p = b.plant
+  if (!rate || !p) return shop.payroll
+  if (single !== undefined)
+    return shop.payroll - allocatedWages(b, p, rate, single)
   let charged = 0
-  if (rate && b.plant)
-    for (const i of factoryItems(name))
-      charged +=
-        rate *
-        products[i].price *
-        b.plant.made[i] *
-        (i < 15 ? diggingAt(b, i) : 1)
+  for (const i of factoryItems(name)) charged += allocatedWages(b, p, rate, i)
   return shop.payroll - charged
+}
+
+function allocatedWages(b: Base, p: Plant, rate: number, i: number) {
+  return rate * products[i].price * p.made[i] * (i < 15 ? diggingAt(b, i) : 1)
 }
 
 export const refining: [number, number][] = [
