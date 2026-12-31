@@ -94,7 +94,8 @@ export function reserveClients(
       continue
     }
     const scale = Math.max(0, x.payroll ?? 0)
-    const level = jobFields.automation(gear?.levels) ?? 1
+    const machine = jobFields.machineFor(gear, employment)
+    const level = jobFields.automationAt(gear, machine) ?? 1
     const sales = Math.max(
       0,
       branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
@@ -103,7 +104,7 @@ export function reserveClients(
     const equipment = capital ? capital.machines + capital.digital : 0
     const assets =
       equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
-    const tools = jobFields.toolLevel(gear) ?? 2
+    const tools = jobFields.toolLevelAt(gear, machine) ?? 2
     // Subscription and technology transfer are distinct recurring services.
     // The research itself has already been paid for by the academy.
     const software =

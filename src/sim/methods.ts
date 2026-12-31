@@ -192,12 +192,13 @@ export function installOpeningTools(
   for (const name of offices) jobFields.setEquipment(gear[name] ??= fresh(b, f), 'tools', systems)
 }
 
-function remember(x: Equipment, s: Business, b: Base, name: string) {
+function remember(
+  x: Equipment, s: Business, b: Base, name: string,
+  machine: ReturnType<typeof jobFields.equipmentRow>,
+) {
   const h = ((b.methodHistory ??= {})[name] ??= [])
-  const machine = jobFields.equipmentRow(x)
   const head = h.length ? (machine ? machine.columns.head[machine.id] : x.head) : 0
   const samples = h.length ? (machine ? machine.columns.samples[machine.id] : x.samples) : 0
-  jobFields.setEquipment(x, 'samples', Math.min(12, samples + 1), machine)
   let orders = 0
   const p = b.plant
   // Every plant has a single catalogue product. Services have none.
@@ -220,7 +221,7 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   h[head + 3] = orders
   h[head + 4] = p?.unitCost?.[1] ?? 2.1
   h[head + 5] = p?.unitCost?.[2] ?? 0.55
-  jobFields.setEquipment(x, 'head', (head + 6) % 72, machine)
+  jobFields.setSampleWindow(x, machine, Math.min(12, samples + 1), (head + 6) % 72)
   return h
 }
 function quote(
@@ -389,17 +390,16 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
-    const automation = jobFields.automation(x.levels)
+    const machine = jobFields.machineFor(x, jobs)
+    const automation = jobFields.automationAt(x, machine)!
     if (!x.trial && fullyUpgraded(name, x, automation)) {
       if (b.methodHistory?.[name]) delete b.methodHistory[name]
-      const machine = jobFields.equipmentRow(x)
-      jobFields.setEquipment(x, 'samples', 0, machine)
-      jobFields.setEquipment(x, 'head', 0, machine)
+      jobFields.setSampleWindow(x, machine, 0, 0)
       x.offer = undefined
       x.reason = '全方式の更新完了'
       continue
     }
-    const history = remember(x, s, b, name)
+    const history = remember(x, s, b, name, machine)
     const staff = jobs ? jobs.columns.workers[jobs.id] : (s.workers ?? 0)
     let r = x.trial
     if (!r) {

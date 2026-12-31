@@ -35,7 +35,7 @@ export const closedState = codes.閉鎖
 // Cache invalidation only. Cell writes and page growth keep row identities.
 export let employmentRevision = 0
 const position = Symbol('workplace row')
-type Row = { id: number; columns: Columns }
+type Row = { id: number; columns: Columns; gear?: Equipment; levels?: Levels }
 type View = { [position]: Row }
 export const hasTrainingLimit = 4
 
@@ -169,8 +169,22 @@ export function equipmentRow(gear?: Equipment) {
   return (gear as (Equipment & Partial<View>) | undefined)?.[position]
 }
 
+// A shop can replace equipment before the next registration. Reuse the
+// employment row only while it still identifies this particular machine.
+export function machineFor(gear: Equipment | undefined, jobs: Row | undefined) {
+  return jobs && jobs.gear === gear ? (gear ? jobs : undefined) : equipmentRow(gear)
+}
+
+export function automationAt(gear: Equipment | undefined, row: Row | undefined) {
+  if (!row || !row.levels || row.levels !== gear?.levels) return automation(gear?.levels)
+  return row.columns.present[row.id] & 8 ? row.columns.automation[row.id] : undefined
+}
+
 export function toolLevel(gear?: Equipment) {
-  const row = equipmentRow(gear)
+  return toolLevelAt(gear, equipmentRow(gear))
+}
+
+export function toolLevelAt(gear: Equipment | undefined, row: Row | undefined) {
   if (!row) return gear?.tools
   const { id, columns } = row
   return columns.gearPresent[id] & gearFlags.tools ? columns.tools[id] as Equipment['tools'] : undefined
@@ -203,6 +217,17 @@ export function setEquipment<K extends EquipmentField>(
     columns.gearPresent[id] |= gearFlags[key]
     if (!(key in gear)) gear[key] = undefined!
   }
+}
+
+export function setSampleWindow(gear: Equipment, row: Row | undefined, samples: number, head: number) {
+  const mask = gearFlags.samples | gearFlags.head
+  if (row && (row.columns.gearPresent[row.id] & mask) === mask) {
+    row.columns.samples[row.id] = samples
+    row.columns.head[row.id] = head
+    return
+  }
+  setEquipment(gear, 'samples', samples, row)
+  setEquipment(gear, 'head', head, row)
 }
 
 function restoreEquipment(gear: Equipment, target: Equipment) {
@@ -259,7 +284,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
       throw Error('workplace is already bound')
     a.generation[id] = generation
     a.present[id] = 0
-    const row = { id, columns: a }
+    const row = { id, columns: a, gear, levels }
     if (shop) {
       link(shop, row)
       employmentRevision++
