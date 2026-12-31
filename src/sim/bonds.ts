@@ -336,9 +336,10 @@ export function openAuction(
         bid(a, cash, 0)
       }
     const eligible = bidders?.get(b)
-    for (const { name, shop: x } of eligible ?? workplaces(b.businesses)) {
+    for (const { name, shop: x, employment } of eligible ?? workplaces(b.businesses)) {
       if (!eligible && !eligibleBidder(x, branchFacts.profit(x))) continue
-      const cash = x.reserves - (jobFields.payroll(x) ?? 0) * 2
+      const payroll = employment ? employment.columns.payroll[employment.id] : (x.payroll ?? 0)
+      const cash = x.reserves - payroll * 2
       if (!(cash > 0)) continue
       const a = account(holder(registry, 'C/' + b.id + '/' + name))
       bid(a, cash, 1)

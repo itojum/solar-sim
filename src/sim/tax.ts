@@ -36,11 +36,14 @@ export function postWorkplaceAccounts(
     const site = sites[i]
     const { shop: facility, plot: p } = site
     if (audit) facility.valueAdded = 0 - (facility.clientCost ?? 0)
-    const state = workplaceStateAt(sites, i, range)
+    const state = range ? range.columns.state[range.ids[i]] : workplaceStateAt(sites, i, range)
     if (state === jobFields.closedState) continue
     const profit = branchFacts.profit(facility)
     if (audit) {
-      audit.payroll += (jobFields.payroll(facility) ?? 0) * (YEAR / 30)
+      const pay = range ? range.columns.payroll[range.ids[i]] : site.employment
+        ? site.employment.columns.payroll[site.employment.id]
+        : (facility.payroll ?? 0)
+      audit.payroll += pay * (YEAR / 30)
       audit.commercial += profit * (YEAR / 30)
     }
     if (eligible && eligibleBidder(facility, profit, state)) eligible.push(site)

@@ -355,14 +355,15 @@ export function settleAcademy(b: Base, automationStudies = 1) {
 export function boardSkills(
   b: Base,
   s: Pick<Ship, 'kind' | 'passengers' | 'credentials' | 'pensionYears'>,
+  passengers = shipNumber(s, 'passengers'),
 ) {
-  boardPension(b, s)
-  if (!shipNumber(s, 'passengers') || !b.academy) return
+  boardPension(b, s, passengers)
+  if (!passengers || !b.academy) return
   const a = b.academy
   resizeAcademy(b, workforce(b))
   const remaining = Math.max(
     0,
-    Math.floor((b.population - shipNumber(s, 'passengers')) * participation(b)),
+    Math.floor((b.population - passengers) * participation(b)),
   )
   const n = Math.max(0, a.force - remaining)
   if (!n) return
@@ -394,8 +395,9 @@ export function landSkills(
     'originId' | 'travel' | 'credentials' | 'pensionYears' | 'passengers'
   >,
   founded = false,
+  passengers = shipNumber(s, 'passengers'),
 ) {
-  landPension(b, s)
+  landPension(b, s, passengers)
   const manifest = s.credentials
   if (!manifest) return
   const fresh = founded || !b.academy
