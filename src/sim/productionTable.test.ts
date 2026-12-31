@@ -39,9 +39,14 @@ it('uses one site by product table from opening to production and allocation', (
     d.output[0][15] = 0.25
     d.output[1][15] = 0.75
     p.inputLots = [15, 7, 8]
+    p.made[15] = 8
     p.available![15] = 20
     p.forecast![15] = 12
     distributeProduction(d)
+    expect(p.made).toBe(table.rows[2].made)
+    expect(a.plant!.made).toBe(table.rows[0].made)
+    expect(columns.made[15]).toBe(2)
+    expect(columns.made[40 + 15]).toBe(6)
     expect(columns.inputs[7]).toBe(2)
     expect(columns.inputs[40 + 7]).toBe(6)
     expect(columns.available[15]).toBe(5)
@@ -49,10 +54,14 @@ it('uses one site by product table from opening to production and allocation', (
     expect(columns.forecast[15] + columns.forecast[40 + 15]).toBeCloseTo(12)
     const saved = exportWorld(w)
     expect(Array.isArray(saved.bases[a.id].plant!.inputs)).toBe(true)
+    expect(Array.isArray(saved.bases[a.id].plant!.made)).toBe(true)
+    a.plant!.made[15] += 1
+    expect(saved.bases[a.id].plant!.made[15]).toBe(2)
     a.plant!.inputs[7] += 3
     expect(saved.bases[a.id].plant!.inputs[7]).toBe(2)
     const next = openDistrict(sites, w)
     expect(next.production).toBe(table)
+    expect(next.market.plant!.made[15]).toBe(9)
     expect(next.capacity[15]).toBe(0)
     expect(next.output[1][15]).toBe(0)
     expect(next.market.plant!.inputs[7]).toBe(11)
@@ -129,11 +138,11 @@ it('skips zero shares but still divides inputs by population without regional ca
   })
 })
 
-it('overwrites all four opening totals in site order after a series disappears', () => {
+it('overwrites all five opening totals in site order after a series disappears', () => {
   const w = coldWorld(2026)
   const sites = surfaceStores(w, 'f0', 'earth').slice(0, 3)
   expect(sites).toHaveLength(3)
-  const fields = ['used', 'target', 'inputs', 'useTrend'] as const
+  const fields = ['made', 'used', 'target', 'inputs', 'useTrend'] as const
   withRegionalBooks(new RegionalBooks(), () => {
     for (const [j, site] of sites.entries()) {
       for (const field of fields)
@@ -153,5 +162,38 @@ it('overwrites all four opening totals in site order after a series disappears',
       expect(Array.from(next.market.plant![field]!)).toEqual(
         Array(40).fill(field === 'useTrend' ? 2 : 4),
       )
+  })
+})
+
+it('keeps inventory, prices and costs in the site rows across openings and saves', () => {
+  const w = coldWorld(2026)
+  const sites = surfaceStores(w, 'f0', 'earth').slice(0, 2)
+  const plant = sites[0].plant!
+  const fields = [
+    'stock', 'price', 'unitCost', 'productionCost', 'productionFreight',
+    'embeddedFreight', 'stockFreight', 'freight',
+  ] as const
+  for (const key of fields) plant[key] = Array(40).fill(1.25)
+  withRegionalBooks(new RegionalBooks(), () => {
+    const d = openDistrict(sites, w)
+    const { rows, columns } = d.production!
+    for (const key of fields) {
+      expect(plant[key]).toBe(rows[0][key])
+      expect(d.market.plant![key]).toBe(rows[2][key])
+      columns[key][15] = 8.75
+      expect(plant[key]![15]).toBe(8.75)
+    }
+    const snapshot = exportWorld(w)
+    const saved = snapshot.bases[sites[0].id].plant!
+    for (const key of fields) {
+      expect(Array.isArray(saved[key])).toBe(true)
+      plant[key]![15] = 9
+      expect(saved[key]![15]).toBe(8.75)
+    }
+    plant.price = Array(40).fill(2)
+    expect(openDistrict(sites, w)).toBe(d)
+    expect(plant.price).toBe(rows[0].price)
+    expect(columns.price[15]).toBe(2)
+    expect(columns.stock[15]).toBe(9)
   })
 })

@@ -47,7 +47,7 @@ it('shares a single risk-adjusted net margin across the missing kit, never over 
   p.dockWait = { 34: w.day - 60, 35: w.day - 60, 36: w.day - 60 }
   const order = b.yardActivity!.prospect!
   expect(order).toBeDefined()
-  p.salePrice ??= p.price.slice()
+  p.salePrice ??= Array.from(p.price)
   p.salePrice[33] = 0.001
   const expected = rebuildSurplus(b, f, order.asset, order.months)
   expect(expected).toBeGreaterThan(0)

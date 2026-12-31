@@ -1,6 +1,5 @@
 import { Action, nextRate } from './firmDecisions'
 import { firmDecisions } from './firmBranches'
-import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
 import { efficiencyGrade } from '../data/efficiency'
 import { materialBills, settleInvoices } from './invoices'
@@ -181,7 +180,7 @@ export function reviewYard(
   const overhead =
     (0.55 * dock.level * (1 + b.damage)) /
     (1 + 0.1 * (efficiencyGrade(methodTech(b, '造船所', f).automation) - 1))
-  const plans = regionalBooks && firmDecisions(b)
+  const plans = firmDecisions(b)
   const id = plans?.ids.造船所 ?? -1
   const aPlan = id >= 0 ? plans!.columns : undefined
   const fixed = overhead * (0.2 + 0.8 * (aPlan ? aPlan.rate[id] : (shop?.rate ?? 1)))
@@ -191,7 +190,7 @@ export function reviewYard(
   const cost =
     (a?.cost ?? 0) +
     fixed +
-    (shop?.payroll ?? 0) +
+    (aPlan ? aPlan.payroll[id] : (shop?.payroll ?? 0)) +
     settleInvoices(b, (bills ?? materialBills(b)).造船所, fixed, 0, 0)
   const result = settleBusiness(
     w,

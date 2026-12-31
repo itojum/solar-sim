@@ -1,3 +1,4 @@
+import { priceRows } from './groundRows'
 import { engine } from '../wasm/engine'
 import type { Agreement } from './agreements'
 import { resources } from './core'
@@ -68,8 +69,8 @@ export function contractQuotes(
           i < 5 ? to.balance[resources[i]] : 0,
           p.used[i],
           p.made[i],
-          supply.left,
-          order.left,
+          supply.columns.left[supply.id],
+          order.columns.left[order.id],
           buyer.received,
           manual ? buyer.manualRoom : 0,
           days,
@@ -78,22 +79,25 @@ export function contractQuotes(
       )
     }
   })
+  const nextPrice = priceRows()
   for (let j = 0; j < out[0]; j++) {
     const index = out[1 + j]
     const { a, supply, order } = entries[index]
     const k = start + width * index
+    const { columns, id } = nextPrice()
+    columns.price[id] = out[k]
+    columns.unit[id] = out[k + 1]
+    columns.landed[id] = out[k + 4]
+    columns.assessed[id] = out[k + 5]
+    columns.net[id] = out[k + 7]
     quotes[j] = {
+      columns, id,
       agreement: a,
       supply,
       order,
-      price: out[k],
-      unit: out[k + 1],
       freight: out[k + 2],
       grade: out[k + 3],
-      landed: out[k + 4],
-      assessed: out[k + 5],
       duty: out[k + 6],
-      net: out[k + 7],
       days: out[k + 17],
     }
   }

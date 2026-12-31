@@ -53,8 +53,8 @@ export class GroundAuction {
         for (let lot: Request | undefined = o; lot; lot = lot.nextLot) {
           const d = lot.depot
           checks.push(
-            lot.left,
-            lot.budget,
+            lot.columns.left[lot.id],
+            lot.columns.budget[lot.id],
             +d.closed,
             +!!lot.resale,
             d.b.merchants ?? 0,
@@ -77,11 +77,11 @@ export class GroundAuction {
           o.quantity,
           q.supply.quantity,
           risk,
-          q.landed,
+          q.columns.landed[q.id],
           q.days,
           +(q.supply.depot.b.ownerId !== origin),
-          q.assessed,
-          q.net,
+          q.columns.assessed[q.id],
+          q.columns.net[q.id],
           this.ids.get(q.order.depot.b.id)!,
         )
         if (!risk && q.supply.quantity > 0) break

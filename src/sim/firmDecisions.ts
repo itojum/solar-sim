@@ -1,4 +1,5 @@
-import { robotStaff, robotDemand, robotValue } from './robots'
+import { robotStaff, robotDemand, robotLimit, robotValue } from './robots'
+import type { Business } from './types'
 import { defineTable } from '../storage/soa'
 
 // IDs are the register's CSR row numbers. No reference to a shop or a
@@ -143,9 +144,40 @@ export function nextRate(rate: number, action: number, minimum = 0) {
   }
 }
 
+type Columns = ReturnType<typeof table.allocate>['columns']
+
+// Cash, inventory and wage claims still belong to the settlement account.
+// Readers shared with independent sites can see the firm's current figures,
+// but never retain another writable copy. The account index is fixed in its
+// pool. A rebuilt register may attach a different set of columns at opening.
+const page = Symbol('decision columns')
+const firm = Symbol('firm ID')
+type Account = Business & { [page]: Columns; [firm]: number }
+const readers = {
+  profit: { enumerable: true, get(this: Account) { return this[page].profit[this[firm]] } },
+  losses: { enumerable: true, get(this: Account) { return this[page].losses[this[firm]] } },
+  rate: { enumerable: true, get(this: Account) { return this[page].rate[this[firm]] } },
+  expansion: { enumerable: true, get(this: Account) { return this[page].expansion[this[firm]] } },
+  workers: { enumerable: true, get(this: Account) { return this[page].workers[this[firm]] } },
+  openings: { enumerable: true, get(this: Account) { return this[page].openings[this[firm]] } },
+  hours: { enumerable: true, get(this: Account) { return this[page].hours[this[firm]] } },
+  payroll: { enumerable: true, get(this: Account) { return this[page].payroll[this[firm]] } },
+  wage: {
+    enumerable: true,
+    get(this: Account) {
+      const a = this[page], id = this[firm]
+      return a.workers[id] ? a.payroll[id] / a.workers[id] : undefined
+    },
+  },
+}
+
+type CashFields = Omit<{ [K in keyof Required<Business>]: Business[K] }, keyof typeof readers>
+  & { regionalRow: undefined }
+
 export class FirmDecisions {
   readonly ids: Record<string, number | undefined> = Object.create(null)
-  readonly columns: ReturnType<typeof table.allocate>['columns']
+  columns: Columns
+  private previous?: Columns
 
   constructor(order: string[], active: Record<string, unknown>) {
     this.columns = table.allocate(order.length).columns
@@ -153,10 +185,123 @@ export class FirmDecisions {
       if (active[order[id]]) this.ids[order[id]] = id
   }
 
+  // Rotate in lockstep with the two cash account pools. The prior account
+  // must continue to show its own figures until its pool is used again.
+  begin() {
+    const previous = this.columns
+    this.columns = this.previous ?? table.allocate(previous.rate.length).columns
+    this.previous = previous
+  }
+
+  // Keep the ordinary settlement slots in a fixed literal. Defining all
+  // slots via descriptors is costly, and replacing existing fields with
+  // accessors can move the entire account into dictionary mode.
+  account(id: number): Business {
+    const cash: CashFields = {
+      utility: undefined,
+      serviceOffer: undefined,
+      clientCost: undefined,
+      serviceCoverage: undefined,
+      state: '休止',
+      reserves: 0,
+      reason: '',
+      revenue: undefined,
+      cost: undefined,
+      capacity: undefined,
+      jobs: undefined,
+      specialists: undefined,
+      trainedLimit: undefined,
+      manualShift: undefined,
+      method: undefined,
+      hired: undefined,
+      departures: undefined,
+      dismissed: undefined,
+      mobilityFraction: undefined,
+      exitRemainder: undefined,
+      quitRemainder: undefined,
+      quits: undefined,
+      strike: undefined,
+      disbursed: undefined,
+      arrears: undefined,
+      delinquent: undefined,
+      badDebt: undefined,
+      writtenOffWages: undefined,
+      earningsTrend: undefined,
+      openingSales: undefined,
+      turnoverTrend: undefined,
+      recentOutput: undefined,
+      liquidationDeferred: undefined,
+      valueAdded: undefined,
+      inventory: undefined,
+      soldCost: undefined,
+      stockChange: undefined,
+      subsidy: undefined,
+      grant: undefined,
+      tax: undefined,
+      reinvested: undefined,
+      capital: undefined,
+      capitalBase: undefined,
+      originalBase: undefined,
+      investor: undefined,
+      turnaround: undefined,
+      recoveryShares: undefined,
+      outside: undefined,
+      raised: undefined,
+      customerFunds: undefined,
+      merchantDue: undefined,
+      advanced: undefined,
+      float: undefined,
+      wageClaim: undefined,
+      robots: undefined,
+      pit: undefined,
+      newHire: undefined,
+      closedDay: undefined,
+      converted: undefined,
+      regionalRow: undefined,
+    }
+    Object.defineProperties(cash, readers)
+    const x = cash as CashFields & Business
+    Object.defineProperty(x, firm, { value: id })
+    Object.defineProperty(x, page, { value: this.columns, writable: true })
+    return x
+  }
+
+  rebind(account: Business) {
+    const x = account as Account
+    if (x[page] !== this.columns) x[page] = this.columns
+  }
+
   // A buyout clears the old loss streak before this month's results.
   acquire(id: number, rate: number) {
     this.columns.losses[id] = 0
     this.columns.rate[id] = rate
+  }
+
+  // The replacement desk reads the opening row. Retained earnings later
+  // use the same staffing and machines, but the newly posted profit.
+  robotOrder(id: number, name: string, automation: number) {
+    const a = this.columns
+    const workers = a.workers[id]
+    const openings = a.openings[id]
+    if (!openings || !workers || !(a.payroll[id] / workers)) return 0
+    if (!a.robotUnits[id] && workers >= openings) return 0
+    return this.units(id, robotLimit(name, automation))
+  }
+
+  private units(id: number, limit: number) {
+    const a = this.columns
+    return robotDemand(
+      limit, a.openings[id], a.workers[id], robotStaff(a.hours[id]),
+      a.robotUnits[id], a.robotShare[id],
+    )
+  }
+
+  robotWorth(id: number) {
+    const a = this.columns
+    const workers = a.workers[id]
+    const payroll = a.payroll[id]
+    return robotValue(robotStaff(a.hours[id]), workers,
+      workers ? payroll / workers : 0, payroll, a.profit[id])
   }
 
   // Market prices and technology are current. Staff and equipment came
@@ -176,20 +321,9 @@ export class FirmDecisions {
       : extension
     if (!(price > 0 && limit && a.openings[id])) return plan
     const workers = a.workers[id]
-    const payroll = a.payroll[id]
-    const wage = workers ? payroll / workers : 0
-    if (!wage) return plan
-    const staff = robotStaff(a.hours[id])
-    if (!(price <= robotValue(staff, workers, wage, payroll, surplus)))
+    if (!workers || !(a.payroll[id] / workers) || !(price <= this.robotWorth(id)))
       return plan
-    const units = robotDemand(
-      limit,
-      a.openings[id],
-      workers,
-      staff,
-      a.robotUnits[id],
-      a.robotShare[id],
-    )
+    const units = this.units(id, limit)
     return plan + Math.min(units * price, 0.1 * capacity)
   }
 

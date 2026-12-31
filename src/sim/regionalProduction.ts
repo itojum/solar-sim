@@ -65,19 +65,19 @@ function newDistrict(sites: Base[], soa: boolean): District {
   )
   market.supplyOrders = row()
   market.plant = layOutPlant({
-    price: row(),
-    stock: row(),
-    made: row(),
+    price: total?.price ?? row(),
+    stock: total?.stock ?? row(),
+    made: total?.made ?? row(),
     used: total?.used ?? row(),
     inputs: total?.inputs ?? row(),
     target: total?.target ?? row(),
     useTrend: total?.useTrend ?? row(),
-    unitCost: row(),
-    productionCost: row(),
-    productionFreight: row(),
-    embeddedFreight: row(),
-    stockFreight: row(),
-    freight: row(),
+    unitCost: total?.unitCost ?? row(),
+    productionCost: total?.productionCost ?? row(),
+    productionFreight: total?.productionFreight ?? row(),
+    embeddedFreight: total?.embeddedFreight ?? row(),
+    stockFreight: total?.stockFreight ?? row(),
+    freight: total?.freight ?? row(),
     inquiries: row(),
     netback: row(),
     spoiled: row(),
@@ -129,8 +129,8 @@ function resetPlant(p: Plant, first: Plant, production: District['production']) 
   if (!engine?.world) {
     clearRow(p.stock)
     clearRow(p.price)
-    clearRow(p.made)
     if (!production) {
+      clearRow(p.made)
       clearRow(p.used)
       clearRow(p.inputs)
       clearRow(p.target)
@@ -190,8 +190,8 @@ function opening(
     for (let i = 0; i < 40; i++) {
       const amount = q.stock[i]
       p.stock[i] += amount
-      p.made[i] += q.made[i]
       if (!production) {
+        p.made[i] += q.made[i]
         p.used[i] += q.used[i]
         p.inputs[i] += q.inputs[i]
         p.target[i] += q.target[i]
@@ -460,8 +460,8 @@ export function distributeProduction(d: District) {
       spoiled = (q.spoiled ??= row()),
       sale = (q.salePrice ??= row()),
       unpaid = (q.unpaid ??= row()),
-      direct = (q.stockFreight ??= row()),
-      freight = (q.freight ??= row())
+      direct = (q.stockFreight ??= local?.stockFreight ?? row()),
+      freight = (q.freight ??= local?.freight ?? row())
     if (p.quality) q.quality ??= Array(40).fill(1)
     if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
     for (let i = 0; i < 40; i++) {

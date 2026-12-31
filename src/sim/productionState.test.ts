@@ -60,7 +60,7 @@ it('reads resident production rows alongside an unbound city and posts distribut
     q.stock[15] = 3
     q.inputLots = [15, 2, 4]
     q.plan = q.available = q.forecast = q.made.slice()
-    q.salePrice = q.price.slice()
+    q.salePrice = Array.from(q.price)
     distributeProduction(d)
     expect(p.stock[15]).toBeLessThan(17)
     closeAccounts(world)

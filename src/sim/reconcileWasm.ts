@@ -142,7 +142,7 @@ export function reconcileLedger(
         row[k++] = x.state === '閉鎖' ? 0 : x.profit
         row[k++] = delivered * (office?.requests?.[name] ?? 0)
       }
-      const stocks = (p.openingStock ??= p.stock.slice())
+      const stocks = (p.openingStock ??= Array.from(p.stock))
       for (let i = 0; i < 40; i++) {
         row[k++] = p.made[i]
         row[k++] = p.inputs[i]

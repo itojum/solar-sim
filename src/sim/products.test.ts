@@ -145,7 +145,7 @@ it('records each physical input once, keeps legacy balances and reconciles gross
   expect(zig.production.runs).toBe(1)
   expect(copy).toEqual(p)
   const gross = (plant: typeof p) =>
-    plant.made.reduce((sum, made, i) => sum + made * plant.price[i], 0)
+    Array.from(plant.made).reduce((sum, made, i) => sum + made * plant.price[i], 0)
   expect(gross(copy)).toBe(gross(p))
   expect(gross(copy)).toBeGreaterThan(0)
   expect(copy.productionFreight!.some((value, i) => i >= 5 && value > 0)).toBe(

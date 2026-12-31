@@ -232,7 +232,7 @@ export function captureClosing(w: World) {
       if (values)
         rows[id + k] = Array.isArray(values) ? values.slice() : Array.from(values)
     }
-    rows[id + 'periodGross'] = p.made.map((n, i) => n * p.price[i])
+    rows[id + 'periodGross'] = Array.from(p.made, (n, i) => n * p.price[i])
     rows[id + 'periodInputs'] = rows[id + 'inputs'].map((n, i) => n * p.price[i])
   }
   return rows

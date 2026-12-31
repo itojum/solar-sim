@@ -826,7 +826,7 @@ function prepareOffers(
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
     const plan =
       promise === undefined && regionalBooks
-        ? regionalBooks.offerIndex(b, x)
+        ? regionalBooks.offerRow(b, row)
         : -1
     const factors =
       plan >= 0 ? regionalBooks!.prior.jobs.result!.columns : undefined

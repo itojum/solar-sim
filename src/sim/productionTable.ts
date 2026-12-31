@@ -5,8 +5,17 @@ import type { Plant } from './accounts'
 // district's working total, never another site in the opening balance.
 const goods = 40
 const fields = {
+  stock: Float64Array,
+  price: Float64Array,
+  unitCost: Float64Array,
+  productionCost: Float64Array,
+  embeddedFreight: Float64Array,
+  productionFreight: Float64Array,
+  stockFreight: Float64Array,
+  freight: Float64Array,
   available: Float64Array,
   target: Float64Array,
+  made: Float64Array,
   used: Float64Array,
   useTrend: Float64Array,
   forecast: Float64Array,
@@ -37,16 +46,18 @@ export function productionTable(count: number) {
 // All site views are bound before this pass. Accumulate in site order
 // and overwrite each total once, without first clearing the total row.
 export function totalProduction(table: ReturnType<typeof productionTable>) {
-  const { used, inputs, target, useTrend } = table.columns
+  const { made, used, inputs, target, useTrend } = table.columns
   const end = used.length - goods
   for (let i = 0; i < goods; i++) {
-    let use = 0, input = 0, goal = 0, trend = 0
+    let output = 0, use = 0, input = 0, goal = 0, trend = 0
     for (let k = i; k < end; k += goods) {
+      output += made[k]
       use += used[k]
       input += inputs[k]
       goal += target[k]
       trend += useTrend[k]
     }
+    made[end + i] = output
     used[end + i] = use
     inputs[end + i] = input
     target[end + i] = goal
@@ -64,8 +75,17 @@ export function bindProduction(
   // Most openings reuse every view. Check named fields first so V8 can
   // avoid dynamic property loads. A single replaced column still rebinds.
   if (
+    plant.stock === row.stock &&
+    plant.price === row.price &&
+    plant.unitCost === row.unitCost &&
+    plant.productionCost === row.productionCost &&
+    plant.embeddedFreight === row.embeddedFreight &&
+    plant.productionFreight === row.productionFreight &&
+    plant.stockFreight === row.stockFreight &&
+    plant.freight === row.freight &&
     plant.available === row.available &&
     plant.target === row.target &&
+    plant.made === row.made &&
     plant.used === row.used &&
     plant.useTrend === row.useTrend &&
     plant.forecast === row.forecast &&

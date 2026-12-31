@@ -1,4 +1,5 @@
 import { Action, FirmDecisions, decisionReason } from './firmDecisions'
+import { factoryItems, firstPlant } from './factories'
 import { branchRow, present } from './branchLedger'
 import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
@@ -84,8 +85,11 @@ function combine(
     advanced: number | undefined,
     pit: Business['pit'],
     robots: Business['robots'],
+    poolRobots: boolean | undefined,
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
+  let robotUnits = 0,
+    robotShare = 0
   let size = 0,
     full = true
   if (cursor >= 0) {
@@ -166,10 +170,16 @@ function combine(
       pit.value += x.pit.value
     }
     if (x.robots) {
-      robots ??= { units: 0, value: 0, share: 0 }
-      robots.units += x.robots.units
-      robots.value += x.robots.value
-      robots.share += x.robots.share * weight
+      robotUnits += x.robots.units
+      robotShare += x.robots.share * weight
+      // Factory capacity is computed at the physical sites. Only other
+      // employers still need a joint robot account for pooled operation.
+      poolRobots ??= !register.decisions ||
+        (factoryItems(register.order[firm])[0] ?? -1) < firstPlant
+      if (poolRobots) {
+        robots ??= { units: 0, value: 0, share: 0 }
+        robots.value += x.robots.value
+      }
     }
     // Pool the dividend calculation only. The issuing branch keeps the
     // actual register, so its liquidation cannot wipe out another's shares.
@@ -184,6 +194,10 @@ function combine(
       held[id] = (held[id] ?? 0) + x.outside[id]
     }
   }
+  if (robots) {
+    robots.units = robotUnits
+    robots.share = robotShare
+  }
   if (full) rate = 1
   // Write once in membership order, before constructing the cash account.
   const a = register.decisions?.columns
@@ -197,17 +211,18 @@ function combine(
     a.openings[firm] = openings
     a.hours[firm] = hours
     a.payroll[firm] = payroll
-    a.robotUnits[firm] = robots?.units ?? 0
-    a.robotShare[firm] = robots?.share ?? 0
+    a.robotUnits[firm] = robotUnits
+    a.robotShare[firm] = robotShare
   }
   // Keep the immediately preceding closing intact. The two sets of
   // working accounts belong to this register, never to individual sites.
   const pool = books && register.pooled
   let x = pool?.[firm]
   if (!x) {
-    x = layOutBusiness()
+    x = register.decisions?.account(firm) ?? layOutBusiness()
     if (pool) pool[firm] = x
   } else {
+    register.decisions!.rebind(x)
     // Clear every field not assigned by aggregation below.
     x.utility = undefined
     x.serviceOffer = undefined
@@ -246,28 +261,31 @@ function combine(
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
-  x.profit = profit
-  x.rate = rate
-  x.losses = losses
+  if (!register.decisions) {
+    x.profit = profit
+    x.rate = rate
+    x.losses = losses
+    x.payroll = payroll
+    x.workers = workers
+    x.openings = openings
+    x.hours = hours
+    x.expansion = expansion
+    x.wage = workers ? payroll / workers : undefined
+  }
   x.reserves = reserves
   x.newHire = newHire
   x.revenue = revenue
   x.cost = cost
   x.capacity = capacity
-  x.payroll = payroll
   x.earningsTrend = earningsTrend
   x.openingSales = openingSales || undefined
   x.turnoverTrend = turnoverTrend
   x.customerFunds = customerFunds || undefined
   x.merchantDue = merchantDue || undefined
-  x.workers = workers
   x.strike = workers ? idle / workers : 0
-  x.openings = openings
   x.trainedLimit = trainedLimit
-  x.hours = hours
   x.capitalBase = capitalBase
   x.originalBase = originalBase
-  x.expansion = expansion
   x.delinquent = delinquent
   x.arrears = arrears
   x.raised = raised
@@ -277,7 +295,6 @@ function combine(
   x.robots = robots
   x.recoveryShares = recoveryShares
   x.outside = outside
-  x.wage = workers ? payroll / workers : undefined
   return x
 }
 
@@ -351,9 +368,10 @@ export function prepareRegionalFirms(
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
-  if (regionalBooks && !engine?.world)
-    register.decisions ??= new FirmDecisions(order, byName)
-  else register.decisions = undefined
+  if (regionalBooks && !engine?.world) {
+    if (register.decisions) register.decisions.begin()
+    else register.decisions = new FirmDecisions(order, byName)
+  } else register.decisions = undefined
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
   else {
@@ -407,20 +425,21 @@ function postBranches(
   // repayment belongs to the actual employee's workplace.
   const local = splitPayroll(sites, name)
   if (local) alignCash(sites, pooled.reserves)
-  const paid = pooled.disbursed ?? pooled.payroll ?? 0
-  const due = pooled.payroll ?? 0
+  const plan = decisions?.columns
+  const due = plan ? plan.payroll[firm] : (pooled.payroll ?? 0)
+  const paid = pooled.disbursed ?? due
   const repaid = Math.max(0, paid - due)
   let prior = 0
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
-  const plan = decisions?.columns
   const action = plan?.action[firm] ?? Action.none
   const rate = plan ? plan.rate[firm] : pooled.rate
   const losses = plan ? plan.losses[firm] : pooled.losses
   const state = plan ? (rate === 0 ? '休止' : rate < 1 ? '減産' : '稼働') : pooled.state
   const reason = decisionReason(action, pooled.reason, pooled.grant?.reason)
   const columns = ids && regionalBooks!.ledger.table.columns
+  const trend = pooled.earningsTrend ?? (plan ? plan.profit[firm] : pooled.profit)
   const yard = name === '造船所'
   // A local payroll has already posted its own cost and profit.
   const posted =
@@ -480,7 +499,7 @@ function postBranches(
       }
     }
     const capacity = (pooled.capacity ?? 0) * weight
-    const earnings = (pooled.earningsTrend ?? pooled.profit) * weight
+    const earnings = trend * weight
     const turnover = (pooled.turnoverTrend ?? 0) * weight
     if (a) {
       a.capacity[j] = capacity

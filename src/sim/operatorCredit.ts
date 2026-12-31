@@ -1,3 +1,4 @@
+import { loanBalance, setLoanBalance } from './loanLedger'
 import type { prepareRepayments } from './creditWasm'
 import type { World, Base, Business } from './types'
 import type { Bank } from './credit'
@@ -53,8 +54,8 @@ export function serviceOperator(
     p = b?.plots?.[id.activity]
   const l = !id.closed && p?.lots.find((t) => t.owner === id.owner)
   if (!x || !p || !l || !l.operating) {
-    bank.writeOff += loan.balance
-    loan.balance = 0
+    bank.writeOff += loanBalance(loan)
+    setLoanBalance(loan, 0)
     return
   }
   const f = w.companies?.[id.owner]
@@ -68,38 +69,38 @@ export function serviceOperator(
     if (e && !e.arrears && !e.wageClaim) postCash(x, -r[1], l)
     if (f) f.interest = (f.interest ?? 0) + r[2]
     bank.cash += r[1]
-    loan.balance = r[0]
+    setLoanBalance(loan, r[0])
     loan.overdue = r[4]
     loan.missed = r[5]
   } else {
-    const interest = (loan.balance * loan.rate * 90) / YEAR
-    const due = Math.min(loan.balance, loan.principal / 4 + (loan.overdue ?? 0))
+    const interest = (loanBalance(loan) * loan.rate * 90) / YEAR
+    const due = Math.min(loanBalance(loan), loan.principal / 4 + (loan.overdue ?? 0))
     const paid = collect(x, p, l, due + interest)
     const charge = Math.min(paid, interest)
     const principal = Math.min(due, paid - charge)
     if (f) f.interest = (f.interest ?? 0) + charge
     bank.cash += paid
-    loan.balance -= principal
+    setLoanBalance(loan, loanBalance(loan) - principal)
     loan.overdue = Math.max(0, due - principal)
     loan.missed = paid + 1e-9 < due + interest ? loan.missed + 1 : 0
   }
-  l.operating.balance = loan.balance
+  l.operating.balance = loanBalance(loan)
   l.operating.missed = loan.missed
   if (loan.missed >= 4) {
     const r = f?.branches.find((t) => t.base === b.id && t.name === id.activity)
-    if (r) r.defaulted = loan.balance
+    if (r) r.defaulted = loanBalance(loan)
     else {
-      bank.writeOff += loan.balance
-      if (l.employer) l.employer.badDebt = loan.balance
-      loan.balance = 0
+      bank.writeOff += loanBalance(loan)
+      if (l.employer) l.employer.badDebt = loanBalance(loan)
+      setLoanBalance(loan, 0)
     }
   }
-  if (loan.balance < 1e-9) {
-    bank.writeOff += Math.max(0, loan.balance)
-    loan.balance = 0
+  if (loanBalance(loan) < 1e-9) {
+    bank.writeOff += Math.max(0, loanBalance(loan))
+    setLoanBalance(loan, 0)
     l.operating = undefined
   }
-  if (l.employer) l.employer.advanced = loan.balance || undefined
+  if (l.employer) l.employer.advanced = loanBalance(loan) || undefined
 }
 
 // The former owner remains liable on exit. Cash already in this operator's
@@ -126,11 +127,11 @@ export function exitOperator(
   )
   if (!loan) return proceeds
   const x = b.businesses?.[name]
-  const local = x ? collect(x, p, l, loan.balance) : 0
-  const sale = Math.min(proceeds, loan.balance - local)
+  const local = x ? collect(x, p, l, loanBalance(loan)) : 0
+  const sale = Math.min(proceeds, loanBalance(loan) - local)
   bank.cash += local + sale
   bank.loans -= local + sale
-  loan.balance -= local + sale
+  setLoanBalance(loan, loanBalance(loan) - (local + sale))
   loan.operator!.closed = true
   return proceeds - sale
 }

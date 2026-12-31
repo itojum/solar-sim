@@ -1,3 +1,4 @@
+import { lot, prices } from './groundRows.fixture'
 import { expect, it, vi } from 'vitest'
 import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
@@ -66,20 +67,16 @@ it('writes each opening once for interleaved buyers sharing one bank', ({
   }
   const order = (depot: Depot) => ({
     depot,
-    left: 10,
+    ...lot(10, Infinity),
     bid: 120,
-    budget: Infinity,
   })
   const first = order(a),
     second = order(b)
   const quotes = [first, second, first].map((order) => ({
     order,
-    supply: { depot: seller, left: 3, use: 0, keep: 0 },
+    supply: { depot: seller, ...lot(3), use: 0, keep: 0 },
     agreement: { quantity: 3 },
-    price: 110,
-    net: 110,
-    unit: 110,
-    landed: 110,
+    ...prices(110),
     freight: 0,
     duty: 0,
     days: 40,

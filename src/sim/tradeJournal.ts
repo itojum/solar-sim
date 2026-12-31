@@ -13,49 +13,99 @@ const totals = defineTable({
   imports: Float64Array,
   customs: Float64Array,
 })
-const pages = new WeakMap<World, ReturnType<typeof totals.allocate>>()
+type Columns = ReturnType<typeof totals.allocate>['columns']
+type Aggregate = Accounts & { [position]: { id: number; sums: Columns } }
+const position = Symbol('journal row')
 
-// The numeric page survives across closings, the IDs and account references
-// do not. Services and offices may already have posted imports and exports.
-function aggregateRows(w: World) {
+// The legacy account API and the journal refer to the same cells. Keep
+// the descriptors enumerable for JSON and structuredClone. A previous
+// statement can outlive this closing, so never recycle its page.
+function field(key: keyof Columns) {
+  return {
+    enumerable: true,
+    configurable: true,
+    get(this: Aggregate) {
+      const { id, sums } = this[position]
+      return sums[key][id]
+    },
+    set(this: Aggregate, value: number) {
+      const { id, sums } = this[position]
+      sums[key][id] = value
+    },
+  }
+}
+const fields = {
+  profit: field('profit'),
+  exports: field('exports'),
+  imports: field('imports'),
+  customs: field('customs'),
+}
+
+export function openJournal(w: World, bodiesCount: number, line: () => number[]) {
   const accounts: Accounts[] = []
   const nations: Record<string, number> = Object.create(null)
   const bodies: Record<string, number> = Object.create(null)
-  for (const key in w.factions) {
-    const account = w.factions[key].accounts
-    if (account) nations[key] = accounts.push(account) - 1
+  const { columns: sums } = totals.allocate(Object.keys(w.factions).length + bodiesCount)
+  function add(index: Record<string, number>, key: string, previous?: Accounts) {
+    const id = accounts.length
+    index[key] = id
+    if (previous) {
+      const a = previous
+      // A merged nation's last statement may still receive a delivery.
+      sums.profit[id] = a.profit
+      sums.exports[id] = a.exports
+      sums.imports[id] = a.imports
+      sums.customs[id] = a.customs
+      const row = (a as Aggregate)[position]
+      if (row) {
+        row.sums = sums
+        row.id = id
+      } else {
+        Object.defineProperty(a, position, { value: { id, sums } })
+        Object.defineProperties(a, fields)
+      }
+      accounts.push(a)
+      return a
+    }
+    // Add shared accessors in serialization order. Replacing existing
+    // scalar properties would put every new statement in dictionary mode.
+    const a = {
+      residents: 0, services: 0, knowledge: 0, household: 0, real: 0,
+    } as Accounts
+    Object.defineProperty(a, position, { value: { id, sums } })
+    Object.defineProperty(a, 'customs', fields.customs)
+    a.gdp = 0
+    a.gross = 0
+    a.intermediate = 0
+    Object.defineProperty(a, 'exports', fields.exports)
+    Object.defineProperty(a, 'imports', fields.imports)
+    Object.defineProperty(a, 'profit', fields.profit)
+    a.outgoing = line()
+    a.incoming = line()
+    a.audit = undefined
+    a.sectors = undefined
+    a.tradeOutput = undefined
+    a.tradeInputs = undefined
+    a.cpi = undefined
+    accounts.push(a)
+    return a
   }
-  for (const key in w.bodyAccounts)
-    bodies[key] = accounts.push(w.bodyAccounts[key]) - 1
-  let table = pages.get(w)
-  if (!table || table.page.capacity < accounts.length) {
-    table = totals.allocate(Math.max(32, accounts.length * 2))
-    pages.set(w, table)
-  }
-  const sums = table.columns
-  for (let i = 0; i < accounts.length; i++) {
-    const a = accounts[i]
-    sums.profit[i] = a.profit
-    sums.exports[i] = a.exports
-    sums.imports[i] = a.imports
-    sums.customs[i] = a.customs
-  }
-  return { accounts, nations, bodies, sums }
+  return { accounts, nations, bodies, sums, add }
 }
 
 // Post in journal order, including domestic trades and third-party carriers.
-// Site and product rows already have their own storage. Only aggregate
-// scalars need to be published at the end of the batch.
+// Site and product rows already have their own storage.
 export function postJournal(
   w: World,
   prices: ReturnType<typeof realPrices>,
   indices: Map<Base, number>,
   trade: ReturnType<typeof beginTradePeriod>,
+  journal: ReturnType<typeof openJournal>,
 ) {
   const margin = marginPoster(w, prices, indices)
   const receipts = w.unposted
   if (!receipts?.length) return false
-  const { accounts, nations, bodies, sums } = aggregateRows(w)
+  const { accounts, nations, bodies, sums } = journal
   let hasFreight = false
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
@@ -104,13 +154,6 @@ export function postJournal(
     margin(to, accounts[buyer], accounts[target], m.importer, 0)
     if (carrier !== undefined)
       margin(to, accounts[carrier], accounts[target], m.carrier, 0)
-  }
-  for (let i = 0; i < accounts.length; i++) {
-    const a = accounts[i]
-    a.profit = sums.profit[i]
-    a.exports = sums.exports[i]
-    a.imports = sums.imports[i]
-    a.customs = sums.customs[i]
   }
   return hasFreight
 }

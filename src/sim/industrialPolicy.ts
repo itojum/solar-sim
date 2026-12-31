@@ -376,7 +376,7 @@ export function reviewFactories(
   if (pending && !regionalBills) openOfficeBook(b)
   const bills = regionalBills ?? materialBills(b)
   const reports = engine?.world && factoryReview(engine.world, b, f, names)
-  const plans = regionalBooks && firmDecisions(b)
+  const plans = firmDecisions(b)
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
@@ -454,7 +454,6 @@ export function reviewFactories(
       }
     if (opportunity && shop && acquire(w, b, name, shop)) {
       resold = true
-      if (id >= 0) plans!.acquire(id, shop.rate)
     }
     if (shop && branches) {
       // Banks take collateral against the cargo of the actual shipping port.
@@ -485,7 +484,7 @@ export function reviewFactories(
             bills[name],
             booked,
             sales.stockChange,
-            shop.payroll ?? 0,
+            id >= 0 ? plans!.columns.payroll[id] : (shop.payroll ?? 0),
             pending && manufacturing && !b.unmanned ? overhead : 0,
             branches,
             name,

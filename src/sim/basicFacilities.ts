@@ -2,7 +2,6 @@ import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { goodsJobs, settleBooks } from './goodsPayWasm'
 import { Action, basicAction, decisionReason, nextRate } from './firmDecisions'
-import { regionalBooks } from './regionalBooks'
 import { regionalBranches, firmDecisions } from './firmBranches'
 import { farmTrial } from './farmTrial'
 import { invalidateWorkplaces } from './workplaces'
@@ -49,7 +48,7 @@ export function reviewBasics(
   const p = b.plant
   if (!p || b.status === 'abandoned') return
   const books = (b.businesses ??= {})
-  const plans = regionalBooks && firmDecisions(b)
+  const plans = firmDecisions(b)
   const bills = posted ?? materialBills(b)
   chargeHomes(b, bills)
   let paid = 0
@@ -92,20 +91,22 @@ export function reviewBasics(
     }))
     // An explicit decommissioning is not an economic pause.
     if (x.state === '閉鎖') continue
+    const id = plans?.ids[name]
+    const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
     recordSales(x, sales)
     const totalCost = branchFacts.setCost(
       x,
       cost +
-        settleInvoices(b, bills[name], cost, sales.stockChange, x.payroll ?? 0),
+        settleInvoices(b, bills[name], cost, sales.stockChange, payroll),
     )
-    const profit = branchFacts.setProfit(x, revenue - totalCost)
-    const id = plans?.ids[name]
+    const profit = revenue - totalCost
     if (id !== undefined) plans!.columns.profit[id] = profit
+    else branchFacts.setProfit(x, profit)
     if (x.newHire) {
-      x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
+      x.reserves = unit * 12 + 3 * payroll
       x.newHire = undefined
     }
-    branchFacts.setCapacity(x, 36 * unit + 3 * (x.payroll ?? 0))
+    branchFacts.setCapacity(x, 36 * unit + 3 * payroll)
     x.subsidy = 0
   }
   if (!deferred) {
@@ -167,7 +168,7 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     if (updateSite && jobs.some((j, i) => j.x.rate !== rates[i])) refresh(b, f)
     return
   }
-  const plans = regionalBooks && firmDecisions(b)
+  const plans = firmDecisions(b)
   let changed = false
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]

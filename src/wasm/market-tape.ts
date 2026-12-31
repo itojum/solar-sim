@@ -19,7 +19,7 @@ export function start(seed: number): Save {
   return { version: 3, world, series: [] }
 }
 function stock(b: Base) {
-  const row = b.plant!.stock.slice()
+  const row = Array.from(b.plant!.stock)
   for (const [i, r] of resources.entries()) row[i] = b.stock[r]
   return row
 }

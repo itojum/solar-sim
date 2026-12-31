@@ -1,3 +1,4 @@
+import { lotRows } from './groundRows'
 import { engine } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
 import { START_DAY } from './core'
@@ -24,6 +25,7 @@ export function groundLots(w: World, markets: Market[]) {
   for (const { book } of markets)
     for (const region of book) all.push(...region.sites)
 
+  const nextLot = lotRows(all.length * 2)
   function write(d: Depot, i: number, first: boolean, available: boolean) {
     const { b } = d,
       p = b.plant
@@ -139,31 +141,28 @@ export function groundLots(w: World, markets: Market[]) {
       if (data[k + 2] > 0) {
         const order = (d.requestBuffer ??= {
           depot: d,
-          budget: 0,
-          left: 0,
+          ...nextLot(),
           quantity: 0,
           resale: undefined,
           bid: 0,
           nextLot: undefined,
-          fundsAt: -1,
-          cash: NaN,
           start: 0,
           end: 0,
           next: 0,
         })
-        order.budget = data[k + 3]
-        order.left = data[k + 2]
+        order.columns.budget[order.id] = data[k + 3]
+        order.columns.left[order.id] = data[k + 2]
         order.quantity = order.start = order.end = order.next = 0
         order.resale = d.resale?.get(i)
         order.bid = d.bids[i]
         order.nextLot = undefined
-        order.fundsAt = -1
+        order.columns.fundsAt[order.id] = -1
         d.order = order
       }
       if (data[k + 4] > 0) {
         const offer = (d.supplyBuffer ??= {
           depot: d,
-          left: 0,
+          ...nextLot(),
           quantity: 0,
           nextLot: undefined,
           checked: undefined,
@@ -172,7 +171,7 @@ export function groundLots(w: World, markets: Market[]) {
           keep: 0,
           use: 0,
         })
-        offer.left = data[k + 4]
+        offer.columns.left[offer.id] = data[k + 4]
         offer.quantity = 0
         offer.nextLot = undefined
         offer.checked = data[k + 7] ? 'opening' : undefined

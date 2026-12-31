@@ -25,9 +25,9 @@ export function poolLots(
   for (const region of book)
     for (const d of region.sites) {
       sites.push(d)
-      if (d.order && d.order.left > 0) demand++
+      if (d.order && d.order.columns.left[d.order.id] > 0) demand++
       if (!owners.has(d.b.ownerId)) owners.set(d.b.ownerId, owners.size)
-      if (d.offer && d.offer.left > 0 && d.sent > 0) supply++
+      if (d.offer && d.offer.columns.left[d.offer.id] > 0 && d.sent > 0) supply++
     }
   if (!demand || !supply) return true
   const start = 4 + sites.length
@@ -54,14 +54,14 @@ export function poolLots(
         row[k++] = d.manualRoom
         row[k++] = d.sent
         row[k++] = shared ? stock(d.b, item) : 0
-        row[k++] = o?.left ?? 0
+        row[k++] = o ? o.columns.left[o.id] : 0
         row[k++] = +!!o?.resale
         row[k++] = o?.bid ?? 0
-        row[k++] = s?.left ?? -1
+        row[k++] = s ? s.columns.left[s.id] : -1
         row[k++] = s?.ask ?? 0
         row[k++] = s?.preference ?? 0
         k += 5
-        row[t++] = o?.budget ?? 0
+        row[t++] = o ? o.columns.budget[o.id] : 0
         row[t++] = +d.closed
         row[t++] = d.b.merchants ?? 0
         row[t++] = d.b.office?.last?.sales ?? 0

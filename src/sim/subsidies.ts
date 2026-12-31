@@ -2,6 +2,7 @@ import * as branchFacts from './branchFacts'
 import { utilityBid, type SupplyReview } from './utilityService'
 import { YEAR, resources } from './core'
 import { factoryItems, lifeSupport } from './factories'
+import { firmDecisions } from './firmBranches'
 import { basicItems } from './basicCatalog'
 import type { World, Base, Faction, Business } from './types'
 
@@ -58,12 +59,17 @@ function apply(
   slot: number,
   pool: Pool,
   supply: SupplyReview,
+  plans: ReturnType<typeof firmDecisions>,
 ) {
   const x = b.businesses?.[name]
   if (!x) return
   x.subsidy = 0
   x.grant = undefined
-  if (x.state === '閉鎖' || !(branchFacts.profit(x) < 0)) return
+  if (x.state === '閉鎖') return
+  const id = plans?.ids[name] ?? -1
+  const a = id >= 0 ? plans!.columns : undefined
+  const profit = a ? a.profit[id] : branchFacts.profit(x)
+  if (!(profit < 0)) return
   if (slot === 0 || slot === 2 || slot === 3) {
     const utility = utilityBid(supply, b, f, x, slot)
     if (utility) {
@@ -78,9 +84,9 @@ function apply(
     }
   }
   if (x.state === '休止') return
-  const deficit = Math.max(0, -branchFacts.profit(x) - 0.15 * x.reserves)
+  const deficit = Math.max(0, -profit - 0.15 * x.reserves)
   if (!deficit) return
-  const losses = branchFacts.losses(x) + 1
+  const losses = (a ? a.losses[id] : branchFacts.losses(x)) + 1
   const stage =
     losses <= 3
       ? 1
@@ -110,7 +116,7 @@ function apply(
     rate = Math.max(0.55, stage)
     tier = 0
   } else if (vital || infra) {
-    if (vital && cover > 0.9 && x.reserves >= -branchFacts.profit(x)) return
+    if (vital && cover > 0.9 && x.reserves >= -profit) return
     // Non-commercial infrastructure has no sales by design. Loss duration
     // alone cannot distinguish waste from a continuing service obligation.
     rate = infra
@@ -129,7 +135,7 @@ function apply(
     }
   }
   if (!vital && !infra && stage > 0) {
-    const demand = (branchFacts.revenue(x) ?? 0) > 0 || !!x.workers
+    const demand = (branchFacts.revenue(x) ?? 0) > 0 || !!(a ? a.workers[id] : x.workers)
     const defense = slot === 4 || strategic.has(name)
     if (defense && (demand || pool.war || b.blockade || b.shipOrders?.length)) {
       const offer =
@@ -141,10 +147,11 @@ function apply(
       }
     }
     const unemployment = b.labor?.unemployment ?? 0
-    if (unemployment > 0.06 && x.payroll && losses <= 12) {
+    const payroll = a ? a.payroll[id] : x.payroll
+    if (unemployment > 0.06 && payroll && losses <= 12) {
       const offer =
         Math.min(0.65, (unemployment - 0.06) * 5) *
-        Math.min(1, x.payroll / deficit) *
+        Math.min(1, payroll / deficit) *
         stage
       if (offer > rate) {
         rate = offer
@@ -165,7 +172,7 @@ function apply(
     if (
       losses <= 6 &&
       (branchFacts.revenue(x) ?? 0) > 0 &&
-      branchFacts.profit(x) >= -0.5 * branchFacts.revenue(x)!
+      profit >= -0.5 * branchFacts.revenue(x)!
     ) {
       const offer = 0.25 * stage
       if (offer > rate) {
@@ -199,12 +206,13 @@ export function allocateSubsidies(w: World, bases: Base[]) {
         pool.output += p.price[i] * (p.made[i] - p.inputs[i])
       pool.receipts += b.labor?.incomeTax ?? 0
     }
+    const plans = firmDecisions(b)
     for (let j = 0; j < b.facilities.length; j++) {
       const site = b.facilities[j]
       if (!site?.level) continue
-      apply(b, f, j === 5 ? '造船所' : site.type, j, pool, supply)
+      apply(b, f, j === 5 ? '造船所' : site.type, j, pool, supply, plans)
     }
-    for (const name of b.factories ?? []) apply(b, f, name, -1, pool, supply)
+    for (const name of b.factories ?? []) apply(b, f, name, -1, pool, supply, plans)
   }
   for (const id in groups) {
     const f = w.factions[id],

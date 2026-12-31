@@ -95,7 +95,7 @@ it('settles routine equipment renewal only for delivered goods, across all buyer
   desk.order(b, 100)
   desk.delivered[24] = 0.25
   desk.delivered[25] = 0.75
-  p.salePrice = p.price.slice()
+  p.salePrice = Array.from(p.price)
   const value =
     desk.budget[24] * p.price[24] * 0.25 + desk.budget[25] * p.price[25] * 0.75
   expect(value).toBeGreaterThan(0)

@@ -199,3 +199,17 @@ it('quotes local basic supplies with delivered freight in a single Wasm pass', a
   expect(sites.map((b) => b.plant!.price[0])).toEqual(expected)
   expect(sites.map((b) => b.plant!.freight![0])).toEqual([0, 3])
 })
+
+it('keeps prior trade statements isolated and publishes plain numeric totals on save', () => {
+  const w = createWorld(23)
+  bookSale(w, w.bases.b0, w.bases.b1, 21, 100, 12, 800)
+  closeAccounts(w)
+  const a = w.factions.f1.accounts!
+  const body = w.bodyAccounts!.earth
+  const captured = structuredClone([a, body])
+  expect(captured[0].imports).toBeGreaterThan(0)
+  expect(JSON.stringify([a, body])).toBe(JSON.stringify(captured))
+  closeAccounts(w)
+  expect(w.factions.f1.accounts!.imports).toBe(0)
+  expect([a, body]).toEqual(captured)
+})

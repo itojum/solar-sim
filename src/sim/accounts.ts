@@ -55,7 +55,7 @@ import { payFunds } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
-import { postJournal } from './tradeJournal'
+import { openJournal, postJournal } from './tradeJournal'
 import { linkYear, realPrices, recordVolumes } from './chain'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
@@ -177,20 +177,20 @@ export type Plant = {
   periodGross?: number[]
   periodInputs?: number[]
   household?: number
-  unitCost?: number[]
-  embeddedFreight?: number[]
+  unitCost?: ProductRow
+  embeddedFreight?: ProductRow
   lastBasicCost?: number[]
   // Share of on-hand units and their invoice less direct freight per unit of total stock.
   deliveries?: ({ share: number; net: number } | null)[]
-  productionCost?: number[]
-  productionFreight?: number[]
+  productionCost?: ProductRow
+  productionFreight?: ProductRow
   halted?: boolean[]
-  freight?: number[]
-  stockFreight?: number[]
-  stock: number[]
-  price: number[]
+  freight?: ProductRow
+  stockFreight?: ProductRow
+  stock: ProductRow
+  price: ProductRow
   target: ProductRow
-  made: number[]
+  made: ProductRow
   used: ProductRow
   inputs: ProductRow
   welfare: number
@@ -329,7 +329,7 @@ export function initializePlant(w: World, b: Base) {
   basic(w, b, p)
   const f = w.factions[b.ownerId]
   manufacture(b, f, p, true)
-  p.openingStock = p.stock.slice()
+  p.openingStock = Array.from(p.stock)
   initializeCosts(p)
   for (let i = 0; i < products.length; i++) updateProductionCost(b, f, i)
 }
@@ -982,11 +982,19 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   // Production and deliveries have finished. Prices and quality remain
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
-  for (const f of Object.values(w.factions))
-    if (!f.mergedInto) f.accounts = blank()
+  const index = baseIndex(w)
+  const journal = live ? undefined : openJournal(w, index.byBody.size, line)
+  for (const id in w.factions) {
+    const f = w.factions[id]
+    if (!f.mergedInto) f.accounts = journal ? journal.add(journal.nations, id) : blank()
+    else if (journal && f.accounts) journal.add(journal.nations, id, f.accounts)
+  }
   const trade = live ? undefined : beginTradePeriod(w)
-  for (const b of baseIndex(w).all) {
-    const body = (w.bodyAccounts[b.bodyId] ??= blank())
+  for (const b of index.all) {
+    let body = w.bodyAccounts[b.bodyId]
+    if (!body) {
+      body = w.bodyAccounts[b.bodyId] = journal ? journal.add(journal.bodies, b.bodyId) : blank()
+    }
     const a = (b.accounts = blank()),
       p = b.plant
     if (b.status === 'abandoned') continue
@@ -1039,9 +1047,13 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       a.real += infra.publicUnits * prices.infrastructure * annual
     }
     a.gdp = a.gross - a.intermediate
+    const { nations, bodies, sums } = journal!
+    const nation = nations[b.ownerId], region = bodies[b.bodyId]
+    sums.exports[nation] += a.exports
+    sums.imports[nation] += a.imports
+    sums.exports[region] += a.exports
+    sums.imports[region] += a.imports
     for (const aggregate of [f, body]) {
-      aggregate.exports += a.exports
-      aggregate.imports += a.imports
       aggregate.household! += a.household
       aggregate.real += a.real
       aggregate.gross += a.gross
@@ -1059,7 +1071,7 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
     // Reconciliation initializes the sector and audit rows. It reads no
     // receipt totals, so sales and margins can now share the same pass.
     reconcile(w, prices, indices, taxes)
-    relief = postJournal(w, prices, indices, trade)
+    relief = postJournal(w, prices, indices, trade, journal!)
   }
   linkYear(w)
   if (!live) postCpi(w, indices)

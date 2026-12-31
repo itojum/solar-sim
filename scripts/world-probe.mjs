@@ -28,12 +28,6 @@ export function decisions(source, file) {
     case 'ground.ts':
       const pricing =
         '[ask,freight,yieldRatio,order.bid,grade,duty,terms&&!terms.reprice?terms.unitPrice:-1]'
-      replace(
-        'return { supply, order, days, freight, price, unit, landed, assessed, duty, net }',
-        'return { supply, order, days, freight, price, unit, landed, assessed, duty, net, pricing:' +
-          pricing +
-          ' }',
-      )
       before('reuse.supply = supply', 'reuse.pricing=' + pricing)
       replace(
         'function rank<T>(',
@@ -44,7 +38,7 @@ export function decisions(source, file) {
         const ids=new Map(original.map((q,i)=>[q,i]))
         const port=q=>compare===byAsk?'':(compare===byCost?q.supply:q.order).depot.b.id
         const ports=new Map([...new Set(original.map(port))].sort().map((id,i)=>[id,i]))
-        const keys=original.flatMap(q=>compare===byAsk?[q.ask,0,0]:[compare===byCost?q.assessed:-q.net,q.days,ports.get(port(q))])
+        const keys=original.flatMap(q=>compare===byAsk?[q.ask,0,0]:[compare===byCost?q.columns.assessed[q.id]:-q.columns.net[q.id],q.days,ports.get(port(q))])
         ref_rank(rows,compare,start,end)
         probe.decision(13,keys,rows.slice(start,end).map(q=>ids.get(q)))
       }

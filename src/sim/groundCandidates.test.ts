@@ -1,3 +1,4 @@
+import { lot, prices } from './groundRows.fixture'
 import { expect, it } from 'vitest'
 import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
@@ -49,7 +50,7 @@ it('selects ground pairs during pooling and rechecks linked buyers after a fligh
   seller.offer = {
     depot: seller,
     quantity: 0,
-    left: 8,
+    ...lot(8),
     preference: 1,
     ask: 10,
     use: 0,
@@ -59,16 +60,14 @@ it('selects ground pairs during pooling and rechecks linked buyers after a fligh
     d.order = {
       depot: d,
       quantity: 0,
-      left: 3,
-      budget: 0,
+      ...lot(3),
       bid: 15,
       start: 0,
       next: 0,
       end: 0,
-      cash: NaN,
-      fundsAt: -1,
     }
-  buyers.sites[1].order!.budget = 15
+  const next = buyers.sites[1].order!
+  next.columns.budget[next.id] = 15
   const orders: Request[] = []
   const quotes: Quote[] = []
   function add(
@@ -91,11 +90,7 @@ it('selects ground pairs during pooling and rechecks linked buyers after a fligh
       grade,
       freight,
       duty: 0,
-      assessed: 11,
-      price: 11,
-      landed: 11,
-      unit: 11,
-      net: 11 - freight,
+      ...prices(11, freight),
     })
   }
   expect(poolLots([buyers, producer], item, orders, true, add)).toBe(true)
@@ -103,7 +98,7 @@ it('selects ground pairs during pooling and rechecks linked buyers after a fligh
   expect(quotes).toHaveLength(1)
   const order = orders[0]
   order.end = 1
-  order.nextLot!.left = 0
+  order.nextLot!.columns.left[order.nextLot!.id] = 0
   order.quantity = 3
   const auction = new GroundAuction(['a', 'b', 'c'])
   expect(auction.round(1, orders, quotes, [], item, () => 0, true)).toEqual({

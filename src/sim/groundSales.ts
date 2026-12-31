@@ -121,7 +121,7 @@ export class GroundSales {
       !!to.labor?.force
     // Upper bounds let the batch include financing without spending it.
     // Credit is invalidated by every accepted lot, even at another port.
-    const upper = Math.min(supply.left, order.left) * q.unit
+    const upper = Math.min(supply.columns.left[supply.id], order.columns.left[order.id]) * q.columns.unit[q.id]
     const initial = credit === this.funds
     if (!buyer.closed && buyer.eligible && !((to.merchants ?? 0) > upper)) {
       const first = initial ? this.openings.get(buyer) : undefined
@@ -163,26 +163,26 @@ export class GroundSales {
       ) {
         const offers = initial ? this.offers : this.retryOffers
         if (initial) this.offerOffsets[index] = offers.length
-        appendOffer(offers, this.w, from, to, i, q.price, index)
+        appendOffer(offers, this.w, from, to, i, q.columns.price[q.id], index)
       }
     }
     const protectedInput =
       !contract &&
-      supply.use >= q.net &&
+      supply.use >= q.columns.net[q.id] &&
       i >= 5 &&
       seller.region.sites.length > 1 &&
       seller.region !== buyer.region
     data.push(
-      supply.left,
-      order.left,
-      order.budget,
+      supply.columns.left[supply.id],
+      order.columns.left[order.id],
+      order.columns.budget[order.id],
       to.merchants ?? 0,
       +buyer.eligible,
       +buyer.closed,
       +contract,
       limit,
       supply.use,
-      q.net,
+      q.columns.net[q.id],
       +(i >= 5 && seller.region.sites.length > 1),
       +(seller.region === buyer.region),
       protectedInput ? seller.region.inventory : 0,
@@ -193,10 +193,10 @@ export class GroundSales {
       seller.sent,
       products[i].mass,
       i < 5 ? to.reserves[r] - stock(to, i) : Infinity,
-      exportLimit(from, i, q.price),
+      exportLimit(from, i, q.columns.price[q.id]),
       order.bid,
       to.plant.price[i],
-      q.landed,
+      q.columns.landed[q.id],
       to.plant.used[i],
       +relief,
       relief ? to.balance[r] : 0,
@@ -205,7 +205,7 @@ export class GroundSales {
       relief && i === 3 ? pantry(to) : 0,
       buyer.pending?.[i] ?? 0,
       relief ? reopeningRoom(this.w, to) : 0,
-      q.unit,
+      q.columns.unit[q.id],
       q.days,
       this.w.day,
       q.freight,
@@ -248,21 +248,21 @@ export class GroundSales {
     let n = 0
     for (let j = 0; j < count; j++) {
       const q = quotes[j]
-      if (!q.price) continue
+      if (!q.columns.price[q.id]) continue
       this.plans.set(q, n)
       for (
         let order: Request | undefined = q.order;
         order;
         order = order.nextLot
       ) {
-        if (!(order.left > 0)) continue
+        if (!(order.columns.left[order.id] > 0)) continue
         for (
           let supply: Supply | undefined = q.supply;
           supply;
           supply = supply.nextLot
         ) {
           if (
-            !(supply.left > 0) ||
+            !(supply.columns.left[supply.id] > 0) ||
             order.depot === supply.depot ||
             supply.depot.b.id === order.resale?.outlet
           )
@@ -286,7 +286,7 @@ export class GroundSales {
           const from = seller.b
           if (!supply.checked || !q.agreement) {
             this.inputs[n * stride] = Math.min(
-              supply.left,
+              supply.columns.left[supply.id],
               released(this.w, from, i, stock(from, i)),
             )
           }
@@ -305,11 +305,11 @@ export class GroundSales {
             this.buyers.get(order) ?? -1,
             this.region(seller.region),
             this.region(buyer.region),
-            q.price,
+            q.columns.price[q.id],
             q.duty,
             +(
               !q.agreement &&
-              supply.use >= q.net &&
+              supply.use >= q.columns.net[q.id] &&
               i >= 5 &&
               seller.region.sites.length > 1 &&
               seller.region !== buyer.region
@@ -483,15 +483,15 @@ export class GroundSales {
     if (
       buyer.closed ||
       threshold < 0 ||
-      x[pos] !== supply.left ||
-      x[pos + 1] !== order.left ||
-      x[pos + 2] !== order.budget ||
+      x[pos] !== supply.columns.left[supply.id] ||
+      x[pos + 1] !== order.columns.left[order.id] ||
+      x[pos + 2] !== order.columns.budget[order.id] ||
       x[pos + 3] !== (to.merchants ?? 0) ||
       x[pos + 7] !== limit ||
       x[pos + 16] !== (manual ? buyer.manualRoom : buyer.received) ||
       x[pos + 17] !== seller.sent ||
       (i < 5 && x[pos + 19] !== to.reserves[resources[i]] - stock(to, i)) ||
-      x[pos + 20] !== exportLimit(from, i, q.price) ||
+      x[pos + 20] !== exportLimit(from, i, q.columns.price[q.id]) ||
       x[pos + 36] !== (p.unitCost?.[i] ?? p.price[i]) ||
       x[pos + 37] !== (p.embeddedFreight?.[i] ?? 0)
     )
@@ -502,7 +502,7 @@ export class GroundSales {
       // A limit above the entire lot cannot alter the accepted quantity.
       if (
         policy !== x[pos + 15] &&
-        (policy < supply.left || x[pos + 15] < supply.left)
+        (policy < supply.columns.left[supply.id] || x[pos + 15] < supply.columns.left[supply.id])
       )
         return false
     }
@@ -619,7 +619,7 @@ export class GroundSales {
       -1,
       0,
       0,
-      q.price,
+      q.columns.price[q.id],
       q.duty,
       0,
       stock(order.depot.b, i),

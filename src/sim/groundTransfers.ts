@@ -25,7 +25,7 @@ export function appendTransfer(
   const start = data.length
   data.push(
     previous,
-    p.salePrice?.[item] || p.price[item] || q.price,
+    p.salePrice?.[item] || p.price[item] || q.columns.price[q.id],
     +(!!firm && firm.state !== '閉鎖'),
     firm?.payroll ?? 0,
     firm?.arrears ?? 0,

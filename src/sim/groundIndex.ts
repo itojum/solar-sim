@@ -145,7 +145,7 @@ export class GroundIndex {
     for (const id of bucket.ids) {
       if (c.due[id] !== this.round) continue
       const to = ports[c.to[id]]
-      if (!to?.order || to.order.resale || !(to.order.left > 0)) continue
+      if (!to?.order || to.order.resale || !(to.order.columns.left[to.order.id] > 0)) continue
       const from = ports[c.from[id]]
       if (!from?.offer || from.b.bodyId !== to.b.bodyId) continue
       fill(item, this.terms[id]!, from.offer, to.order)
@@ -200,10 +200,11 @@ export function noSpotFunds(
   unit: number,
   settlement: number,
 ) {
+  const { columns, id } = order
   return (
-    order.budget <= 0 &&
-    order.fundsAt === settlement &&
+    columns.budget[id] <= 0 &&
+    columns.fundsAt[id] === settlement &&
     !order.depot.closed &&
-    order.cash >= Math.min(order.left, supply.left) * unit
+    columns.cash[id] >= Math.min(columns.left[id], supply.columns.left[supply.id]) * unit
   )
 }

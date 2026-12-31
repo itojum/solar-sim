@@ -1,3 +1,4 @@
+import { lot } from './groundRows.fixture'
 import { openBank } from './credit'
 import type { Faction } from './types'
 import { expect, it } from 'vitest'
@@ -16,8 +17,8 @@ function market(names: string[]) {
   for (const name of names)
     nodes.set(name, {
       b: { id: name, bodyId: 'earth' },
-      order: { left: 10 },
-      offer: { left: 10 },
+      order: lot(10),
+      offer: lot(10),
     } as Depot)
   return nodes
 }
@@ -66,7 +67,7 @@ it('resolves live depots once and observes order exhaustion and delayed deliveri
   const filled: string[] = []
   index.visit(1, ports, (_, a, _source, order) => {
     filled.push(a.to)
-    order.left = 0
+    order.columns.left[order.id] = 0
   })
   expect(filled).toEqual(['b10', 'b2'])
   index.begin()
@@ -105,26 +106,23 @@ it('screens spot sellers at the exact freight boundary without reordering equal 
 it('skips only nonpositive-budget spot lots covered by the current funding quote', () => {
   const order = {
     depot: { closed: false },
-    budget: 0,
-    fundsAt: 3,
-    cash: 10,
-    left: 8,
+    ...lot(8, 0, 10, 3),
   } as Request
-  const supply = { left: 5 } as Supply
+  const supply = lot(5) as Supply
   expect(noSpotFunds(order, supply, 2, 3)).toBe(true)
   expect(noSpotFunds(order, supply, 2, 4)).toBe(false)
   expect(noSpotFunds(order, supply, 2.01, 3)).toBe(false)
   // Ordinary spending is clamped at zero. A quote that has expired
   // or leaves room for supplemental credit still needs settlement.
-  order.budget = -Number.EPSILON
+  order.columns.budget[order.id] = -Number.EPSILON
   expect(noSpotFunds(order, supply, 2, 3)).toBe(true)
   expect(noSpotFunds(order, supply, 2, 4)).toBe(false)
   expect(noSpotFunds(order, supply, 2.01, 3)).toBe(false)
-  order.left = 2
+  order.columns.left[order.id] = 2
   expect(noSpotFunds(order, supply, 4, 3)).toBe(true)
-  order.budget = 1
+  order.columns.budget[order.id] = 1
   expect(noSpotFunds(order, supply, 4, 3)).toBe(false)
-  order.budget = 0
+  order.columns.budget[order.id] = 0
   order.depot.closed = true
   expect(noSpotFunds(order, supply, 4, 3)).toBe(false)
 })
@@ -137,9 +135,9 @@ it('keeps unrelated spot quotes but expires both desks and all ports sharing the
   const seller = clearing.forOwner({ bank: openBank() } as Faction)
   const independent = clearing.forOwner({ bank: openBank() } as Faction)
   const order = {
-    depot: { closed: false }, budget: 0, left: 5, cash: 10, fundsAt: 0,
+    depot: { closed: false }, ...lot(5, 0, 10, 0),
   } as Request
-  const supply = { left: 5 } as Supply
+  const supply = lot(5) as Supply
   const covered = (revision: number) => noSpotFunds(order, supply, 2, revision)
   expect(covered(buyer.revision)).toBe(true)
   invalidateFunds(buyer, seller)
@@ -160,7 +158,7 @@ it('keeps cash-only owners separate and rejects recycled orders', () => {
   expect(clearing.forOwner(owner).revision).toBe(1)
   expect(second.revision).toBe(0)
   const order = {
-    depot: { closed: false }, budget: 0, left: 5, cash: 10, fundsAt: -1,
+    depot: { closed: false }, ...lot(5, 0, 10),
   } as Request
-  expect(noSpotFunds(order, { left: 5 } as Supply, 2, second.revision)).toBe(false)
+  expect(noSpotFunds(order, lot(5) as Supply, 2, second.revision)).toBe(false)
 })

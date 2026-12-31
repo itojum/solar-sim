@@ -138,7 +138,7 @@ export function reconcile(
       body = w.bodyAccounts![b.bodyId]
     const d = (f.audit ??= ledger())
     const v = (a.sectors = zeros()),
-      stocks = (p.openingStock ??= p.stock.slice())
+      stocks = (p.openingStock ??= Array.from(p.stock))
     let service = 0
     const books = b.businesses
     postWorkplaceAccounts(b, taxes?.payments, d, taxes?.bidders)
