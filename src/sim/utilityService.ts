@@ -143,7 +143,10 @@ export function utilityBid(
     }
   if (supply && supply.day <= w.day + days && supply.quantity >= required)
     return
-  const wage = b.labor?.reference ?? jobFields.wage(x) ?? 0
+  // The admission check above guarantees a positive workforce.
+  const payroll = row ? row.columns.payroll[row.id] : (jobFields.payroll(x) ?? 0)
+  const wage = b.labor?.reference ??
+    (row ? payroll / row.columns.workers[row.id] : (jobFields.wage(x) ?? 0))
   const evacuation = (wage * b.population * 0.25) / 6
   const importCost =
     i === 2 || b.blockade
@@ -151,7 +154,7 @@ export function utilityBid(
       : required * (p.price[i] + (p.freight?.[i] ?? 0))
   const alternative = Math.min(evacuation, importCost)
   const made = p.made[i]
-  const standby = Math.min(gap, 0.5 * (jobFields.payroll(x) ?? 0))
+  const standby = Math.min(gap, 0.5 * payroll)
   const guarantee = Math.min(required, made) * p.price[i]
   let kind: UtilityContract['kind']
   let request: number
@@ -178,16 +181,17 @@ export function utilityBid(
   if (request > ceiling || !(request < alternative)) return
   // Buy enough operating time to bridge six months, reserving one
   // month of demand. The physical production model still limits delivery.
+  const rate = row ? row.columns.rate[row.id] : x.rate
   const minimumRate =
     kind === '待機'
-      ? Math.max(0.2, x.rate)
+      ? Math.max(0.2, rate)
       : kind === '臨時公営'
         ? 1
         : Math.min(
             1,
             Math.max(
               0.2,
-              (x.rate *
+              (rate *
                 Math.max(bridge ? required : 0, (7 * required - stock) / 6)) /
                 made,
             ),
