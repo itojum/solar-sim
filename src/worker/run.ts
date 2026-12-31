@@ -1,5 +1,6 @@
 import { exportShop, exportWorld } from '../sim/branchLedger'
-import { startMonthly, Monthly } from './monthly'
+import { engine } from '../wasm/engine'
+import { startMonthly, type Monthly } from './monthly'
 import { displayPlant } from '../wasm/state'
 import { restoreIdentities } from '../sim/companyNames'
 import { beginMovements } from '../sim/movementHistory'
@@ -34,6 +35,7 @@ import { grid } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
 import { listSlots, readSlot, writeSave } from './store'
 let monthly: Monthly | undefined
+let progress: () => void
 function advanceDay() {
   step(w)
 }
@@ -53,7 +55,7 @@ function send(r: Response) {
 }
 function snapshot(): Save {
   return {
-    world: monthly ? exportWorld(w) : w,
+    world: exportWorld(w),
     fraction: credit % 1,
     version: 3,
     preserveAccounts: true,
@@ -229,8 +231,7 @@ function tick() {
   let n = 0
   while (speed === 5 || credit >= 1) {
     const before = w.chronicle.length
-    if (monthly) monthly.advance((w.day - START_DAY) % 30, advanceDay)
-    else step(w)
+    progress()
     month()
     if (speed !== 5) credit--
     let action = 2
@@ -336,12 +337,12 @@ function begin(seed: number, save?: Save, randomNations = false) {
   speed = 0
   credit = save?.fraction ?? 0
   monthly?.stop()
-  monthly =
-    typeof self !== 'undefined' && self.name === 'ts-monthly'
-      ? startMonthly()
-      : typeof self !== 'undefined' && self.name === 'ts-soa'
-        ? new Monthly()
-        : undefined
+  // Only a successfully initialized Wasm engine owns a separate day loop.
+  const controller = engine ? undefined : startMonthly()
+  monthly = controller
+  progress = controller
+    ? () => controller.advance((w.day - START_DAY) % 30, advanceDay)
+    : advanceDay
   w = next.w
   closings = next.closings
   series = next.series

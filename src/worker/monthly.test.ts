@@ -6,7 +6,7 @@ import { closeRegions, regionalBooks } from '../sim/regionalBooks'
 import type { Branch } from '../sim/firmBranches'
 import { type Business } from '../sim/types'
 import { createWorld, step } from '../sim'
-import { Monthly, transfers, type MonthlyPacket } from './monthly'
+import { Monthly, startMonthly, transfers, type MonthlyPacket } from './monthly'
 
 function fixture() {
   const queue: MonthlyPacket[] = []
@@ -109,7 +109,9 @@ it('discards late results, ignores stale sequences and falls back on worker fail
   monthly.advance(29, () => expect(regionalBooks!.start(list)).toBe(0))
   worker.onmessageerror!(new MessageEvent('messageerror'))
   expect(stopped()).toBe(true)
-  monthly.advance(29, () => expect(regionalBooks).toBeUndefined())
+  monthly.advance(29, record)
+  monthly.advance(0, () => {})
+  monthly.advance(29, () => expect(regionalBooks!.start(list)).toBe(0))
 })
 
 it('checks price, availability and actual output independently', () => {
@@ -346,4 +348,43 @@ it('keeps grown branch IDs shared and read-only during the monthly request', () 
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('keeps the SoA closing when nested workers are unavailable', () => {
+  vi.stubGlobal('Worker', class {
+    constructor() { throw Error('unavailable') }
+  })
+  try {
+    const monthly = startMonthly()
+    const list = [{ shop: { profit: 8, losses: 0 } }] as Branch[]
+    monthly.advance(29, () => regionalBooks!.record(list))
+    monthly.advance(0, () => {})
+    monthly.advance(29, () => expect(regionalBooks!.start(list)).toBe(0))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each(['error', 'timeout', 'send'])('continues on the same ledger after %s', (failure) => {
+  const { monthly, worker, stopped, reply } = fixture()
+  const x = { profit: 4, losses: 0 } as Business
+  const list = [{ shop: x }] as Branch[]
+  const record = () => regionalBooks!.record(list)
+  monthly.advance(29, record)
+  if (failure === 'send') worker.postMessage = () => { throw Error('send') }
+  monthly.advance(0, () => {})
+  if (failure === 'error') worker.onerror!(new Event('error') as ErrorEvent)
+  if (failure === 'timeout') {
+    monthly.advance(29, record)
+    monthly.advance(0, () => {})
+  }
+  monthly.advance(29, record)
+  expect(stopped()).toBe(true)
+  if (failure !== 'send') reply()
+  monthly.advance(0, () => {})
+  monthly.advance(29, () => {
+    expect(regionalBooks!.start(list)).toBe(0)
+    expect(regionalBooks!.prior.statements.columns.totalProfit[0]).toBe(4)
+    expect(regionalBooks!.ledger.migrated).toBe(1)
+  })
 })
