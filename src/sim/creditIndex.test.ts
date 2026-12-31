@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
-import { businessDebt, merchantLoan, openBank, projectCredit, withLoanIndex } from './credit'
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
+import { setLoanBalance } from './loanLedger'
+import { businessDebt, clientDebt, merchantLoan, openBank, projectCredit, withLoanIndex } from './credit'
 import { externalOffer } from './externalCredit'
 import { coldWorld, relationKey } from './index'
 import type { Business } from './types'
@@ -116,4 +118,43 @@ it('shares only append-only loan IDs across production and market clearing', () 
     expect(merchantLoan(bank, 'port')).toBeUndefined()
     expect(merchantLoan(bank, 'second')).toBe(added)
   })
+})
+
+it('shares borrower links between TS closings and refreshes only changed firm totals', () => {
+  const bank = openBank()
+  const loan = {
+    base: 'port', name: 'A', principal: 10, balance: 1e16,
+    rate: 0.05, missed: 0, age: 0, stake: 0,
+  }
+  const other = { ...loan, name: 'B', balance: 5 }
+  bank.book.push(loan, { ...loan, balance: 1 }, other,
+    { ...loan, balance: 1 }, { ...loan, home: true })
+  function snapshot(b = bank) {
+    const batch: import('./credit').LoanBatch = new Map()
+    withRegionalBooks(new RegionalBooks(), () => withLoanIndex(() => {
+      const expected = businessDebt(b, 'port')
+      const debt = clientDebt(b, 'port')
+      for (const name of ['A', 'B', 'C']) expect(debt?.get(name)).toBe(expected?.get(name))
+    }, undefined, batch))
+    return batch.get(b)!
+  }
+  const first = snapshot()
+  const firms = first.sites.get('port')!.firms
+  expect(firms.get('A')!.debt).toBe(1e16)
+  loan.balance = 0
+  expect(firms.get('A')!.debt).toBeUndefined()
+  expect(firms.get('B')!.debt).toBe(5)
+  expect(snapshot()).toBe(first)
+  expect(firms.get('A')!.debt).toBe(2)
+  setLoanBalance(loan, 4)
+  expect(snapshot()).toBe(first)
+  expect(firms.get('A')!.debt).toBe(6)
+  bank.book.push({ ...loan, balance: 7 })
+  expect(snapshot()).toBe(first)
+  expect(firms.get('A')!.debt).toBe(13)
+  const copy = structuredClone(bank)
+  expect(snapshot(copy)).not.toBe(first)
+  expect(JSON.stringify(copy)).toBe(JSON.stringify(bank))
+  bank.book = [other]
+  expect(snapshot()).not.toBe(first)
 })

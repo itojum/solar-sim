@@ -4,6 +4,8 @@ import { material } from './materialId'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import {
+  clientDebt,
+  withLoanIndex,
   creditMonth,
   homeLoan,
   lendingRoom,
@@ -410,6 +412,10 @@ it('keeps stable balance slots after a merger, compaction and page growth', () =
   from.loans = from.equity = lines.length * loan.balance
   from.cash = from.deposits = 0
   loan.name = '閉鎖済'
+  withRegionalBooks(new RegionalBooks(), () => withLoanIndex(() => {
+    expect(clientDebt(bank, loan.base)?.get('閉鎖済')).toBe(160)
+    expect(clientDebt(from, loan.base)?.get('試験')).toBe(70 * 160)
+  }))
   withRegionalBooks(new RegionalBooks(), next)
   expect(bank.book[0]).toBe(lines[0])
   expect(bank.book[69]).toBe(lines[69])
@@ -417,6 +423,13 @@ it('keeps stable balance slots after a merger, compaction and page growth', () =
   setLoanBalance(lines[0], 2)
   expect(lines[0].balance).toBe(2)
   expect(lines[69].balance).toBe(160)
+  withRegionalBooks(new RegionalBooks(), () => withLoanIndex(() => {
+    const debt = clientDebt(bank, loan.base)
+    expect(debt?.get('閉鎖済')).toBeUndefined()
+    expect(debt?.get('試験')).toBe(69 * 160 + 2)
+    lines[0].balance = 4
+    expect(debt?.get('試験')).toBe(69 * 160 + 4)
+  }))
 })
 
 it('publishes a fresh merchant loan in save order before recording draws', () => {

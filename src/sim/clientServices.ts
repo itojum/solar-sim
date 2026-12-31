@@ -48,10 +48,12 @@ export const blankClientFlow = (): ClientFlow => ({
   softwarePaid: undefined,
 })
 
+type DebtByFirm = Pick<Map<string, number>, 'get'>
+
 // Monthly production settles every ticket before the next reservation.
 // Direct callers may have several books open and get independent tickets.
 const monthly = new WeakMap<Base, Book>()
-export function reserveMonthlyClients(b: Base, debt?: Map<string, number>) {
+export function reserveMonthlyClients(b: Base, debt?: DebtByFirm) {
   const book = reserveClients(b, debt, monthly.get(b))
   if (book) monthly.set(b, book)
   else monthly.delete(b)
@@ -62,7 +64,7 @@ export function reserveMonthlyClients(b: Base, debt?: Map<string, number>) {
 // and earmarked funds is available. No new credit is created here.
 export function reserveClients(
   b: Base,
-  debt?: Map<string, number>,
+  debt?: DebtByFirm,
   book: Book = { tickets: [], office: 0 },
 ): Book | undefined {
   const market = b.serviceMarket

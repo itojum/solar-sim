@@ -272,8 +272,8 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  // Only the TS production and clearing phases share append-only IDs.
-  // Keep their payment schedules separate and discard IDs before creditMonth.
+  // Production and clearing share an append-only loan batch but separate
+  // payment schedules. Credit servicing invalidates resident IDs on removal.
   const loans: LoanBatch | undefined = wasm?.world ? undefined : new Map()
   productionMonth(w, cycle, false, openProductionMonth(w), loans)
   const sites = baseIndex(w).all

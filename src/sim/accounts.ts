@@ -41,7 +41,7 @@ import { regionalBooks } from './regionalBooks'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
 import {
-  businessDebt,
+  clientDebt,
   coverInventoryPayroll,
   fundUntilPayment,
   fundOperators,
@@ -856,7 +856,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     networkServices(active, w, reserveMarkets(engine.world, w, active))
   else {
     const books = active.map((b) =>
-      reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+      reserveMonthlyClients(b, clientDebt(w.factions[b.ownerId].bank, b.id)),
     )
     networkServices(active, w, () => {
       for (const [index, b] of active.entries()) {

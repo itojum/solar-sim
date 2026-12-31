@@ -134,7 +134,7 @@ function appendLoan(bank: Bank, loan: Loan) {
 // Zero ends a chain. Balance slots are independent of these temporary IDs.
 const loanLinks = defineTable({ site: Uint32Array, firm: Uint32Array })
 type Chain = { first: number; last: number }
-type Firm = Chain & { cargo: number }
+type Firm = Chain & { cargo: number; debt: number | undefined }
 type Site = Chain & { merchant: number; firms: Map<string, Firm> }
 type Branches = {
   book: Loan[]
@@ -142,8 +142,10 @@ type Branches = {
   links: ReturnType<typeof loanLinks.allocate>
   sites: Map<string, Site>
 }
-// A batch may span several append-only phases of the same closing.
-// Repayments compact the book, so financing always starts a fresh batch.
+// In TS monthly progression the only destructive book edit is service().
+// Keep links across batches and months until it actually removes a line.
+// Plain, standalone callers may freely replace rows between batches.
+const resident = new WeakMap<Bank, Branches>()
 export type LoanBatch = Map<Bank, Branches>
 let branches: LoanBatch | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
@@ -168,6 +170,10 @@ function loanIndex(bank: Bank) {
   const book = bank.book
   if (!branches || !book.length) return
   let index = branches.get(bank)
+  if (!index && regionalBooks && !wasm?.world) {
+    index = resident.get(bank)
+    if (index) branches.set(bank, index)
+  }
   if (!index || index.book !== book || index.read > book.length) {
     index = {
       book,
@@ -178,6 +184,7 @@ function loanIndex(bank: Bank) {
       links: loanLinks.allocate(book.length + 1 + Math.max(8, book.length >>> 3)),
     }
     branches.set(bank, index)
+    if (regionalBooks && !wasm?.world) resident.set(bank, index)
   }
   if (index.read === book.length) return index
   if (book.length >= index.links.page.capacity)
@@ -186,7 +193,6 @@ function loanIndex(bank: Bank) {
   const migrate = regionalBooks && !wasm?.world
   while (index.read < book.length) {
     const loan = book[index.read]
-    if (migrate) bindLoan(bank, loan)
     const id = ++index.read
     let site = index.sites.get(loan.base)
     if (!site) {
@@ -199,11 +205,16 @@ function loanIndex(bank: Bank) {
     if (loan.merchant !== undefined && !site.merchant) site.merchant = id
     let firm = site.firms.get(loan.name)
     if (!firm) {
-      firm = { first: id, last: id, cargo: 0 }
+      firm = { first: id, last: id, cargo: 0, debt: undefined }
       site.firms.set(loan.name, firm)
     } else {
       links.firm[firm.last] = id
       firm.last = id
+    }
+    if (migrate) {
+      // The original and appended contracts contribute in book order.
+      firm.debt = undefined
+      bindLoan(bank, loan, firm)
     }
     if (loan.cargo && !loan.pit && !firm.cargo) firm.cargo = id
   }
@@ -246,6 +257,35 @@ export function merchantLoan(bank: Bank, base: string) {
   }
   for (const l of bank.book)
     if (l.base === base && l.merchant !== undefined) return l
+}
+
+// A reservation only queries active service customers. Skip other firms and
+// do not allocate a second map of their debts. Changed balances invalidate
+// their firm, then its total is rebuilt in book order (never by subtraction).
+export function clientDebt(bank: Bank | undefined, base: string) {
+  if (!bank?.book.length) return
+  const index = regionalBooks && !wasm?.world && loanIndex(bank)
+  if (!index) return businessDebt(bank, base)
+  const site = index.sites.get(base)
+  if (!site) return
+  return {
+    get(name: string) {
+      const firm = site.firms.get(name)
+      if (!firm) return
+      if (firm.debt === undefined) {
+        const next = index.links.columns.firm
+        let total = 0
+        for (let id = firm.first; id; id = next[id]) {
+          const loan = index.book[id - 1]
+          if (loan.operator || loan.branch || loan.company || loan.home) continue
+          const balance = loanBalance(loan)
+          if (balance > 0) total += balance
+        }
+        firm.debt = total
+      }
+      return firm.debt || undefined
+    },
+  }
 }
 
 export function businessDebt(bank: Bank | undefined, base: string) {
@@ -914,7 +954,11 @@ function service(
     }
     if (loanBalance(l) > 0 || l.stake > 0) bank.book[count++] = l
   }
-  bank.book.length = count
+  if (count !== bank.book.length) {
+    // A subsequent loan can restore the old length before the next query.
+    resident.delete(bank)
+    bank.book.length = count
+  }
   if (payments) return
   const assets = bank.cash + bank.loans
   // Loss waterfall: shareholder equity first, then institutions, then
