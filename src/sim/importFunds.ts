@@ -7,7 +7,7 @@ import {
   currentGroundTerms,
   type GroundFunding,
 } from './shippingCreditWasm'
-import { merchantLoan, financePurchase, purchaseRoom } from './credit'
+import { merchantLoan, financePurchase, purchaseRoom, type PurchaseDesk } from './credit'
 import { START_DAY } from './core'
 import type { Base, World } from './types'
 
@@ -44,8 +44,8 @@ export function legacyInvoice(w: World, b: Base) {
 
 // The deficit itself consumes credit. Allow a small first draw, and
 // refinance larger gaps only against demonstrated collections.
-function creditRoom(w: World, b: Base, net: number) {
-  const room = purchaseRoom(w.factions[b.ownerId], b, true)
+function creditRoom(w: World, b: Base, net: number, desk?: PurchaseDesk) {
+  const room = purchaseRoom(w.factions[b.ownerId], b, true, desk)
   if (net >= 0) return room
   const repaid =
     b.merchantCredit?.owner === b.ownerId ? b.merchantCredit.repaid : 0
@@ -97,7 +97,7 @@ export function importRoom(w: World, b: Base) {
 }
 
 // A single market can reuse eligibility, but never cash or bank balances.
-export function approvedRoom(w: World, b: Base) {
+export function approvedRoom(w: World, b: Base, desk?: PurchaseDesk) {
   if (engine?.world)
     return quote(
       engine.world,
@@ -108,7 +108,7 @@ export function approvedRoom(w: World, b: Base) {
       legacyInvoice(w, b),
     )[1]
   const net = (b.merchants ?? 0) + available(b)
-  return Math.max(0, net + creditRoom(w, b, net))
+  return Math.max(0, net + creditRoom(w, b, net, desk))
 }
 
 export function available(b: Base) {
@@ -124,6 +124,7 @@ export function fundImport(
   amount: number,
   arrival = w.day,
   confirm?: () => boolean,
+  desk?: PurchaseDesk,
 ) {
   if (engine?.world) {
     if (amount <= (b.merchants ?? 0) && Number.isFinite(amount) && amount >= 0)
@@ -144,11 +145,11 @@ export function fundImport(
   const own = Math.min(available(b), amount - cash)
   const loan = amount - cash - own
   if (loan > 0) {
-    if (cash + own < 0 && loan > creditRoom(w, b, cash + own)) return false
+    if (cash + own < 0 && loan > creditRoom(w, b, cash + own, desk)) return false
     const due =
       START_DAY +
       90 * (1 + Math.ceil((Math.max(w.day, arrival) - START_DAY) / 90))
-    if (!financePurchase(w.factions[b.ownerId], b, loan, due, confirm))
+    if (!financePurchase(w.factions[b.ownerId], b, loan, due, confirm, desk))
       return false
   } else if (confirm && !confirm()) return false
   if (own) b.businesses!.商社.reserves -= own
