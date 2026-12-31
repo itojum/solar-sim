@@ -418,6 +418,7 @@ test('separates warm-up invalidations from replay bailouts', () => {
     { invalidated: 2, bailouts: 0, wrongMap: 0, functions: new Map(), fields: new Map([['maturity', 2]]) },
     { invalidated: 0, bailouts: 2, wrongMap: 1, functions: new Map([['splitLot', 1]]), fields: new Map() },
   ])
+  assert.deepEqual(deoptCounts(log.replace('END_REPLAY', '[trace]END_REPLAY'), 2), deoptCounts(log, 2))
   assert.throws(() => deoptCounts(log, 3))
 })
 

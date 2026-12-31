@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const replay = `
+  const { writeSync } = await import("node:fs")
   const { createWorld, step, Monthly } = await import(process.argv[1])
   const [warmup, days, ...seeds] = process.argv.slice(2).map(Number)
   for (const [i, seed] of [seeds[0], ...seeds].entries()) {
@@ -11,7 +12,7 @@ const replay = `
     const monthly = new Monthly()
     const end = i === 0 ? warmup : days
     for (let day = 0; day < end; day++) monthly.advance(day % 30, () => step(world))
-    console.log('END_REPLAY')
+    writeSync(1, '\\nEND_REPLAY\\n')
   }
 `
 
@@ -35,7 +36,7 @@ function numericChanges(part) {
 }
 
 export function deoptCounts(log, periods) {
-  const sections = log.split(/^END_REPLAY\r?$/m)
+  const sections = log.split('END_REPLAY')
   if (sections.length !== periods + 1) throw new Error('V8診断の区間が不明')
   return sections.slice(0, periods).map((part) => {
     const invalidated = part.match(/^\[marking dependent code .*$/gm) ?? []
