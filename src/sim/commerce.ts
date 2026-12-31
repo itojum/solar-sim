@@ -1,3 +1,5 @@
+import { regionalBooks } from './regionalBooks'
+import type { GroundIndex } from './groundIndex'
 import { writeStore } from './orderBook'
 import { collectSpace, dispatchRules, marketSurvey } from './shippingMarket'
 import {
@@ -299,7 +301,7 @@ function deliveredBid(
 export function commerce(w: World, cycle = 1) {
   for (const b of baseIndex(w).all) fillDepot(w, b)
   reviewSupply(w)
-  const ground = dueAgreements(w)
+  const ground = dueAgreements(w, regionalBooks ? products.length : 0)
   const orders = OrderBook.begin(w)
   const locked = withDealFeed(w, () =>
     withLoanIndex(() => clearMarket(w, ground, cycle, orders)),
@@ -314,7 +316,7 @@ for (let i = 5; i < products.length; i++)
 
 function clearMarket(
   w: World,
-  ground: Agreement[],
+  ground: Agreement[] | GroundIndex,
   cycle: number,
   orders: OrderBook,
 ) {
