@@ -4,12 +4,13 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const replay = `
-  const { createWorld, step } = await import(process.argv[1])
+  const { createWorld, step, Monthly } = await import(process.argv[1])
   const [warmup, days, ...seeds] = process.argv.slice(2).map(Number)
   for (const [i, seed] of [seeds[0], ...seeds].entries()) {
     const world = createWorld(seed)
+    const monthly = new Monthly()
     const end = i === 0 ? warmup : days
-    for (let day = 0; day < end; day++) step(world)
+    for (let day = 0; day < end; day++) monthly.advance(day % 30, () => step(world))
     console.log('END_REPLAY')
   }
 `

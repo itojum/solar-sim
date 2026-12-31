@@ -61,7 +61,7 @@ async function connect(sim, bundle, counts) {
 
 // Both sides yield at identical day boundaries. The synchronous CLI loop
 // would otherwise prevent delivery of every worker reply until the run ends.
-export async function measureMonthly(sim, bundle, world, days, mode, compare) {
+export async function measureMonthly(sim, bundle, world, days, mode, observe, continueWith) {
   const counts = {
     sent: 0,
     replies: 0,
@@ -76,7 +76,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, compare) {
   const enabled = mode === 'worker'
   const economy = []
   const session = enabled ? await connect(sim, bundle, counts) : undefined
-  const controller = mode === 'soa' ? new sim.Monthly() : session?.controller
+  const controller = mode === 'wasm' ? null : session?.controller ?? new sim.Monthly()
   const runDay = () => sim.step(world)
   const close = () => {
     const books = sim.regionalBooks
@@ -105,13 +105,23 @@ export async function measureMonthly(sim, bundle, world, days, mode, compare) {
       progressUs += progress.user + progress.system
       cpuUs += total.user + total.system
     }
+    let peakClosingUs = 0
     for (let day = 0; day < days; day++) {
       const slot = day % 30
+      const before = observe && slot === 29 && process.cpuUsage()
       if (controller) controller.advance(slot, slot === 29 ? close : runDay)
       else runDay()
-      if (compare && slot === 29) {
+      if (before) {
+        const cost = process.cpuUsage(before)
+        peakClosingUs = Math.max(peakClosingUs, cost.user + cost.system)
+      }
+      const closing = observe && world.accountsDay === world.day
+      const sample = observe && day + 1 === observe.next
+      if ((controller && slot === 29) || closing || sample) {
         pause()
-        economy.push(metrics(world))
+        if (controller && slot === 29) economy.push(metrics(world))
+        if (closing) observe.closing()
+        if (sample) observe.sample(cpuUs, peakClosingUs)
         cpu = process.cpuUsage()
         thread = process.threadCpuUsage()
         start = performance.now()
@@ -123,6 +133,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, compare) {
       throw Error(
         '月次Workerの結果を利用できませんでした ' + JSON.stringify(counts),
       )
+    if (observe) continueWith(controller)
     return {
       cpuUs,
       progressUs,

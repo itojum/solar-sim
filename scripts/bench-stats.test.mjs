@@ -683,3 +683,38 @@ test('市場再生の中央値と年代差を取り、欠測時は全体比を�
  assert.match(marketSummary([sample(0,2000),{seed:1}]),/集計未完了（1\/2件）/)
  assert.throws(()=>marketSummary([sample(0,NaN)]))
 })
+
+test('SoA statistics observe the timed run without replaying or resetting it', async () => {
+  const { measureMonthly } = await import('./monthly-bench.mjs')
+  const world = { day: 0, factions: {}, bases: {} }
+  const events = []
+  class Monthly {
+    advance(slot, run) {
+      assert.equal(slot, world.day % 30)
+      run()
+    }
+  }
+  const sim = {
+    Monthly,
+    regionalBooks: { prior: { packet: { count: 1 } }, current: { packet: {} }, reused: 1 },
+    step(w) {
+      if (++w.day % 30 === 0) w.accountsDay = w.day
+    },
+  }
+  const observe = {
+    next: 30,
+    closing() { events.push(['closing', world.day]) },
+    sample() {
+      events.push(['sample', world.day])
+      this.next += 29
+    },
+  }
+  let continuation
+  const result = await measureMonthly(sim, '', world, 61, 'sync', observe,
+    controller => { continuation = controller })
+  assert.equal(world.day, 61)
+  assert.ok(continuation instanceof Monthly)
+  assert.equal(result.economy.length, 2)
+  assert.equal(result.sent, 0)
+  assert.deepEqual(events, [['closing', 30], ['sample', 30], ['sample', 59], ['closing', 60]])
+})
