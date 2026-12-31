@@ -455,3 +455,17 @@ it('publishes a fresh merchant loan in save order before recording draws', () =>
   collectPurchase(b, bank, 50)
   expect(loanBalance(loan)).toBe(70)
 })
+
+it('keeps indexed client debt in book order across clean and dirty appends', () => {
+  const { bank, loan } = businessDebt()
+  const fresh = { ...loan }
+  withRegionalBooks(new RegionalBooks(), () => withLoanIndex(() => {
+    const read = () => clientDebt(bank, fresh.base)?.get(fresh.name)
+    expect(read()).toBe(160)
+    bank.book.push({ ...fresh, balance: 2 }, { ...fresh, home: true })
+    expect(read()).toBe(162)
+    setLoanBalance(loan, 7)
+    bank.book.push({ ...fresh, balance: 3 }, { ...fresh, balance: -1 })
+    expect(read()).toBe(12)
+  }))
+})
