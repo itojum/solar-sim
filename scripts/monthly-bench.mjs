@@ -120,7 +120,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
       const sample = observe && day + 1 === observe.next
       if ((controller && slot === 29) || closing || sample) {
         pause()
-        if (controller && slot === 29) economy.push(metrics(world))
+        if (controller && slot === 29) economy.push(metrics(world, sim.businessState))
         if (closing) observe.closing()
         if (sample) observe.sample(cpuUs, peakClosingUs)
         cpu = process.cpuUsage()
@@ -148,7 +148,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
 }
 
 // Closing indicators are sampled outside the timed intervals.
-function metrics(w) {
+function metrics(w, businessState = shop => shop.state) {
   let real = 0,
     cons = 0,
     exports = 0,
@@ -172,7 +172,7 @@ function metrics(w) {
     idle += b.labor?.unemployed ?? 0
     for (const x of Object.values(b.businesses ?? {})) {
       arrears += x.arrears ?? 0
-      closed += +(x.state === '閉鎖')
+      closed += +(businessState(x) === '閉鎖')
     }
   }
   return {

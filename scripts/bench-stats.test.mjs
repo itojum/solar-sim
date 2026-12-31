@@ -687,7 +687,8 @@ test('市場再生の中央値と年代差を取り、欠測時は全体比を�
 
 test('SoA statistics observe the timed run without replaying or resetting it', async () => {
   const { measureMonthly } = await import('./monthly-bench.mjs')
-  const world = { day: 0, factions: {}, bases: {} }
+  const shop = { state: undefined }
+  const world = { day: 0, factions: {}, bases: { b: { population: 1, businesses: { x: shop } } } }
   const events = []
   class Monthly {
     advance(slot, run) {
@@ -697,6 +698,10 @@ test('SoA statistics observe the timed run without replaying or resetting it', a
   }
   const sim = {
     Monthly,
+    businessState(x) {
+      assert.equal(x, shop)
+      return world.day === 30 ? '閉鎖' : '稼働'
+    },
     regionalBooks: {
       prior: { packet: { branches: 2 } },
       current: { packet: { branches: 2 } },
@@ -721,6 +726,7 @@ test('SoA statistics observe the timed run without replaying or resetting it', a
   assert.equal(world.day, 61)
   assert.ok(continuation instanceof Monthly)
   assert.equal(result.economy.length, 2)
+  assert.deepEqual(result.economy.map(row => row.closed), [1, 0])
   assert.equal(result.reused, 4)
   assert.equal(result.ready, 2)
   assert.equal(result.sent, 0)
