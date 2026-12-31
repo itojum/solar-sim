@@ -1,5 +1,5 @@
 import { exportWorld } from './worldSnapshot'
-import { exportOrder, orderNumber, orderRow, setOrderNumber } from './loanLedger'
+import { endedOrder, exportOrder, orderNumber, orderRow, setOrderNumber, setOrderState } from './loanLedger'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
 import { expect, it } from 'vitest'
 import {
@@ -336,7 +336,7 @@ it('reuses a retired ID only after delivery and keeps the live route order', () 
     dueAgreements(w)
     const old = orderRow(terms)!
     const id = old.id
-    terms.state = '終了'
+    setOrderState(terms, endedOrder)
     terms.ended = w.day - 90
     setOrderNumber(terms, 'inTransit', 1)
     dueAgreements(w)
@@ -370,4 +370,40 @@ it('keeps a single contract table and stable live handles beyond its initial cap
   expect(first.columns.quantity.buffer).toBe(last.columns.interval.buffer)
   expect(first.columns.quantity[first.id]).toBe(copy.quantity)
   expect(first.columns.quantity[last.id]).toBe(150)
+})
+
+it('retains ended numeric routes until their deadline across a reload and late delivery', () => {
+  const { w, terms, key } = pair()
+  const other = { ...terms, inTransit: 3, misses: 6 }
+  terms.misses = 6
+  w.agreements = { [key]: terms, late: other }
+  withRegionalBooks(new RegionalBooks(), () => {
+    dueAgreements(w)
+    const row = orderRow(terms)!
+    expect(row.columns.state).toBeInstanceOf(Uint8Array)
+    expect(row.columns.state.buffer).toBe(row.columns.misses.buffer)
+    expect(row.columns.state[row.id]).toBe(endedOrder)
+    expect(terms.state).toBeUndefined()
+    w.day += 30
+    dueAgreements(w)
+    ordersByPort(w)
+    expect(orderNumber(terms, 'misses')).toBe(6)
+  })
+  const saved = structuredClone(exportWorld(w))
+  expect(saved.agreements![key].state).toBe('終了')
+  for (const world of [w, saved]) {
+    withRegionalBooks(new RegionalBooks(), () => {
+      world.day += 59
+      dueAgreements(world)
+      expect(Object.keys(world.agreements!)).toEqual([key, 'late'])
+      world.day++
+      dueAgreements(world)
+      expect(Object.keys(world.agreements!)).toEqual(['late'])
+      const late = world.agreements!.late
+      setOrderNumber(late, 'inTransit', 0)
+      dueAgreements(world)
+      expect(world.agreements).toEqual({})
+      expect(late.state).toBe('終了')
+    })
+  }
 })

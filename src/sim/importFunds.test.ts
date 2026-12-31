@@ -1,16 +1,21 @@
 import { expect, it } from 'vitest'
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
+import { loanBalance, loanRow } from './loanLedger'
 import { coldWorld, createWorld } from './index'
 import { START_DAY } from './core'
 import { settleMerchants } from './invoices'
 import { merchantFlow } from './merchantOffice'
 import {
   openBank,
+  withLoanIndex,
+  type PurchaseDesk,
   collectPurchase,
   creditMonth,
   financePurchase,
 } from './credit'
 import {
   fundImport,
+  approvedRoom,
   hold,
   importRoom,
   release,
@@ -49,6 +54,37 @@ it('draws actual bank cash once across desks and repays the recorded balance', (
   expect(a.merchants).toBe(20)
   expect(bank.cash).toBe(60)
   expect(bank.loans).toBe(0)
+})
+
+it('reuses the merchant row but rechecks liquidity and late imports at commitment', () => {
+  const w = coldWorld(0)
+  const a = w.bases.b0, b = w.bases.b19
+  const f = w.factions[a.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = 100
+  bank.equity = 400
+  a.merchants = b.merchants = 0
+  const desk: PurchaseDesk = {}
+  withRegionalBooks(new RegionalBooks(), () => withLoanIndex(() => {
+    const draw = (amount: number) => fundImport(w, a, amount, w.day, undefined, desk)
+    expect(approvedRoom(w, a, desk)).toBe(100)
+    expect(draw(20)).toBe(true)
+    a.merchants = 0
+    expect(approvedRoom(w, a, desk)).toBe(80)
+    const line = desk.merchantLine!
+    expect(line.row).toBe(loanRow(bank.book[0]))
+    expect(fundImport(w, b, 60)).toBe(true)
+    expect(draw(21)).toBe(false)
+    expect(draw(10)).toBe(true)
+    expect(desk.merchantLine).toBe(line)
+    expect(loanBalance(line.loan)).toBe(30)
+    line.loan.imports![0].late = true
+    a.merchants = 0
+    expect(draw(5)).toBe(false)
+    expect(bank.cash).toBe(10)
+    expect(approvedRoom(w, b, desk)).toBe(70)
+    expect(desk.merchantLine!.loan).toBe(bank.book[1])
+  }))
 })
 
 it('waits for unfunded old cargo to settle and carries negative cash forward', () => {

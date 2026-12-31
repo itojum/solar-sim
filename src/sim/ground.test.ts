@@ -10,6 +10,7 @@ import { coldWorld, relationKey, step } from './index'
 import { groundMarket, groundArrivals } from './ground'
 import { invalidateBases } from './baseIndex'
 import { placeOrder, dueAgreements } from './agreements'
+import { bindOrder, exportOrder } from './loanLedger'
 import { tariff } from './tariff'
 import { reviewSupply } from './regionalPolicy'
 import { localFreight, type Port } from './portQuotes'
@@ -115,6 +116,25 @@ it('honours committed domestic quantities before the spot auction', () => {
   expect(local.plant!.stock[item]).toBeCloseTo(80)
   expect(foreign.plant!.stock[item]).toBeCloseTo(20)
 })
+
+it('settles fixed prices and caps by ledger ID independently of contract order', () => {
+  const { w, source, local, foreign } = setup()
+  placeOrder(w, source, local, item, 23, 75)
+  placeOrder(w, source, foreign, item, 41, 80)
+  w.day += 30
+  const ref = structuredClone(w)
+  clear(ref)
+
+  const ledger = w.agreements!
+  const contracts = Object.values(ledger)
+  expect(contracts).toHaveLength(2)
+  for (const a of [...contracts].reverse()) bindOrder(ledger, a)
+  clear(w)
+  expect(contracts.map(exportOrder)).toEqual(Object.values(ref.agreements!))
+  expect(w.ground).toEqual(ref.ground)
+  expect(w.unposted).toEqual(ref.unposted)
+})
+
 it('uses a second source once, in order of delivered price, without buying the same lot twice', () => {
   const { w, source, local, foreign } = setup()
   const p = source.plant!
