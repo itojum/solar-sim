@@ -1,5 +1,5 @@
 import { captureSkills } from '../sim/skillSnapshot'
-import { withSkills } from '../sim/skillPlans'
+import { calculateSkills, plannedSkill, withSkills } from '../sim/skillPlans'
 import { diffuse } from '../sim/households'
 import { retrain } from '../sim/labor'
 import { captureClosing } from './periods'
@@ -435,4 +435,39 @@ it.each([true, false])('uses the prior closing for skills with timely reply %s',
   })
   expect(h.spillover).toBeCloseTo(0.375 * 0.012)
   expect(b.academy!.skilled).toBe(skilled + 2)
+})
+
+it('keeps compact skill inputs independent and reads flat results without expanding save rows', () => {
+  const w = createWorld(0)
+  const b = w.bases.b0
+  const x = b.businesses!.浄水施設
+  b.businesses = { 浄水施設: x }
+  x.workers = 1.5
+  x.openings = 11.75
+  x.delinquent = 0
+  b.equipment!.浄水施設.levels.automation = 10
+  b.serviceMarket = {
+    '教育・職業訓練': { need: 1, served: 1 },
+    情報通信: { need: 1, served: 1 },
+  } as typeof b.serviceMarket
+  const first = captureSkills(w, [b])
+  const plan = w.skillPlan!
+  const read = vi.spyOn(plan, 'rows', 'get')
+  x.openings = 0
+  b.equipment!.浄水施設.levels.automation = 1
+  captureSkills(w, [b])
+  expect(first.input.levels.buffer).toBe(first.input.values.buffer)
+  expect(Array.from(first.input.levels)).toEqual([10, 10])
+  expect(() => calculateSkills({ ...first.input, levels: new Uint8Array(1) })).toThrow(RangeError)
+  first.result = calculateSkills(first.input)
+  w.skillPlan = plan
+  w.day += 30
+  withSkills(w, () => {
+    expect(plannedSkill(b.id, 0)).toBe(1)
+    expect(plannedSkill(b.id, 2)).toBeCloseTo(10.25 * 0.385)
+    expect(plannedSkill('new', 0)).toBeUndefined()
+  })
+  expect(read).not.toHaveBeenCalled()
+  w.skillPlan = structuredClone(plan)
+  withSkills(w, () => expect(plannedSkill(b.id, 2)).toBeCloseTo(10.25 * 0.385))
 })

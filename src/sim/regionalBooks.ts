@@ -1,4 +1,4 @@
-import { calculateSkills, type SkillBatch } from './skillPlans'
+import { calculateSkills, type SkillBatch, type SkillInput } from './skillPlans'
 import { BranchLedger, branchRow, facts, present } from './branchLedger'
 import { defineTable, type Page } from '../storage/soa'
 import { JobPlans, offerMargin, offers, wageHeadroom } from './jobPlans'
@@ -36,7 +36,7 @@ export type RegionPacket = {
   branches: number
   groups: number
   input?: {
-    skills?: Float64Array
+    skills?: SkillInput
     facts: Page
     ids: Uint32Array
     jobs?: ReturnType<JobPlans['request']>

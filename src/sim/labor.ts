@@ -1,4 +1,4 @@
-import { plannedSkills } from './skillPlans'
+import { plannedSkill } from './skillPlans'
 import { currentSkills } from './skillSnapshot'
 import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
@@ -425,7 +425,13 @@ export function retrain(b: Base, places = courseSeats(b)) {
     a = b.academy
   if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
   if (engine?.world) return retrainMarket(engine.world, b, places)
-  const [, need, technical] = plannedSkills(b.id) ?? currentSkills(b, 'training')
+  let need = plannedSkill(b.id, 1)
+  let technical = plannedSkill(b.id, 2)
+  if (need === undefined || technical === undefined) {
+    const current = currentSkills(b, 'training')
+    need = current[1]
+    technical = current[2]
+  }
   if (!need && !technical) return
   const seats = Math.min(l.unemployed, places + (a.retraining ?? 0))
   a.retraining = seats - Math.floor(seats)

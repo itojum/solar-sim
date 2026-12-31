@@ -1,4 +1,4 @@
-import { plannedSkills } from './skillPlans'
+import { plannedSkill } from './skillPlans'
 import { currentSkills } from './skillSnapshot'
 import { engine as wasm } from '../wasm/engine'
 import { groupFields, householdFields } from './shapes'
@@ -228,7 +228,7 @@ function cohorts(b: Base, h: Households) {
 // Accumulated local know-how diffuses only through operating equipment
 // and real training and communication. It fades if the network is lost.
 export function diffuse(b: Base, h: Households) {
-  const frontier = plannedSkills(b.id)?.[0] ?? currentSkills(b, 'knowledge')[0]
+  const frontier = plannedSkill(b.id, 0) ?? currentSkills(b, 'knowledge')[0]
   const current = h.spillover ?? 0
   h.spillover =
     current + (frontier - current) * (frontier > current ? 0.012 : 0.004)
