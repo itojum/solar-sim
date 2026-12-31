@@ -102,7 +102,7 @@ it('screens spot sellers at the exact freight boundary without reordering equal 
   expect(offers[2].ask).toBe(7)
 })
 
-it('skips only zero-budget spot lots covered by the current funding quote', () => {
+it('skips only nonpositive-budget spot lots covered by the current funding quote', () => {
   const order = {
     depot: { closed: false },
     budget: 0,
@@ -111,6 +111,12 @@ it('skips only zero-budget spot lots covered by the current funding quote', () =
     left: 8,
   } as Request
   const supply = { left: 5 } as Supply
+  expect(noSpotFunds(order, supply, 2, 3)).toBe(true)
+  expect(noSpotFunds(order, supply, 2, 4)).toBe(false)
+  expect(noSpotFunds(order, supply, 2.01, 3)).toBe(false)
+  // Ordinary spending is clamped at zero. A quote that has expired
+  // or leaves room for supplemental credit still needs settlement.
+  order.budget = -Number.EPSILON
   expect(noSpotFunds(order, supply, 2, 3)).toBe(true)
   expect(noSpotFunds(order, supply, 2, 4)).toBe(false)
   expect(noSpotFunds(order, supply, 2.01, 3)).toBe(false)

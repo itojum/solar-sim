@@ -201,7 +201,7 @@ export function noSpotFunds(
   settlement: number,
 ) {
   return (
-    order.budget === 0 &&
+    order.budget <= 0 &&
     order.fundsAt === settlement &&
     !order.depot.closed &&
     order.cash >= Math.min(order.left, supply.left) * unit
