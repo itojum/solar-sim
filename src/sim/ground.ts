@@ -1378,7 +1378,7 @@ export function groundMarket(
     if (
       !terms &&
       !closed &&
-      order.budget === 0 &&
+      order.budget <= 0 &&
       (to.merchants ?? 0) >= Math.min(supply.left, order.left) * unit
     )
       return

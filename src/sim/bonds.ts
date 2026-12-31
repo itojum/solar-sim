@@ -2,7 +2,7 @@ import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { workplaces } from './workplaces'
 import { clamp, record, YEAR } from './core'
-import type { Base, Faction, World } from './types'
+import type { Base, Business, Faction, World } from './types'
 import type { Budget } from './budget'
 
 // The monthly ledger is in internal Cr. Rates are annual fractions. A single
@@ -135,6 +135,15 @@ type Claim = {
   coupon: number
   bid: number
 }
+export type Bidder = ReturnType<typeof workplaces>[number]
+export type AuctionCandidates = Map<Base, Bidder[]>
+
+// Only eligibility is final at tax assessment. Never snapshot the balance
+// or payroll before the auction, or change the order of bids.
+export function eligibleBidder(x: Business, profit: number) {
+  return x.state !== '閉鎖' && x.state !== '休止' && !(profit <= 0) && !x.arrears
+}
+
 type Auction = ReturnType<typeof openAuction>
 export function openAuction(
   w: World,
@@ -145,6 +154,7 @@ export function openAuction(
   unemployment: number,
   war: boolean,
   rate: number,
+  bidders?: AuctionCandidates,
 ) {
   const last = f.budget,
     previous = last?.finance
@@ -324,14 +334,9 @@ export function openAuction(
         const a = account(holder(registry, 'H/' + b.id + '/' + i))
         bid(a, cash, 0)
       }
-    for (const { name, shop: x } of workplaces(b.businesses)) {
-      if (
-        x.state === '閉鎖' ||
-        x.state === '休止' ||
-        branchFacts.profit(x) <= 0 ||
-        x.arrears
-      )
-        continue
+    const eligible = bidders?.get(b)
+    for (const { name, shop: x } of eligible ?? workplaces(b.businesses)) {
+      if (!eligible && !eligibleBidder(x, branchFacts.profit(x))) continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (!(cash > 0)) continue
       const a = account(holder(registry, 'C/' + b.id + '/' + name))
@@ -604,13 +609,7 @@ export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
           requests.push(add(holder(registry, 'H/' + b.id + '/' + i)), cash)
       }
     for (const { name, shop: x } of workplaces(b.businesses)) {
-      if (
-        x.state === '閉鎖' ||
-        x.state === '休止' ||
-        branchFacts.profit(x) <= 0 ||
-        x.arrears
-      )
-        continue
+      if (!eligibleBidder(x, branchFacts.profit(x))) continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (cash > 0)
         requests.push(add(holder(registry, 'C/' + b.id + '/' + name)), cash)

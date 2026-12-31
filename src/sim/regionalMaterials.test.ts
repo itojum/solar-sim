@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
+import { prepareInfrastructure } from './infrastructure'
 import { material } from './materialId'
 import { repairSites, repairUnits } from './facilities'
 import { openDistrict } from './regionalProduction'
@@ -47,7 +48,7 @@ it.each([false, true])(
     const d = openDistrict(reversed ? [b, a] : [a, b])
     d.works[0] = d.worksTotal = due * 10
     const settle = reserveMaterials(d, f)!
-    for (const site of d.sites) repairSites(site, f)
+    for (const [i, site] of d.sites.entries()) repairSites(site, f, d.repairs[i])
     settle()
     for (const site of d.sites) {
       expect(site.repairs!.used / site.repairs!.due).toBeCloseTo(0.5)
@@ -57,6 +58,27 @@ it.each([false, true])(
     expect(a.plant!.used[material]).toBe(0)
   },
 )
+
+it('refreshes repair quotes even when no stock is pooled', () => {
+  const { a, b, f } = cities()
+  const d = openDistrict([a, b])
+  for (const site of d.sites) site.plant!.stock[material] = 1e12
+  expect(reserveMaterials(d, f)).toBeUndefined()
+  const old = d.repairs[0]
+  a.facilities[0].level++
+  expect(reserveMaterials(d, f)).toBeUndefined()
+  expect(d.repairs[0]).toBeGreaterThan(old)
+  for (const [i, site] of d.sites.entries()) {
+    prepareInfrastructure(site)
+    const expected = structuredClone(site)
+    repairSites(expected, f)
+    repairSites(site, f, d.repairs[i])
+    expect(site.repairs).toEqual(expected.repairs)
+    expect(site.damage).toBe(expected.damage)
+    expect(site.plant!.stock[material]).toBe(expected.plant!.stock[material])
+    expect(site.plant!.used[material]).toBe(expected.plant!.used[material])
+  }
+})
 
 it('keeps a blockaded warehouse outside the repair pool', () => {
   const { w, a, b, f, due } = cities()
