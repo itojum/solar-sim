@@ -1,3 +1,4 @@
+import { openFleet } from './shipColumns'
 import { describe, it, expect } from 'vitest'
 import { createWorld, step, relationKey, type World } from './index'
 import { found } from './economy'
@@ -25,6 +26,24 @@ function fly(w: World, days: number) {
 }
 
 describe('civilian travel', () => {
+  it.each([[196, true], [197, false]] as const)(
+    'records a regular migration only at or above 2% after landing (host %i)',
+    (residents, news) => {
+      const { w, home, host } = setup()
+      host.kind = 'city'
+      host.earthShare = 1e-6
+      host.population = residents
+      host.capacity = residents + 4
+      const ship = bookTrip(w, home, host, 'migration')!
+      ship.berths = 4
+      openFleet(w.ships, Object.keys(w.ships))
+      const count = w.chronicle.length
+      fly(w, 1)
+      expect(host.population).toBe(residents + 4)
+      expect(w.ships[ship.id]).toBeUndefined()
+      expect(w.chronicle.slice(count).some((e) => e.kind === 'migration')).toBe(news)
+    },
+  )
   it('moves residents to an established base without creating people or overbooking beds', () => {
     const { w, home, host } = setup(),
       initial = count(w),
