@@ -21,8 +21,7 @@ const access = {
   },
 }
 
-export function bindLoan(bank: object, loan: Line) {
-  if (loan[slot]) return
+function allocate(bank: object, value: number) {
   let page = pages.get(bank)
   if (!page || page.used === page.balances.length) {
     page = { balances: new Float64Array(64), used: 0 }
@@ -30,8 +29,27 @@ export function bindLoan(bank: object, loan: Line) {
   }
   const id = page.used++
   const balances = page.balances
-  balances[id] = loan.balance
-  Object.defineProperty(loan, slot, { value: { balances, id } })
+  balances[id] = value
+  return { balances, id }
+}
+
+// Install the descriptor at its final position before publishing a fresh
+// loan. Replacing an existing data field can put the whole loan in dictionary
+// mode. Preserve the precise key order used by plain contracts and saves.
+export function newLoan<T extends Line>(bank: object, terms: T): T {
+  const loan = {} as T
+  for (const key of Object.keys(terms) as (keyof T)[]) {
+    if (key === 'balance') Object.defineProperty(loan, key, access)
+    else loan[key] = terms[key]
+  }
+  Object.defineProperty(loan, slot, { value: allocate(bank, terms.balance) })
+  return loan
+}
+
+// Existing contracts may have external references, so migrate in place.
+export function bindLoan(bank: object, loan: Line) {
+  if (loan[slot]) return
+  Object.defineProperty(loan, slot, { value: allocate(bank, loan.balance) })
   Object.defineProperty(loan, 'balance', access)
 }
 

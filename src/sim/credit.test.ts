@@ -418,3 +418,23 @@ it('keeps stable balance slots after a merger, compaction and page growth', () =
   expect(lines[0].balance).toBe(2)
   expect(lines[69].balance).toBe(160)
 })
+
+it('publishes a fresh merchant loan in save order before recording draws', () => {
+  const { b, f, bank } = businessDebt()
+  const plain = businessDebt()
+  b.blockade = plain.b.blockade = undefined
+  b.merchants = plain.b.merchants = 100
+  for (const amount of [100, 20]) {
+    withRegionalBooks(new RegionalBooks(), () => {
+      expect(financePurchase(f, b, amount)).toBe(true)
+    })
+    expect(financePurchase(plain.f, plain.b, amount)).toBe(true)
+  }
+  const loan = bank.book[1]
+  expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeDefined()
+  expect(loanBalance(loan)).toBe(120)
+  expect(loan.merchant).toBe(120)
+  expect(JSON.stringify(bank.book)).toEqual(JSON.stringify(plain.bank.book))
+  collectPurchase(b, bank, 50)
+  expect(loanBalance(loan)).toBe(70)
+})

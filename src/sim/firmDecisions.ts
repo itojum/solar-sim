@@ -1,6 +1,5 @@
 import { robotStaff, robotDemand, robotLimit, robotValue } from './robots'
 import type { Business } from './types'
-import { layOutBusiness } from './shapes'
 import { defineTable } from '../storage/soa'
 
 // IDs are the register's CSR row numbers. No reference to a shop or a
@@ -154,7 +153,6 @@ type Columns = ReturnType<typeof table.allocate>['columns']
 const page = Symbol('decision columns')
 const firm = Symbol('firm ID')
 type Account = Business & { [page]: Columns; [firm]: number }
-let accountShape: PropertyDescriptorMap | undefined
 const readers = {
   profit: { enumerable: true, get(this: Account) { return this[page].profit[this[firm]] } },
   losses: { enumerable: true, get(this: Account) { return this[page].losses[this[firm]] } },
@@ -172,6 +170,9 @@ const readers = {
     },
   },
 }
+
+type CashFields = Omit<{ [K in keyof Required<Business>]: Business[K] }, keyof typeof readers>
+  & { regionalRow: undefined }
 
 export class FirmDecisions {
   readonly ids: Record<string, number | undefined> = Object.create(null)
@@ -192,14 +193,74 @@ export class FirmDecisions {
     this.previous = previous
   }
 
-  // Build the shared shape once. Replacing existing data properties with
-  // getters on every account would move its cash fields into dictionary mode.
+  // Keep the ordinary settlement slots in a fixed literal. Defining all
+  // slots via descriptors is costly, and replacing existing fields with
+  // accessors can move the entire account into dictionary mode.
   account(id: number): Business {
-    accountShape ??= {
-      ...Object.getOwnPropertyDescriptors(layOutBusiness()),
-      ...readers,
+    const cash: CashFields = {
+      utility: undefined,
+      serviceOffer: undefined,
+      clientCost: undefined,
+      serviceCoverage: undefined,
+      state: '休止',
+      reserves: 0,
+      reason: '',
+      revenue: undefined,
+      cost: undefined,
+      capacity: undefined,
+      jobs: undefined,
+      specialists: undefined,
+      trainedLimit: undefined,
+      manualShift: undefined,
+      method: undefined,
+      hired: undefined,
+      departures: undefined,
+      dismissed: undefined,
+      mobilityFraction: undefined,
+      exitRemainder: undefined,
+      quitRemainder: undefined,
+      quits: undefined,
+      strike: undefined,
+      disbursed: undefined,
+      arrears: undefined,
+      delinquent: undefined,
+      badDebt: undefined,
+      writtenOffWages: undefined,
+      earningsTrend: undefined,
+      openingSales: undefined,
+      turnoverTrend: undefined,
+      recentOutput: undefined,
+      liquidationDeferred: undefined,
+      valueAdded: undefined,
+      inventory: undefined,
+      soldCost: undefined,
+      stockChange: undefined,
+      subsidy: undefined,
+      grant: undefined,
+      tax: undefined,
+      reinvested: undefined,
+      capital: undefined,
+      capitalBase: undefined,
+      originalBase: undefined,
+      investor: undefined,
+      turnaround: undefined,
+      recoveryShares: undefined,
+      outside: undefined,
+      raised: undefined,
+      customerFunds: undefined,
+      merchantDue: undefined,
+      advanced: undefined,
+      float: undefined,
+      wageClaim: undefined,
+      robots: undefined,
+      pit: undefined,
+      newHire: undefined,
+      closedDay: undefined,
+      converted: undefined,
+      regionalRow: undefined,
     }
-    const x = Object.create(Object.prototype, accountShape) as Account
+    Object.defineProperties(cash, readers)
+    const x = cash as CashFields & Business
     Object.defineProperty(x, firm, { value: id })
     Object.defineProperty(x, page, { value: this.columns, writable: true })
     return x

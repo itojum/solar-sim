@@ -1,5 +1,5 @@
 import { regionalBooks } from './regionalBooks'
-import { bindLoan, loanBalance, setLoanBalance } from './loanLedger'
+import { bindLoan, loanBalance, newLoan, setLoanBalance } from './loanLedger'
 import { branchRow } from './branchLedger'
 import { defineTable } from '../storage/soa'
 import * as branchFacts from './branchFacts'
@@ -124,8 +124,9 @@ export type Bank = {
   cash: number
 }
 function appendLoan(bank: Bank, loan: Loan) {
-  if (regionalBooks && !wasm?.world) bindLoan(bank, loan)
-  bank.book.push(loan)
+  const line = regionalBooks && !wasm?.world ? newLoan(bank, loan) : loan
+  bank.book.push(line)
+  return line
 }
 
 // IDs are book positions + 1, valid only in an append-only scope.
@@ -256,14 +257,16 @@ export function businessDebt(bank: Bank | undefined, base: string) {
     const loan = bank.book[id - 1]
     id = next ? next[id] : id + 1
     if (
-      loan.base === base &&
-      !loan.operator &&
-      !loan.branch &&
-      !loan.company &&
-      !loan.home &&
-      loanBalance(loan) > 0
+      (!next && loan.base !== base) ||
+      loan.operator ||
+      loan.branch ||
+      loan.company ||
+      loan.home
     )
-      balances.set(loan.name, (balances.get(loan.name) ?? 0) + loanBalance(loan))
+      continue
+    const balance = loanBalance(loan)
+    if (balance > 0)
+      balances.set(loan.name, (balances.get(loan.name) ?? 0) + balance)
   }
   return balances
 }
@@ -1388,8 +1391,7 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
   const bank = f.bank!
   if (!old) {
     lend(f, fresh.balance)
-    appendLoan(bank, fresh)
-    return fresh
+    return appendLoan(bank, fresh)
   }
   if (wasm?.world) {
     const r = wasm.world.run(
@@ -1594,14 +1596,14 @@ function postPurchase(
   amount: number,
   importDue?: number,
 ) {
-  const loan: Loan = old ?? {
+  let loan: Loan = old ?? {
     ...contract(b, bank, '港の商社', amount),
     merchant: 0,
   }
   if (old) {
     setLoanBalance(loan, loanBalance(loan) + amount)
     loan.principal += amount
-  } else appendLoan(bank, loan)
+  } else loan = appendLoan(bank, loan)
   if (importDue === undefined)
     loan.merchant! += amount
   else {

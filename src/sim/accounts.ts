@@ -983,19 +983,17 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
   const index = baseIndex(w)
-  const journal = live ? undefined : openJournal(w, index.byBody.size)
+  const journal = live ? undefined : openJournal(w, index.byBody.size, line)
   for (const id in w.factions) {
     const f = w.factions[id]
-    if (!f.mergedInto) f.accounts = blank()
-    if (journal && f.accounts)
-      journal.nations[id] = journal.add(f.accounts, !!f.mergedInto)
+    if (!f.mergedInto) f.accounts = journal ? journal.add(journal.nations, id) : blank()
+    else if (journal && f.accounts) journal.add(journal.nations, id, f.accounts)
   }
   const trade = live ? undefined : beginTradePeriod(w)
   for (const b of index.all) {
     let body = w.bodyAccounts[b.bodyId]
     if (!body) {
-      body = w.bodyAccounts[b.bodyId] = blank()
-      if (journal) journal.bodies[b.bodyId] = journal.add(body)
+      body = w.bodyAccounts[b.bodyId] = journal ? journal.add(journal.bodies, b.bodyId) : blank()
     }
     const a = (b.accounts = blank()),
       p = b.plant

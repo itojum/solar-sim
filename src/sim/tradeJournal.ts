@@ -41,23 +41,54 @@ const fields = {
   customs: field('customs'),
 }
 
-export function openJournal(w: World, bodiesCount: number) {
+export function openJournal(w: World, bodiesCount: number, line: () => number[]) {
   const accounts: Accounts[] = []
   const nations: Record<string, number> = Object.create(null)
   const bodies: Record<string, number> = Object.create(null)
   const { columns: sums } = totals.allocate(Object.keys(w.factions).length + bodiesCount)
-  function add(a: Accounts, existing = false) {
-    const id = accounts.push(a) - 1
-    if (existing) {
+  function add(index: Record<string, number>, key: string, previous?: Accounts) {
+    const id = accounts.length
+    index[key] = id
+    if (previous) {
+      const a = previous
       // A merged nation's last statement may still receive a delivery.
       sums.profit[id] = a.profit
       sums.exports[id] = a.exports
       sums.imports[id] = a.imports
       sums.customs[id] = a.customs
+      const row = (a as Aggregate)[position]
+      if (row) {
+        row.sums = sums
+        row.id = id
+      } else {
+        Object.defineProperty(a, position, { value: { id, sums } })
+        Object.defineProperties(a, fields)
+      }
+      accounts.push(a)
+      return a
     }
-    Object.defineProperty(a, position, { value: { id, sums }, configurable: true })
-    Object.defineProperties(a, fields)
-    return id
+    // Add shared accessors in serialization order. Replacing existing
+    // scalar properties would put every new statement in dictionary mode.
+    const a = {
+      residents: 0, services: 0, knowledge: 0, household: 0, real: 0,
+    } as Accounts
+    Object.defineProperty(a, position, { value: { id, sums } })
+    Object.defineProperty(a, 'customs', fields.customs)
+    a.gdp = 0
+    a.gross = 0
+    a.intermediate = 0
+    Object.defineProperty(a, 'exports', fields.exports)
+    Object.defineProperty(a, 'imports', fields.imports)
+    Object.defineProperty(a, 'profit', fields.profit)
+    a.outgoing = line()
+    a.incoming = line()
+    a.audit = undefined
+    a.sectors = undefined
+    a.tradeOutput = undefined
+    a.tradeInputs = undefined
+    a.cpi = undefined
+    accounts.push(a)
+    return a
   }
   return { accounts, nations, bodies, sums, add }
 }
