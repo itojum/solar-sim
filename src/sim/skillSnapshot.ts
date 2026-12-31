@@ -1,3 +1,4 @@
+import { PopulationColumns } from './populationColumns'
 import * as jobFields from './workplaceColumns'
 import { specialistShare } from './employment'
 import { academic } from './labs'
@@ -11,12 +12,20 @@ import { WorkplaceColumns, closedState } from './workplaceColumns'
 
 // Neither identity nor row numbers are part of the save format. A restored
 // world rebuilds its own membership from the settled objects at first close.
-type WorkplaceData = { index: WorkplaceIndex; storage: WorkplaceColumns }
+type WorkplaceData = {
+  index: WorkplaceIndex
+  storage: WorkplaceColumns
+  population: PopulationColumns
+}
 const worlds = new WeakMap<World, WorkplaceData>()
 export function workplaceData(w: World) {
   let data = worlds.get(w)
   if (!data) {
-    data = { index: new WorkplaceIndex(), storage: new WorkplaceColumns() }
+    data = {
+      index: new WorkplaceIndex(),
+      storage: new WorkplaceColumns(),
+      population: new PopulationColumns(),
+    }
     worlds.set(w, data)
   }
   return data
@@ -40,6 +49,7 @@ function snapshot(
   values[0] = bases.length
   for (let site = 0; site < bases.length; site++) {
     const b = bases[site]
+    data?.population.bind(b)
     const group = groups?.[site]
     const education = b.serviceMarket?.['教育・職業訓練']
     const ict = b.serviceMarket?.情報通信

@@ -9,7 +9,7 @@ import {
 import { recruit } from './labor'
 import { layOutWorld } from './shapes'
 
-const sum = (a: number[]) => a.reduce((n, k) => n + k, 0)
+const sum = (a: ArrayLike<number>) => Array.from(a).reduce((n, k) => n + k, 0)
 it.each([2026, 0])(
   'balances people, qualifications, salaries and jobseekers after a change in demand (%i)',
   (seed) => {

@@ -1,3 +1,4 @@
+import type { PopulationRow } from './populationColumns'
 import * as jobFields from './workplaceColumns'
 import { localMemory, observeLocal, type AutonomyStudy } from './autonomyStudy'
 import { environments } from '../data/environments'
@@ -14,12 +15,12 @@ import { localTech } from './localTech'
 // 0–19, 20–39, 40–64, 65+. Migration moves cohorts, not synthetic residents.
 export type Demography = {
   groundMove?: { to: string; people: number; cause: string }
-  ages?: number[]
-  workYears?: number[]
+  ages?: PopulationRow
+  workYears?: PopulationRow
   pensionOrigins?: Record<string, number>
   pensionClaim?: number
   pensionSupport?: number
-  hazards?: number[]
+  hazards?: PopulationRow
   lifeExpectancy?: number
   healthyLife?: number
   laborPressure?: number

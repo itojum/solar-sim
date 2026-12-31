@@ -95,11 +95,11 @@ it('varies regional age profiles while conserving global cohorts and participati
       const d = census(b)
       expect(d.ages).toHaveLength(21)
       expect(d.ages!.every((n) => n > 0)).toBe(true)
-      expect(d.ages!.slice(4, 8).reduce((a, n) => a + n, 0)).toBeCloseTo(
+      expect(Array.from(d.ages!).slice(4, 8).reduce((a, n) => a + n, 0)).toBeCloseTo(
         d.adult,
         12,
       )
-      expect(d.ages!.slice(13).reduce((a, n) => a + n, 0)).toBeCloseTo(
+      expect(Array.from(d.ages!).slice(13).reduce((a, n) => a + n, 0)).toBeCloseTo(
         d.elder,
         12,
       )
@@ -116,7 +116,7 @@ it('restores legacy census shares and resolves mortality among older cohorts', (
   delete d.hazards
   planPopulation(b, f, 0.3, 1, 1, 0.008)
   expect(d.ages).toHaveLength(21)
-  expect(d.ages!.slice(13).reduce((a, b) => a + b, 0)).toBeCloseTo(d.elder, 12)
+  expect(Array.from(d.ages!).slice(13).reduce((a, b) => a + b, 0)).toBeCloseTo(d.elder, 12)
   const ages = d.ages!
   ages.fill(0)
   ages[13] = 1
@@ -135,7 +135,7 @@ it('restores legacy census shares and resolves mortality among older cohorts', (
   demographicMonth(b)
   expect(ages[20]).toBeGreaterThan(0)
   expect(ages[0]).toBeGreaterThan(0)
-  expect(ages.reduce((s, n) => s + n, 0)).toBeCloseTo(1, 12)
+  expect(Array.from(ages).reduce((s, n) => s + n, 0)).toBeCloseTo(1, 12)
 })
 
 it('connects local medical capacity to life tables and unmet care to families', () => {

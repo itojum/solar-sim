@@ -1,6 +1,7 @@
 import { exportShips } from './shipColumns'
 import { exportBank, exportOrder } from './loanLedger'
 import { exportEquipment, restoreEmployment, workplaceRow } from './workplaceColumns'
+import { exportPopulation } from './populationColumns'
 import { exportPlant } from './productionTable'
 import { defineTable } from '../storage/soa'
 import type { Business, World } from './types'
@@ -74,7 +75,8 @@ export function exportShop(shop: Business) {
 export function exportWorld(world: World) {
   const bases = { ...world.bases }
   for (const id in bases) {
-    const base = bases[id]
+    const base = exportPopulation(bases[id])
+    bases[id] = base
     if (base.plant?.inputs instanceof Float64Array)
       bases[id] = { ...base, plant: exportPlant(base.plant) }
     if (base.equipment) {

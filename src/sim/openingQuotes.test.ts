@@ -17,14 +17,14 @@ it.each([2026, 0, 1, 3])(
     for (const b of Object.values(w.bases)) {
       if (b.kind !== 'city') continue
       const o = b.occupations!
-      expect(o.employed.reduce((sum, n) => sum + n, 0)).toBe(b.labor!.employed)
+      expect(Array.from(o.employed).reduce((sum, n) => sum + n, 0)).toBe(b.labor!.employed)
     }
   },
 )
 it('competes for seconded staff against paid local jobs without double counting wages', () => {
   const b = createWorld(2026).bases.b0
   const o = b.occupations!
-  const total = (a: number[]) => a.reduce((sum, n) => sum + n, 0)
+  const total = (a: ArrayLike<number>) => Array.from(a).reduce((sum, n) => sum + n, 0)
   publicAssignments(b, 0, 0)
   closeOccupations(b)
   const jobs = total(o.employed),

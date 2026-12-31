@@ -20,8 +20,8 @@ it('displays population-weighted national age shares at opening and after three 
         (n, b) =>
           n +
           b.population *
-            b
-              .demography!.ages!.slice(bounds[i], bounds[i + 1])
+            Array.from(b.demography!.ages!)
+              .slice(bounds[i], bounds[i + 1])
               .reduce((a, x) => a + x, 0),
         0,
       )

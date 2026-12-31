@@ -1,4 +1,5 @@
 import { exportBank } from '../sim/loanLedger'
+import { exportOccupations } from '../sim/populationColumns'
 import { exportShop, exportWorld } from '../sim/branchLedger'
 import { engine } from '../wasm/engine'
 import { startMonthly, type Monthly } from './monthly'
@@ -171,6 +172,7 @@ function frame(candidate?: World, fraction = credit) {
           larder: larder(b),
           institutions: undefined,
           demography: undefined,
+          occupations: exportOccupations(b.occupations),
           serviceMarket: undefined,
           local: undefined,
           grid: undefined,

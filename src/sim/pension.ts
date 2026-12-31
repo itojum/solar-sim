@@ -70,7 +70,7 @@ type Manifest = Pick<Ship, 'pensionYears' | 'passengers'>
 export function boardPension(b: Base, s: Manifest) {
   if (shipNumber(s, 'passengers') && b.demography)
     s.pensionYears = {
-      years: careers(b.demography).slice(),
+      years: Array.from(careers(b.demography)),
       origins: { ...origins(b, b.demography) },
     }
 }

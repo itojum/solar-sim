@@ -1,3 +1,4 @@
+import type { PopulationRow } from './populationColumns'
 import * as jobFields from './workplaceColumns'
 import { clearRow } from './numericRows'
 import { operatingSites, workplaceRange } from './workplaces'
@@ -42,12 +43,12 @@ const [
 ] = occupations.map((_, i) => i)
 const vector = () => Array<number>(occupations.length).fill(0)
 export type OccupationBook = {
-  employed: number[]
-  vacancies: number[]
-  seeking: number[]
-  wages: number[]
-  education: number[]
-  mismatch: number[]
+  employed: PopulationRow
+  vacancies: PopulationRow
+  seeking: PopulationRow
+  wages: PopulationRow
+  education: PopulationRow
+  mismatch: PopulationRow
   inKind: number
   graduates: number
   coursePlaces: number
@@ -108,7 +109,7 @@ export function operatorRequirement(entry: number, level: number) {
   if (!entry) return 0
   return Math.min(0.45, entry + 0.035 * Math.max(0, level - 1))
 }
-export function generalEducation(b: Base) {
+export function generalEducation(b: Base, result: PopulationRow = []) {
   const a = b.academy
   const general = Math.max(
     0,
@@ -123,14 +124,13 @@ export function generalEducation(b: Base) {
     general - secondary,
     Math.floor(general * (o?.primary ?? 0.3)),
   )
-  return [
-    general - primary - secondary,
-    primary,
-    secondary,
-    a?.skilled ?? 0,
-    a?.engineers ?? 0,
-    a?.scientists ?? 0,
-  ]
+  result[0] = general - primary - secondary
+  result[1] = primary
+  result[2] = secondary
+  result[3] = a?.skilled ?? 0
+  result[4] = a?.engineers ?? 0
+  result[5] = a?.scientists ?? 0
+  return result
 }
 export function schoolYear(b: Base) {
   const o = b.occupations
@@ -161,8 +161,8 @@ export function publicAssignments(b: Base, pay: number, defense: number) {
 // A facility's total is authoritative. Allocate whole posts in a fixed order,
 // spending each qualification only once, and keep managers inside headcount.
 function addPosts(
-  counts: number[],
-  wages: number[] | undefined,
+  counts: PopulationRow,
+  wages: PopulationRow | undefined,
   wage: number,
   role: number,
   count: number,
@@ -178,8 +178,8 @@ function distribute(
   count: number,
   first: number,
   experts: number,
-  counts: number[],
-  wages?: number[],
+  counts: PopulationRow,
+  wages?: PopulationRow,
   wage = 0,
 ) {
   if (name === '大学' || name === '研究所')
@@ -226,6 +226,9 @@ export function workplace(b: Base, name: string) {
   return out
 }
 
+// Synchronous scratch space, overwritten in full before every close.
+const priorJobs = new Float64Array(occupations.length)
+
 // Reconcile the occupation ledger only at a close, never in the daily loop.
 export function closeOccupations(b: Base) {
   const l = b.labor,
@@ -240,12 +243,16 @@ export function closeOccupations(b: Base) {
     o.secondary = 0.65
     o.primary = 0.3
   }
-  const previous = o.employed.slice()
+  const previous =
+    o.employed.length === priorJobs.length ? priorJobs : o.employed.slice()
+  if (previous === priorJobs) priorJobs.set(o.employed)
   clearRow(o.employed)
   clearRow(o.vacancies)
   clearRow(o.wages)
   clearRow(o.mismatch)
-  o.education = generalEducation(b)
+  if (o.education instanceof Float64Array && o.education.length === schooling.length)
+    generalEducation(b, o.education)
+  else o.education = generalEducation(b)
   const sites = operatingSites(b)
   const range = workplaceRange(sites)
   for (let i = 0; i < sites.length; i++) {
@@ -349,7 +356,7 @@ export function occupationSnapshot(w: World) {
     const b = w.bases[id],
       o = b.occupations
     if (!o || b.unmanned || b.status === 'abandoned') continue
-    out[id] = o.employed.slice()
+    out[id] = Array.from(o.employed)
     for (const key of [b.bodyId, b.ownerId]) {
       const row = (out[key] ??= vector())
       for (let i = 0; i < row.length; i++) row[i] += o.employed[i]
