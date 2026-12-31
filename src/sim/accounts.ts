@@ -919,7 +919,7 @@ export function serviceVolume(
     (research * (b.academy?.spent ?? 0) * 100) / (index || 100)
   )
 }
-export function closeAccounts(w: World) {
+export function closeAccounts(w: World, taxes?: Record<string, number>) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
     : benchmarkServices(w))
@@ -1042,12 +1042,12 @@ export function closeAccounts(w: World) {
   if (live) {
     volumes(live, w, prices, sites, indices)
     live.postReceipts(w, w.bodyAccounts, w.unposted ?? [])
-    reconcile(w, prices, indices)
+    reconcile(w, prices, indices, taxes)
     postMargins(live, w, prices.trade, indices)
   } else {
     // Reconciliation initializes the sector and audit rows. It reads no
     // receipt totals, so sales and margins can now share the same pass.
-    reconcile(w, prices, indices)
+    reconcile(w, prices, indices, taxes)
     relief = postJournal(w, prices, indices, trade)
   }
   linkYear(w)

@@ -1,3 +1,4 @@
+import { branchRow, present } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { isContractor } from './contractWork'
 import { eraOf, maxLevel } from '../data/technology'
@@ -202,9 +203,16 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   const clinic = name === '医療' ? b.serviceMarket?.医療 : undefined
   if (clinic)
     orders += Math.max(0, clinic.orders - clinic.served) * clinic.price
-  h[x.head] = branchFacts.revenue(s) ?? 0
+  const row = branchRow(s)
+  if (row) {
+    const a = row.ledger.table.columns
+    h[x.head] = a.present[row.id] & present.revenue ? a.revenue[row.id] : 0
+    h[x.head + 2] = a.profit[row.id]
+  } else {
+    h[x.head] = s.revenue ?? 0
+    h[x.head + 2] = s.profit
+  }
   h[x.head + 1] = s.payroll ?? 0
-  h[x.head + 2] = branchFacts.profit(s)
   h[x.head + 3] = orders
   h[x.head + 4] = p?.unitCost?.[1] ?? 2.1
   h[x.head + 5] = p?.unitCost?.[2] ?? 0.55
