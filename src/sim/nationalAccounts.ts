@@ -3,7 +3,7 @@ import { reconcileLedger } from './reconcileWasm'
 import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
-import { postWorkplaceAccounts, annualizeTaxes } from './tax'
+import { postWorkplaceAccounts, annualizeTaxes, type TaxAssessment } from './tax'
 import {
   serviceIndustry as group,
   productIndustry as industry,
@@ -122,7 +122,7 @@ export function reconcile(
   w: World,
   prices: ReturnType<typeof realPrices>,
   indices?: Map<Base, number>,
-  taxes?: Record<string, number>,
+  taxes?: TaxAssessment,
 ) {
   if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
   for (const id in w.bases) {
@@ -131,7 +131,7 @@ export function reconcile(
       a = b.accounts
     if (b.status === 'abandoned') continue
     if (!p || !a) {
-      if (taxes) postWorkplaceAccounts(b, taxes)
+      if (taxes) postWorkplaceAccounts(b, taxes.payments, undefined, taxes.bidders)
       continue
     }
     const f = w.factions[b.ownerId].accounts!,
@@ -141,7 +141,7 @@ export function reconcile(
       stocks = (p.openingStock ??= p.stock.slice())
     let service = 0
     const books = b.businesses
-    postWorkplaceAccounts(b, taxes, d)
+    postWorkplaceAccounts(b, taxes?.payments, d, taxes?.bidders)
     d.cashPay += (b.labor?.payroll ?? 0) * annual
     const research = b.academy?.spent ?? 0
     const office = b.businessOffice,
@@ -228,7 +228,7 @@ export function reconcile(
         d.wear += ((c.legacyWear ?? 0) + c.depreciation) * annual
     }
   }
-  if (taxes) annualizeTaxes(taxes)
+  if (taxes) annualizeTaxes(taxes.payments)
   for (const id in w.factions) {
     const d = w.factions[id].accounts?.audit
     if (d) d.surplus = d.operating - d.payroll - d.wear

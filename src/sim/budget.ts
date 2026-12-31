@@ -17,7 +17,7 @@ import {
   mergeTransfers,
   type SubjectFlows,
 } from './subjectFinance'
-import { taxByOwner, consumptionRate, incomeRate } from './tax'
+import { taxByOwner, consumptionRate, incomeRate, type TaxAssessment } from './tax'
 import { YEAR, START_DAY, clamp } from './core'
 import {
   clearAuction,
@@ -121,11 +121,11 @@ function nextRate(current: number, need: number, giveback: number) {
 export function closeBudget(
   w: World,
   updatePrices = true,
-  assessed?: Record<string, number>,
+  assessed?: TaxAssessment,
 ) {
   if (engine?.world) return closeFiscal(engine.world, w, updatePrices)
   const paid = releaseWarrants(w)
-  const taxes = assessed ?? taxByOwner(w)
+  const taxes = assessed?.payments ?? taxByOwner(w)
   const claims = claimBooks(w)
   const sites: Record<string, Base[]> = {}
   for (const id in w.bases) {
@@ -191,6 +191,7 @@ export function closeBudget(
       unemployment,
       war,
       current,
+      assessed?.bidders,
     )
     return {
       auction,

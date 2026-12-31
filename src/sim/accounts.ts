@@ -72,7 +72,7 @@ import {
   services as sectors,
   standardServicePrices,
 } from './services'
-import { incomeRate } from './tax'
+import { incomeRate, type TaxAssessment } from './tax'
 import { consumerIndex, postCpi } from './cpi'
 import {
   beginTradePeriod,
@@ -807,10 +807,14 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const owner = w.factions[market.ownerId]
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
-    for (const b of sites) {
+    for (let i = 0; i < sites.length; i++) {
+      const b = sites[i]
       if (d) learnLocalProduction(b, undefined, lines)
       prepareInfrastructure(b)
-      repairSites(b, owner)
+      // Reservation priced this site's upkeep after distribution. Only
+      // cluster learning and logistics changed here. Consume the quote
+      // before repairs change damage or construction changes equipment.
+      repairSites(b, owner, d?.repairs[i])
       construct(b, owner)
       repairHomes(b)
     }
@@ -926,7 +930,7 @@ export function serviceVolume(
     (research * (b.academy?.spent ?? 0) * 100) / (index || 100)
   )
 }
-export function closeAccounts(w: World, taxes?: Record<string, number>) {
+export function closeAccounts(w: World, taxes?: TaxAssessment) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
     : benchmarkServices(w))
