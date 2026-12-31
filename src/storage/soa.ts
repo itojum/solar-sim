@@ -18,7 +18,9 @@ export function defineTable<S extends Schema>(schema: S) {
     if (!Number.isSafeInteger(capacity) || capacity < 0)
       throw RangeError('invalid SoA capacity')
     let bytes = 0
-    const columns = Object.create(null) as Views<S>
+    // Seed all own keys in schema order, including "__proto__". Named
+    // reads on the hot path can then use a stable object layout.
+    const columns = { ...schema } as unknown as Views<S>
     for (const key of keys) {
       const Type = schema[key]
       const width = Type.BYTES_PER_ELEMENT
