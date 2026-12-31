@@ -180,7 +180,9 @@ export function prepareServices(b: Base) {
     const shop = b.businesses?.[name]
     const wage = jobFields.wage(shop)
     const gear = b.equipment?.[name]
-    const automation = efficiencyGrade(jobFields.automation(gear?.levels) ?? 1)
+    const machine = jobFields.equipmentRow(gear)
+    const installedAutomation = jobFields.automationAt(gear, machine) ?? 1
+    const automation = efficiencyGrade(installedAutomation)
     const field = i < 3 ? 'medicine' : 'navigation'
     const installed = gear?.levels
     const technique =
@@ -199,7 +201,8 @@ export function prepareServices(b: Base) {
         (0.35 * expansion) / (1 + expansion))
     // Above standard, networked systems support richer tasks. Older
     // systems need more staff time per ordinary visit (see visits).
-    const tools = toolsAt(b, name, jobFields.toolLevel(gear) ?? null)
+    const level = jobFields.toolLevelAt(gear, machine) ?? null
+    const tools = toolsAt(b, name, level)
     // Qualification and equipment are fixed for all three demand passes.
     const scopeGain = (scopes[i] = specialistScope(b, name, takeUp))
     m.quality =
@@ -208,10 +211,10 @@ export function prepareServices(b: Base) {
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
     const hours = jobFields.hours(shop) || 40
-    const seats = visits(b, name, m.quality, hours)
+    const seats = visits(b, name, m.quality, hours, gear, level, tools, installedAutomation)
     const scope = tools < 1 ? tools : m.quality
     const cost =
-      (wage || baseWage * cpi * operatorPremium(b, name, scope)) /
+      (wage || baseWage * cpi * operatorPremium(b, name, scope, installedAutomation)) /
       seats /
       (1 - supplies)
     // Personal services cannot recruit remotely. A premium is only affordable
@@ -285,22 +288,27 @@ export function prepareServices(b: Base) {
   }
 }
 // Standard visits one full-time worker delivers in a period.
-function visits(b: Base, name: Service, quality: number, hours: number) {
+function visits(
+  b: Base, name: Service, quality: number, hours: number,
+  gear = b.equipment?.[name],
+  level = jobFields.toolLevel(gear) ?? null,
+  tools = toolsAt(b, name, level),
+  automation = jobFields.automation(gear?.levels) ?? 1,
+) {
   const complexity = Math.cbrt(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
-  const gear = b.equipment?.[name]
   const shop = b.businesses?.[name]
   const skill = (gear?.levels[specialist] ?? 1) - 1
   return (
     (throughput(b, name) *
-      Math.min(1, toolsAt(b, name, jobFields.toolLevel(gear) ?? null)) *
-      serviceProductivity(shop?.serviceCoverage, jobFields.toolLevel(gear)) *
+      Math.min(1, tools) *
+      serviceProductivity(shop?.serviceCoverage, level ?? undefined) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'
           ? 1 + 0.52 * medicalEfficiency(b)
           : 1 + 0.025 * skill)) /
-        staffingRatio(name, jobFields.automation(gear?.levels) ?? 1)) *
+        staffingRatio(name, automation)) *
         equipmentRate(gear) *
         (1 / (1 - (shop?.robots?.share ?? 0))) *
         (1 + (shop?.expansion ?? 0)) *

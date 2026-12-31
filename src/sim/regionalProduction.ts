@@ -1,4 +1,4 @@
-import { bindProduction, productionTable, totalProduction } from './productionTable'
+import { bindProduction, productionTable } from './productionTable'
 import { regionalBooks } from './regionalBooks'
 import { aggregateDistricts } from './regionalOpening'
 import { engine } from '../wasm/engine'
@@ -124,18 +124,16 @@ let inherited: (keyof Base)[] | undefined
 // Opening quantities and quotes always come from today's individual lots.
 // Monthly arrays belong exclusively to this ledger. In particular never
 // clear a city's digging, prospects, warrant or quality arrays in place.
-function resetPlant(p: Plant, first: Plant, production: District['production']) {
+function resetPlant(p: Plant, first: Plant) {
   // The Wasm opening ledger overwrites every cell in these columns.
   if (!engine?.world) {
     clearRow(p.stock)
     clearRow(p.price)
-    if (!production) {
-      clearRow(p.made)
-      clearRow(p.used)
-      clearRow(p.inputs)
-      clearRow(p.target)
-      clearRow(p.useTrend!)
-    }
+    clearRow(p.made)
+    clearRow(p.used)
+    clearRow(p.inputs)
+    clearRow(p.target)
+    clearRow(p.useTrend!)
     clearRow(p.unitCost!)
     clearRow(p.productionCost!)
     clearRow(p.productionFreight!)
@@ -164,6 +162,9 @@ function resetPlant(p: Plant, first: Plant, production: District['production']) 
   if (p.salePrice) clearRow(p.salePrice)
 }
 
+// An omitted optional series contributes zero. Resolve it once per site;
+// absent series must stay absent on the plant for the next opening.
+const noGoods = new Float64Array(40)
 function opening(
   sites: Base[],
   population: number,
@@ -173,6 +174,12 @@ function opening(
 ) {
   p.glassBoards = sites[0].plant!.glassBoards
   p.resinDays = undefined
+  const total = production?.rows[sites.length] ?? p
+  const { made, used, inputs, target, stock, price } = total
+  const trend = total.useTrend!, spoilage = total.spoiled!, freight = total.freight!
+  const cost = total.productionCost!, shipping = total.productionFreight!
+  const inquiries = total.inquiries!, netback = total.netback!
+  const unit = total.unitCost!, embedded = total.embeddedFreight!, direct = total.stockFreight!
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j],
       q = b.plant!,
@@ -180,7 +187,9 @@ function opening(
     const local = production?.rows[j]
     if (local) bindProduction(q, local)
     const book = local ?? q
-    const spoiled = q.spoiled, inquiries = q.inquiries, netback = q.netback
+    const spoiled = q.spoiled ?? noGoods, bids = q.inquiries ?? noGoods
+    const proceeds = q.netback ?? noGoods, useTrend = q.useTrend ?? noGoods
+    const transport = q.freight ?? noGoods, stockFreight = q.stockFreight ?? noGoods
     if (q.resinDays != null)
       p.resinDays = Math.min(p.resinDays ?? Infinity, q.resinDays)
     p.welfare += q.welfare * share
@@ -190,38 +199,37 @@ function opening(
       grant.works += q.warrant.works
       grant.arms += q.warrant.arms
     }
+    // Walk the bound site columns in product order just once. Totals follow
+    // site order for each product, including fractional trade flows.
+    const quality = q.quality
     for (let i = 0; i < 40; i++) {
       const amount = book.stock[i]
-      p.stock[i] += amount
-      if (!production) {
-        p.made[i] += q.made[i]
-        p.used[i] += q.used[i]
-        p.inputs[i] += q.inputs[i]
-        p.target[i] += q.target[i]
-        p.useTrend![i] += q.useTrend?.[i] ?? 0
-      }
-      p.spoiled![i] += spoiled?.[i] ?? 0
-      p.price[i] += book.price[i] * share
-      p.productionCost![i] += book.productionCost![i] * share
-      p.productionFreight![i] += book.productionFreight![i] * share
-      p.freight![i] += (q.freight?.[i] ?? 0) * share
-      const interest = inquiries?.[i] ?? 0
-      p.inquiries![i] += interest
-      p.netback![i] += interest * (netback?.[i] ?? 0)
+      stock[i] += amount
+      made[i] += book.made[i]
+      used[i] += book.used[i]
+      inputs[i] += book.inputs[i]
+      target[i] += book.target[i]
+      trend[i] += useTrend[i] ?? 0
+      spoilage[i] += spoiled[i] ?? 0
+      price[i] += book.price[i] * share
+      cost[i] += book.productionCost![i] * share
+      shipping[i] += book.productionFreight![i] * share
+      freight[i] += (transport[i] ?? 0) * share
+      const interest = bids[i] ?? 0
+      inquiries[i] += interest
+      netback[i] += interest * (proceeds[i] ?? 0)
       // Only fall back to population weights when no lot exists.
       const part = amount > 0 ? amount : share
-      if (amount <= 0 && p.stock[i] > 0) continue
-      if (amount > 0 && p.stock[i] === amount) weight[i] = 0
+      if (amount <= 0 && stock[i] > 0) continue
+      if (amount > 0 && stock[i] === amount) weight[i] = 0
       weight[i] += part
       const k = part / weight[i]
-      p.unitCost![i] += (book.unitCost![i] - p.unitCost![i]) * k
-      p.embeddedFreight![i] +=
-        (book.embeddedFreight![i] - p.embeddedFreight![i]) * k
-      p.stockFreight![i] +=
-        ((q.stockFreight?.[i] ?? 0) - p.stockFreight![i]) * k
-      if (q.quality || p.quality) {
-        const quality = (p.quality ??= production?.rows[sites.length].quality.fill(1) ?? Array(40).fill(1))
-        quality[i] += ((q.quality?.[i] ?? 1) - quality[i]) * k
+      unit[i] += (book.unitCost![i] - unit[i]) * k
+      embedded[i] += (book.embeddedFreight![i] - embedded[i]) * k
+      direct[i] += ((stockFreight[i] ?? 0) - direct[i]) * k
+      if (quality || p.quality) {
+        const average = (p.quality ??= production?.rows[sites.length].quality.fill(1) ?? Array(40).fill(1))
+        average[i] += ((quality?.[i] ?? 1) - average[i]) * k
       }
     }
     for (const key in q.prospects) {
@@ -231,9 +239,8 @@ function opening(
       if (!offers[i] || offers[i].price < bid.price) offers[i] = bid
     }
   }
-  if (production) totalProduction(production)
   for (let i = 0; i < 40; i++)
-    if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
+    if (inquiries[i]) netback[i] /= inquiries[i]
 }
 
 export function regionalLabor(m: Base, sites: Base[]) {
@@ -279,7 +286,7 @@ function districtBook(sites: Base[], world?: World): District {
   } else {
     const m = d.market
     copyFields(m, first, inherited!)
-    resetPlant(m.plant!, first.plant!, d.production)
+    resetPlant(m.plant!, first.plant!)
     if (!engine?.world) {
       clearRow(m.supplyOrders!)
       d.weight.fill(0)

@@ -6,6 +6,7 @@ import { WorkplaceColumns, closedState, state, workplaceRow } from './workplaceC
 import { setProfit } from './branchFacts'
 import { sellOutput } from './sales'
 import { factoryItems } from './factories'
+import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { corporateTax } from './tax'
@@ -751,5 +752,32 @@ it('excludes loss-making firms when choosing a regional buyer', () => {
     expect(investor(s.market, 10, '別会社')).toBeUndefined()
     columns.profit[id] = 1
     expect(investor(s.market, 10, '別会社')?.x).toBe(account)
+  })
+})
+
+it('prices upkeep from the current firm page and preserves a detached quote', () => {
+  const { market, name, open } = pair()
+  market.facilities = [{ type: name, level: 1 }]
+  withRegionalBooks(new RegionalBooks(), () => {
+    open()
+    const account = market.businesses![name]
+    const { columns, id } = decisionRow(account)!
+    columns.rate[id] = 0
+    columns.expansion[id] = 0.5
+    const weights: number[] = []
+    maintenanceUnits(market, weights)
+    expect(weights).toEqual([equipmentUpkeep(market, 0), factoryUpkeep(market, name)])
+    const detached = { ...market, businesses: { [name]: account } }
+    open()
+    const next = decisionRow(market.businesses![name])!
+    next.columns.rate[next.id] = 1
+    next.columns.expansion[next.id] = 0
+    const revised: number[] = []
+    maintenanceUnits(market, revised)
+    expect(revised[0] * 0.3).toBeCloseTo(weights[0])
+    expect(revised[1] * 1.5 * 0.3).toBeCloseTo(weights[1])
+    const old: number[] = []
+    maintenanceUnits(detached, old)
+    expect(old).toEqual(weights)
   })
 })

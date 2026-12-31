@@ -1,3 +1,4 @@
+import { branchRow } from './branchLedger'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { operatingSites } from './workplaces'
@@ -93,17 +94,19 @@ export function reserveClients(
       x.serviceCoverage = undefined
       continue
     }
-    const scale = Math.max(0, jobFields.payroll(x) ?? 0)
-    const level = jobFields.automation(gear?.levels) ?? 1
-    const sales = Math.max(
-      0,
-      branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
-    )
+    const pay = employment ? employment.columns.payroll[employment.id] : (x.payroll ?? 0)
+    const scale = Math.max(0, pay)
+    const machine = jobFields.machineFor(gear, employment)
+    const level = jobFields.automationAt(gear, machine) ?? 1
+    const branch = branchRow(x)
+    const sales = Math.max(0, branch
+      ? (branchFacts.turnoverTrendAt(branch) ?? branchFacts.revenueAt(branch) ?? 0)
+      : (x.turnoverTrend ?? x.revenue ?? 0))
     const capital = x.capital
     const equipment = capital ? capital.machines + capital.digital : 0
     const assets =
       equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
-    const tools = jobFields.toolLevel(gear) ?? 2
+    const tools = jobFields.toolLevelAt(gear, machine) ?? 2
     // Subscription and technology transfer are distinct recurring services.
     // The research itself has already been paid for by the academy.
     const software =

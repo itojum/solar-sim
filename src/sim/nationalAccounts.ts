@@ -14,7 +14,6 @@ import { deductOfficeInputs } from './businessOffice'
 import { services } from './services'
 import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
-import { consumerIndex } from './cpi'
 import { facilityName } from './factories'
 import type { realPrices } from './chain'
 import type { Base, World } from './types'
@@ -122,12 +121,11 @@ export function reconcile(
   w: World,
   prices: ReturnType<typeof realPrices>,
   journal: Journal,
-  indices?: Map<Base, number>,
   taxes?: TaxAssessment,
 ) {
-  const { sums, nations, bodies } = journal
-  for (const id in w.bases) {
-    const b = w.bases[id],
+  const { sums, sites, accounts, index } = journal
+  for (let k = 0; k < index.all.length; k++) {
+    const b = index.all[k],
       p = b.plant,
       a = b.accounts
     if (b.status === 'abandoned') continue
@@ -135,8 +133,8 @@ export function reconcile(
       if (taxes) postWorkplaceAccounts(b, taxes.payments, undefined, taxes.bidders)
       continue
     }
-    const f = w.factions[b.ownerId].accounts!,
-      body = w.bodyAccounts![b.bodyId]
+    const nation = sites.nation[k], region = sites.region[k]
+    const f = accounts[nation], body = accounts[region]
     const d = (f.audit ??= ledger())
     const v = (a.sectors = zeros()),
       stocks = (p.openingStock ??= Array.from(p.stock))
@@ -188,14 +186,13 @@ export function reconcile(
         (b.businessOffice?.sales ?? 0) -
         (books?.オフィス?.clientCost ?? 0)) *
       annual
-    const nation = nations[b.ownerId], region = bodies[b.bodyId]
     sums.knowledge[nation] += a.knowledge
     sums.services[nation] += a.services
     sums.knowledge[region] += a.knowledge
     sums.services[region] += a.services
     v[8] +=
       (prices.research * research * 100) /
-      ((indices?.get(b) ?? consumerIndex(b)) || 100)
+      (sites.price[k] || 100)
     const lab = books?.研究所,
       uni = books?.大学
     if (lab) lab.valueAdded! += research - (branchFacts.revenue(uni) ?? 0)
