@@ -2,7 +2,7 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/testing/verification.md を参照。
-run-name: Bench${{ inputs.soa_pair && ' SoA前後比較' || inputs.soa && ' SoA比較' || inputs.monthly && ' 月次Worker' || '' }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || inputs.closed && 'closed' || inputs.market_replay && 'market_replay' || inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
 
 on:
   workflow_dispatch:
@@ -19,16 +19,13 @@ on:
         description: シード（カンマ区切り、4つまで）
         default: '2026,0,1,3'
         type: string
-      soa:
-        description: 現行・SoA同期・SoA非同期の3方式を比較（10年）
-        default: false
-        type: boolean
-      soa_pair:
-        description: 比較元と変更後の双方でSoA同期・非同期を比較（10年）
-        default: false
-        type: boolean
-      monthly:
-        description: TS月次Workerを従来版と比較（10年・200年、月別指標と最終世界を照合）
+      mode:
+        description: TS・SoA比較（worker 両版非同期、sync 両版同期、parallel 同一版の同期→非同期、paired 両版×同期・非同期10年、direct 旧直接進行の診断）
+        type: choice
+        default: worker
+        options: [worker, sync, parallel, paired, direct]
+      allow_changes:
+        description: 経済モデル変更時のみ月別指標・最終世界の差を報告に留める（worker、sync）
         default: false
         type: boolean
       wasm:
@@ -48,7 +45,7 @@ on:
         default: false
         type: boolean
       years:
-        description: 年数（10は交互に3往復、200は同時に1回、20年ごとの統計付き）
+        description: 年数（10は交互に3往復、200は同時に1回）
         default: '10'
         type: choice
         options: ['10', '200']
@@ -64,6 +61,7 @@ jobs:
     outputs:
       base: ${{ steps.base.outputs.commit }}
       head: ${{ steps.head.outputs.commit }}
+      monthly: ${{ steps.diff.outputs.monthly }}
       changed: ${{ steps.diff.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
@@ -82,20 +80,36 @@ jobs:
         id: diff
         shell: bash
         env:
-          INVALID_MONTHLY: ${{ (inputs.monthly || inputs.soa || inputs.soa_pair) && ((inputs.years != '10' && (inputs.soa || inputs.soa_pair)) || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay) }}
+          MODE: ${{ inputs.mode }}
+          YEARS: ${{ inputs.years }}
+          ALLOW_CHANGES: ${{ inputs.allow_changes }}
+          BASE_SHA: ${{ steps.base.outputs.commit }}
           HEAD_SHA: ${{ steps.head.outputs.commit }}
-          ENGINE_COMPARISON: ${{ inputs.soa_pair || inputs.soa || inputs.monthly || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
+          ZIG: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
-          if [[ "$INVALID_MONTHLY" = true ]]; then
-            echo "::error::月次WorkerはTS同士、SoAの3・4方式比較は10年で実行してください"
+          if [[ "$ZIG" = true && ( "$MODE" != worker || "$YEARS" != 200 ) ]]; then
+            echo "::error::Wasm実験はTS比較の選択を既定のままにして200年を指定してください"
             exit 1
           fi
+          if [[ "$MODE" = paired && "$YEARS" != 10 ]]; then
+            echo "::error::両版の同期・非同期を測るpairedは10年専用です"
+            exit 1
+          fi
+          if [[ "$MODE" = parallel && "$BASE_SHA" != "$HEAD_SHA" ]]; then
+            echo "::error::parallelは同一コミットの同期と非同期を比較します"
+            exit 1
+          fi
+          if [[ "$ALLOW_CHANGES" = true && ( "$ZIG" = true || ( "$MODE" != worker && "$MODE" != sync ) ) ]]; then
+            echo "::error::経済変化の許容はworkerとsync専用です"
+            exit 1
+          fi
+          if [[ "$ZIG" != true && "$MODE" != direct ]]; then echo "monthly=true" >> "$GITHUB_OUTPUT"; fi
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
           files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
-            src/sim src/data src/orbit src/wasm scripts/zig.mjs 'tsconfig*.json' package.json package-lock.json .nvmrc \
+            src/sim 'src/worker/monthly*.ts' src/data src/orbit src/wasm scripts/zig.mjs 'tsconfig*.json' package.json package-lock.json .nvmrc \
             ':(exclude)*.test.*' ':(exclude)*.md')
-          if [[ -z "$files" && "$ENGINE_COMPARISON" != true ]]; then
+          if [[ -z "$files" && "$ZIG" != true && "$MODE" != parallel && "$MODE" != paired ]]; then
             echo "計算コードと設定に差がないため、計測を省略しました。" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -105,7 +119,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.monthly && inputs.years == '200' && 45 || 20 }}
+    timeout-minutes: ${{ needs.changes.outputs.monthly == 'true' && inputs.years == '200' && 45 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -167,9 +181,9 @@ jobs:
           BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
-          SOA_PAIR: ${{ inputs.soa_pair }}
-          SOA: ${{ inputs.soa }}
-          MONTHLY: ${{ inputs.monthly }}
+          MODE: ${{ inputs.mode }}
+          MONTHLY: ${{ needs.changes.outputs.monthly }}
+          ALLOW_CHANGES: ${{ inputs.allow_changes }}
           RESIDENT: ${{ inputs.resident }}
           WASM: ${{ inputs.wasm }}
           YEARS: ${{ inputs.years }}
@@ -184,9 +198,8 @@ jobs:
               report=bench-report.md
             fi
           fi
-          if [ "$SOA_PAIR" = true ]; then options+=(--soa-pair); fi
-          if [ "$SOA" = true ]; then options+=(--soa); fi
-          if [ "$MONTHLY" = true ]; then options+=(--monthly); fi
+          if [[ "$RESIDENT" != true && "$WASM" != true ]]; then options+=(--mode "$MODE"); fi
+          if [ "$ALLOW_CHANGES" = true ]; then options+=(--allow-changes); fi
           if [ "$RESIDENT" = true ]; then options+=(--resident); fi
           if [ "$WASM" = true ]; then options+=(--wasm); fi
           {
@@ -196,7 +209,7 @@ jobs:
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
           } | tee "$report"
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.years == '200' && !inputs.monthly }}
+        if: ${{ inputs.years == '200' && needs.changes.outputs.monthly != 'true' }}
         with:
           name: bench-stats-${{ matrix.seeds }}
           path: |
@@ -205,8 +218,8 @@ jobs:
           if-no-files-found: error
 
   summary:
-    needs: bench
-    if: ${{ !cancelled() && !inputs.monthly && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    needs: [changes, bench]
+    if: ${{ !cancelled() && needs.changes.outputs.monthly != 'true' && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

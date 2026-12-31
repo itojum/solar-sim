@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { measureMonthly } from './monthly-bench.mjs'
 import { residentProbe, residentReport } from './resident-bench.mjs'
 import { geometricMean, historyLabel, percent } from './bench-summary.mjs'
@@ -202,6 +203,8 @@ async function main() {
       years: { type: 'string', default: '10' },
       output: { type: 'string' },
       rounds: { type: 'string', default: '3' },
+      mode: { type: 'string' },
+      'allow-changes': { type: 'boolean', default: false },
       'soa-pair': { type: 'boolean', default: false },
       soa: { type: 'boolean', default: false },
       monthly: { type: 'boolean', default: false },
@@ -223,15 +226,37 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
-  const paired = values['soa-pair']
-  if (paired) values.soa = true
-  const modes = paired ? ['soa', 'soa', 'worker', 'worker'] : ['sync', 'soa', 'worker']
-  if (values.soa) values.monthly = true
-  const longMonthly = values.monthly && !values.soa && years === 200 &&
+  const zig = values.wasm || values.resident
+  const selected = [values.mode, values['soa-pair'] && 'paired', values.soa && 'legacy-three',
+    values.monthly && 'legacy-worker'].filter(Boolean)
+  const mode = selected[0] ?? (zig ? 'direct' : 'worker')
+  const routes = {
+    worker: ['worker', 'worker'],
+    sync: ['soa', 'soa'],
+    parallel: ['soa', 'worker'],
+    paired: ['soa', 'soa', 'worker', 'worker'],
+    'legacy-three': ['sync', 'soa', 'worker'],
+    'legacy-worker': ['sync', 'worker'],
+    direct: [],
+  }
+  if (!Object.hasOwn(routes, mode) || selected.length > 1 || (zig && mode !== 'direct'))
+    throw Error('比較方式は1つだけ指定してください')
+  const allowChanges = values['allow-changes']
+  if (allowChanges && mode !== 'worker' && mode !== 'sync')
+    throw Error('--allow-changes はworkerとsync専用です')
+  const modes = routes[mode]
+  const paired = mode === 'paired'
+  const multiple = modes.length > 2
+  const monthly = modes.length > 0
+  const longMonthly = monthly && !multiple && years === 200 &&
     values.together && rounds === 1 && seeds.length === 1
-  if (values.monthly && (values.wasm || values.resident ||
-      (!longMonthly && (values.together || years > 10 || days < 60))))
-    throw Error('--monthly はTS版の60日以上10年以内の交互比較、または200年1シード同時1回用です')
+  if (monthly && !longMonthly && (values.together || years > 10 || days < 60))
+    throw Error('月次比較は60日以上10年以内の交互比較、2方式のみ200年1シード同時1回も可能です')
+  if (mode === 'parallel' && resolve(values.base) !== resolve(values.head)) {
+    const revision = dir => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' })
+    if (revision(values.base) !== revision(values.head))
+      throw Error('並列化の比較には同じコミットを指定してください')
+  }
   if (values.resident) {
     if (rounds !== 1 || !values.together || seeds.length !== 1 || years !== 200)
       throw new Error('常駐Benchは200年・1シード・同時1回で実行してください')
@@ -241,20 +266,22 @@ async function main() {
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
   const implementation = wasm
     ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(wasm)).digest('hex')
-    : values.soa ? 'SoA同期・SoA非同期'
-    : values.monthly ? 'TypeScript + 月次Worker' : 'TypeScript'
-  console.log(paired ? 'SoA同期・非同期の前後比較' : values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TypeScript → 変更後 ' + implementation)
+    : 'TS直接進行'
+  const names = { sync: 'TS直接進行', soa: 'TS・SoA同期', worker: 'TS・SoA非同期月次Worker' }
+  console.log(paired ? '両版のTS・SoA同期と非同期月次Workerを比較'
+    : monthly ? '比較元 ' + names[modes[0]] + ' → 変更後 ' + modes.slice(1).map(m => names[m]).join(' / ')
+    : values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TS直接進行 → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
   try {
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident, paired),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, values.monthly),
+      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident, monthly && modes[0] !== 'sync'),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, monthly),
     ]
     if (paired) bundles.push(...bundles)
-    else if (values.soa) bundles.push(bundles[1])
+    else if (multiple) bundles.push(bundles[1])
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
     for (let i = 0; i < rounds; i++) {
@@ -263,10 +290,8 @@ async function main() {
       const pair = []
       for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
-        const args = values.soa
+        const args = monthly
           ? [bundle, '', '', modes[side], 'compare']
-          : values.monthly
-          ? [bundle, '', '', side ? 'worker' : 'sync', 'compare']
           : values.resident
           ? [bundle, wasm, side ? 'resident' : 'control']
           : side === 1 && wasm ? [bundle, wasm] : [bundle]
@@ -297,7 +322,7 @@ async function main() {
           result.push(
             ...(await Promise.all([run(0, row.seed), run(1, row.seed)])),
           )
-        else if (values.soa) {
+        else if (multiple) {
           for (let k = 0; k < modes.length; k++) {
             const side = (i + j + k) % modes.length
             result[side] = await run(side, row.seed)
@@ -322,8 +347,8 @@ async function main() {
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].cpuUs / result[0].cpuUs)}`,
         )
       }
-      if ((!values.monthly && years === 10 && i === rounds - 1) ||
-          (!values.monthly && !values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
+      if ((!monthly && years === 10 && i === rounds - 1) ||
+          (!monthly && !values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
         for (const child of pair) {
           const response = reply(child)
           child.send(years === 200
@@ -337,7 +362,7 @@ async function main() {
         children.delete(child)
       }
     }
-    if (values.soa) {
+    if (multiple) {
       console.log(soaReport(rows, years, rounds, paired))
       if (paired) {
         const { groundReport } = await import('./ground-probe.mjs')
@@ -349,35 +374,42 @@ async function main() {
     }
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
-    if (values.monthly) {
+    if (monthly) {
       for (const [field, label] of [['wallUs', '経過時間'], ['progressUs', '進行スレッドCPU時間']])
         console.log(report(rows, { years, rounds, field, label }))
-      console.log('\n### 月次Workerの稼働状況（シード別、全計測回の合計）\n')
-      console.log('| シード | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用行 |')
-      console.log('|---|---:|---:|---:|---:|---:|')
+      console.log('\n### 月次処理の稼働状況（シード別、全計測回の合計）\n')
+      console.log('| シード | 版 | 方式 | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用行 |')
+      console.log('|---|---|---|---:|---:|---:|---:|---:|')
       for (const { seed, pairs } of rows) {
-        const totals = ['sent', 'replies', 'ready', 'missed', 'reused'].map(key =>
-          pairs.reduce((sum, [, head]) => sum + head[key], 0))
-        console.log('| ' + [seed, ...totals].join(' | ') + ' |')
+        for (const [side, route] of modes.entries()) {
+          const totals = ['sent', 'replies', 'ready', 'missed', 'reused'].map(key =>
+            pairs.reduce((sum, pair) => sum + pair[side][key], 0))
+          console.log('| ' + [seed, side ? '変更後' : '比較元', names[route], ...totals].join(' | ') + ' |')
+        }
       }
       for (const { seed, pairs } of rows) {
-        for (const [a, b] of pairs) {
-          if (a.economy.length !== Math.floor(days / 30) ||
-              hash(a.economy) !== hash(b.economy)) {
-            const first = a.economy.findIndex((r, j) =>
-              !b.economy[j] || hash(r) !== hash(b.economy[j]))
-            throw Error('月別経済指標が不一致 seed=' + seed + ' 期=' + (first + 1))
+        let differences = 0
+        for (const [index, [a, b]] of pairs.entries()) {
+          const periods = Math.floor(days / 30)
+          if (a.economy.length !== periods || b.economy.length !== periods)
+            throw Error('月別指標の採取漏れ seed=' + seed)
+          const first = a.economy.findIndex((r, j) => hash(r) !== hash(b.economy[j]))
+          if (first !== -1 || a.hash !== b.hash) {
+            const message = 'シード ' + seed + ' 試行 ' + (index + 1) +
+              (first === -1 ? ' 月別8指標一致' : ' 月別8指標の初回差異 ' + (first + 1) + '期') +
+              (a.hash === b.hash ? ' 最終世界一致' : ' 最終世界不一致')
+            if (!allowChanges) throw Error(message)
+            console.log(message)
+            differences++
           }
         }
         const [a, b] = pairs[0]
-        console.log('シード ' + seed + ' 月別8指標一致 ' + a.economy.length + '期、各' + rounds + '回')
+        console.log('シード ' + seed + ' 月別8指標 ' + a.economy.length + '期と最終世界が一致した試行 ' + (rounds - differences) + '/' + rounds)
         if (longMonthly) console.log('最大RSS (KiB) ' + a.peakRssKiB + ' → ' + b.peakRssKiB)
       }
-      if (rows.some(row => row.pairs.some(([a, b]) => a.hash !== b.hash)))
-        throw Error('月次Worker比較で世界のハッシュが一致しません')
       return
     }
-    if (!values.monthly && years === 10 && !values.together)
+    if (!monthly && years === 10 && !values.together)
       console.log(deoptReport(seeds, bundles, warmup, days))
     if (years === 200) {
       for (const { seed, pairs } of rows) {
@@ -495,7 +527,7 @@ function report(rows, { years, rounds, together, field = 'cpuUs', label = 'CPU�
 function soaReport(rows, years, rounds, paired) {
   const names = paired
     ? ['元同期', '新同期', '元非同期', '新非同期']
-    : ['現行', 'SoA同期', 'SoA非同期']
+    : ['TS直接進行', 'SoA同期', 'SoA非同期']
   const comparisons = paired ? [[1, 0], [3, 2]] : [[1, 0], [2, 0], [2, 1]]
   const header = ['シード', ...names, ...comparisons.map(([a, b]) => names[a] + '/' + names[b])]
   const lines = [
