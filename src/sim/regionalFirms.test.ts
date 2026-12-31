@@ -1,3 +1,4 @@
+import { coverInventoryPayroll, openBank } from './credit'
 import { decisionRow } from './firmDecisions'
 import { RegionalBooks, closeRegions, withRegionalBooks } from './regionalBooks'
 import { exportShop } from './branchLedger'
@@ -13,7 +14,7 @@ import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
 import { allocateSubsidies } from './subsidies'
 import { borrower, branchRegister, firmBranches } from './firmBranches'
-import { acquire } from './investment'
+import { acquire, investor } from './investment'
 import { laborEfficiency } from './staffingFactor'
 import { replacementDesk } from './process'
 import type { Business } from './types'
@@ -709,5 +710,46 @@ it('orders equipment and settles joint cash without reading projected decision f
     expect(plans.columns.expansion[id]).toBe(0.375)
     expect(s.aShop.rate).toBe(plans.columns.rate[id])
     expect(s.aShop.reserves + s.bShop.reserves).toBeCloseTo(account.reserves)
+  })
+})
+
+it('checks the pooled profit and loss streak for emergency inventory credit', () => {
+  const s = pair()
+  const owner = s.w.factions[s.a.ownerId]
+  const bank = (owner.bank = openBank())
+  bank.crisis = true
+  bank.stress = 0.1
+  bank.cash = bank.equity = 1000
+  withRegionalBooks(new RegionalBooks(), () => {
+    s.open()
+    const account = s.market.businesses![s.name]
+    const { columns, id } = decisionRow(account)!
+    account.earningsTrend = 50
+    account.turnoverTrend = account.revenue = 100
+    account.stockChange = 100
+    columns.payroll[id] = 10
+    columns.profit[id] = 20
+    columns.losses[id] = 1
+    coverInventoryPayroll(s.market, owner)
+    expect(bank.book).toHaveLength(0)
+    columns.losses[id] = 0
+    coverInventoryPayroll(s.market, owner)
+    expect(bank.book).toHaveLength(1)
+    expect(bank.book[0].bridge).toBe(true)
+    expect(bank.loans).toBe(10)
+  })
+})
+
+it('excludes loss-making firms when choosing a regional buyer', () => {
+  const s = pair()
+  s.aShop.reserves = 1000
+  withRegionalBooks(new RegionalBooks(), () => {
+    s.open()
+    const account = s.market.businesses![s.name]
+    const { columns, id } = decisionRow(account)!
+    columns.profit[id] = -1
+    expect(investor(s.market, 10, '別会社')).toBeUndefined()
+    columns.profit[id] = 1
+    expect(investor(s.market, 10, '別会社')?.x).toBe(account)
   })
 })
