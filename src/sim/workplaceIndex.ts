@@ -1,3 +1,4 @@
+import { workplaces, type Workplace } from './workplaces'
 import type { Equipment } from './methods'
 import type { Base, Business } from './types'
 
@@ -24,24 +25,18 @@ export interface WorkplaceBinding {
   release(slot: WorkplaceSlot): void
 }
 
-type Group = SiteIndex & { byName: Map<string, WorkplaceSlot> }
+type Group = SiteIndex & {
+  rows: readonly Workplace[]
+  byName: Map<string, WorkplaceSlot>
+}
 const empty: string[] = []
 
-// Validate live references as well as order. The key sets can differ, and
-// replacing just one object need not change the table or its size.
-function matches(group: Group, shops: string[], machines: string[]) {
-  const { base, sites } = group
-  if (
-    sites.length !== shops.length ||
-    group.machines.length !== machines.length
-  )
+// The closing already verified shop identity and order. Equipment can
+// change independently, including a new levels object on the same machine.
+function matches(group: Group, rows: readonly Workplace[], machines: string[]) {
+  if (group.rows !== rows || group.machines.length !== machines.length)
     return false
-  const books = base.businesses
-  const gear = base.equipment
-  for (let i = 0; i < shops.length; i++) {
-    const slot = sites[i]
-    if (slot.name !== shops[i] || slot.shop !== books![slot.name]) return false
-  }
+  const gear = group.base.equipment
   for (let i = 0; i < machines.length; i++) {
     const slot = group.machines[i]
     if (
@@ -69,9 +64,9 @@ export class WorkplaceIndex {
     const result: SiteIndex[] = []
     for (const base of bases) {
       const prior = this.groups.get(base)
-      const shops = base.businesses ? Object.keys(base.businesses) : empty
+      const rows = workplaces(base.businesses)
       const machines = base.equipment ? Object.keys(base.equipment) : empty
-      if (prior && matches(prior, shops, machines)) {
+      if (prior && matches(prior, rows, machines)) {
         next.set(base, prior)
         result.push(prior)
         continue
@@ -79,14 +74,10 @@ export class WorkplaceIndex {
       // Keep the row of a surviving name, but invalidate its generation if
       // either member changed. Never match against a reusable regional ID.
       const byName = new Map<string, WorkplaceSlot>()
-      const lookup = (name: string) => {
+      const lookup = (name: string, shop?: Business) => {
         const found = byName.get(name)
         if (found) return found
         const old = prior?.byName.get(name)
-        const shop =
-          base.businesses && Object.hasOwn(base.businesses, name)
-            ? base.businesses[name]
-            : undefined
         const gear =
           base.equipment && Object.hasOwn(base.equipment, name)
             ? base.equipment[name]
@@ -117,8 +108,11 @@ export class WorkplaceIndex {
       const group = {
         base,
         byName,
-        sites: shops.map(lookup),
-        machines: machines.map(lookup),
+        rows,
+        // Shared names are inserted by shops first, so only machine-only
+        // names reach lookup with no shop and no previous insertion.
+        sites: rows.map(({ name, shop }) => lookup(name, shop)),
+        machines: machines.map((name) => lookup(name)),
       }
       next.set(base, group)
       result.push(group)

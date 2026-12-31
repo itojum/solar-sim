@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { invalidateWorkplaces, withWorkplaces, workplaces } from './workplaces'
 import type { Base, Business } from './types'
 import type { Equipment } from './methods'
 import { WorkplaceIndex, type WorkplaceSlot } from './workplaceIndex'
@@ -136,4 +137,34 @@ it('unbinds both sides before swapping shops or moving a shop to an earlier base
   delete right.businesses!.x
   expect(reconcile(left, right)[0].sites[1].shop).toBe(a)
   expect(events).toEqual(['release', 'bind'])
+})
+
+it('reuses validated shops through closing, including late replacements and equipment-only changes', () => {
+  const { reconcile, events } = fixture()
+  let current = shop()
+  let reads = 0
+  const books = { get a() { reads++; return current } }
+  const gear = machine()
+  const base = location({ businesses: books, equipment: { b: gear } })
+  const first = reconcile(base)[0]
+  withWorkplaces(() => {
+    workplaces(books)
+    const before = reads
+    expect(reconcile(base)[0]).toBe(first)
+    expect(reads).toBe(before)
+    gear.levels = { ...gear.levels }
+    const next = reconcile(base)[0]
+    expect(next.sites[0]).toBe(first.sites[0])
+    expect(next.machines[0]).not.toBe(first.machines[0])
+    expect(reads).toBe(before)
+    current = shop()
+    invalidateWorkplaces(books)
+    expect(reconcile(base)[0].sites[0].shop).toBe(current)
+    expect(events).toEqual(['release', 'bind'])
+  })
+  current = shop()
+  withWorkplaces(() => {
+    expect(reconcile(base)[0].sites[0].shop).toBe(current)
+    expect(events).toEqual(['release', 'bind'])
+  })
 })

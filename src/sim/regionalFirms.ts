@@ -317,11 +317,14 @@ function combine(
 // the first estate for forecasts.
 function registerBranches(sites: Base[]): Omit<Register, 'index'> {
   const workplaces: Listing[] = []
+  const sources: NonNullable<Register['sources']> = []
   const byName: Branches = Object.create(null)
   const estates: Record<string, Business> = {}
   for (const site of sites) {
     const weight = installed(site)
-    for (const { name, shop } of listWorkplaces(site.businesses)) {
+    const rows = listWorkplaces(site.businesses)
+    sources.push({ site, rows })
+    for (const { name, shop } of rows) {
       const closed = jobFields.state(shop) === '閉鎖'
       const part = {
         site,
@@ -339,31 +342,31 @@ function registerBranches(sites: Base[]): Omit<Register, 'index'> {
   const books = { ...estates }
   for (const name in byName) books[name] = byName[name][0].shop
   const order = Object.keys(books)
-  return { workplaces, byName, books, order, estates }
+  return { workplaces, sources, byName, books, order, estates }
 }
 
 // Membership, closure and enumeration order affect both the borrower
 // and the order of payments. The prior combined weights were normalized,
 // so restore this month's real capacity even when the list is unchanged.
 function refreshBranches(register: Register, sites: Base[]) {
-  const { workplaces, books, order } = register
+  const { workplaces, sources, books, order } = register
+  if (!sources || sources.length !== sites.length) return false
   let i = 0
-  for (const site of sites) {
+  for (let j = 0; j < sites.length; j++) {
+    const site = sites[j]
+    const source = sources[j]
+    if (source.site !== site || source.rows !== listWorkplaces(site.businesses))
+      return false
+    // Shop order and identity were checked once by listWorkplaces. Closures
+    // and real capacity can change without any change to that array.
     const weight = installed(site)
-    for (const { name, shop } of listWorkplaces(site.businesses)) {
-      const part = workplaces[i++]
-      if (
-        !part ||
-        part.site !== site ||
-        part.name !== name ||
-        part.shop !== shop ||
-        part.closed !== (jobFields.state(shop) === '閉鎖')
-      )
-        return false
+    const end = i + source.rows.length
+    for (; i < end; i++) {
+      const part = workplaces[i]
+      if (part.closed !== (jobFields.state(part.shop) === '閉鎖')) return false
       part.weight = weight
     }
   }
-  if (i !== workplaces.length) return false
   // Basic facilities may have added or removed a ledger at settlement.
   i = 0
   for (const name in books) if (order[i++] !== name) return false

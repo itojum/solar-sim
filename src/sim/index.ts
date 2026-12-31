@@ -264,11 +264,15 @@ export function step(w: World) {
   if (yards) advanceYards(w, yards)
   const finish = () => finishDay(w, slot, reviewCycle(bases.length))
   if (slot) return withShipIds(w, finish, slot)
-  const close = () => withShipIds(w, () => withWorkplaces(finish), slot)
-  if (wasm?.world) return close()
-  withSkills(w, close)
-  const skills = captureSkills(w, baseIndex(w).all)
-  if (regionalBooks) regionalBooks.current.skills = skills
+  const close = () => withShipIds(w, finish, slot)
+  // Reuse the validated shop lists through the skill snapshot. Any late
+  // replacements during settlement invalidate their own list.
+  withWorkplaces(() => {
+    if (wasm?.world) return close()
+    withSkills(w, close)
+    const skills = captureSkills(w, baseIndex(w).all)
+    if (regionalBooks) regionalBooks.current.skills = skills
+  })
 }
 
 function closeMonth(w: World, cycle: number) {

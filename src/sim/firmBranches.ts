@@ -1,3 +1,4 @@
+import type { Workplace } from './workplaces'
 import type { FirmDecisions } from './firmDecisions'
 import { defineTable } from '../storage/soa'
 import type { Base, Business } from './types'
@@ -42,6 +43,7 @@ export type Register = {
   spare?: Business[]
   index: ReturnType<typeof membershipIndex>
   workplaces: Listing[]
+  sources?: { site: Base; rows: readonly Workplace[] }[]
   byName: Branches
   books: Record<string, Business>
   order: string[]

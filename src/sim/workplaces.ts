@@ -1,7 +1,7 @@
 import type { Base, Business } from './types'
 
 type Books = NonNullable<Base['businesses']>
-type Workplace = {
+export type Workplace = {
   name: string
   shop: Business
   gear: import('./methods').Equipment | undefined
@@ -30,6 +30,7 @@ export function invalidateWorkplaces(books: Books) {
   linked?.delete(books)
 }
 
+// Array identity is shared by the regional register and the skill index.
 // Reuse an earlier array only after checking every name and reference in
 // enumeration order. Between closings, even a same-size swap is possible.
 const previousRows = new WeakMap<Books, Workplace[]>()
