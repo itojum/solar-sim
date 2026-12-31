@@ -36,7 +36,8 @@ import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
-import { reviewNow } from './rotation'
+import { onDuty, reviewNow } from './rotation'
+import { regionalBooks } from './regionalBooks'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
 import {
@@ -657,6 +658,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   }
   function prepareJobs(b: Base, owner: Faction, reviews?: Set<Base>) {
     const automation = localTech(b, owner).automation
+    // Predict scheduled reviews only. Emergencies still run synchronously.
+    if (
+      regionalBooks &&
+      !reviews &&
+      (onDuty(b, w.day + 30, cycle) || w.day + 30 - b.founded < 360)
+    )
+      regionalBooks.current.jobs.due.add(b)
     if (!reviews) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
     if (reviews ? reviews.has(b) : reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
     else renewShifts(b, automation, w.companies)

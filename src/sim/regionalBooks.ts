@@ -1,6 +1,7 @@
-import { BranchLedger, facts, present } from './branchLedger'
+import { BranchLedger, branchRow, facts, present } from './branchLedger'
 import { defineTable, type Page } from '../storage/soa'
-import type { Business } from './types'
+import { JobPlans, offerMargin, offers, wageHeadroom } from './jobPlans'
+import type { Base, Business } from './types'
 import type { Branch } from './firmBranches'
 
 const f64 = Float64Array
@@ -33,14 +34,20 @@ export type RegionPacket = {
   count: number
   branches: number
   groups: number
-  input?: { facts: Page; ids: Uint32Array }
+  input?: {
+    facts: Page
+    ids: Uint32Array
+    jobs?: ReturnType<JobPlans['request']>
+  }
+  offers?: Page
   statements: Page
   factories: Page
 }
 export function transfers(packet: RegionPacket) {
-  return [packet.statements.buffer, packet.factories.buffer].filter(
-    (b): b is ArrayBuffer => b instanceof ArrayBuffer,
-  )
+  const buffers = [packet.statements.buffer, packet.factories.buffer]
+  if (packet.input?.jobs) buffers.push(packet.input.jobs.mask.buffer)
+  if (packet.offers) buffers.push(packet.offers.buffer)
+  return buffers.filter((b): b is ArrayBuffer => b instanceof ArrayBuffer)
 }
 
 export function closeRegions(p: RegionPacket) {
@@ -60,7 +67,19 @@ export function closeRegions(p: RegionPacket) {
   )
     throw RangeError('invalid regional row count')
   const a = statements.attach(p.statements).columns
-  const { ids, facts: page } = p.input
+  const { ids, facts: page, jobs } = p.input
+  if (
+    jobs &&
+    (!Number.isInteger(jobs.count) ||
+      jobs.count <= 0 ||
+      jobs.count > n ||
+      jobs.mask.length !== Math.ceil(n / 32))
+  )
+    throw RangeError('invalid offer request')
+  // Allocate compact reply columns on the worker, never ship empty results.
+  const result = jobs && offers.allocate(jobs.count)
+  p.offers = result?.page
+  let slot = 0
   const b = facts.attach(page).columns
   // A structured clone of the inputs (or a shared view) is request-only.
   p.input = undefined
@@ -81,6 +100,19 @@ export function closeRegions(p: RegionPacket) {
       if (j >= page.capacity) throw RangeError('invalid branch id')
       const flags = b.present[j]
       const sales = flags & present.revenue ? b.revenue[j] : 0
+      if (jobs && jobs.mask[(cursor - 1) >>> 5] & (1 << ((cursor - 1) & 31))) {
+        const out = result!.columns
+        out.margin[slot] = offerMargin(
+          b.profit[j],
+          sales,
+          flags & present.cost ? b.cost[j] : 0,
+        )
+        out.headroom[slot] = wageHeadroom(
+          flags & present.earningsTrend ? b.earningsTrend[j] : b.profit[j],
+          flags & present.turnoverTrend ? b.turnoverTrend[j] : sales,
+        )
+        slot++
+      }
       profit += b.profit[j]
       cost += flags & present.cost ? b.cost[j] : 0
       capacity += flags & present.capacity ? b.capacity[j] : 0
@@ -102,6 +134,7 @@ export function closeRegions(p: RegionPacket) {
     a.minLosses[i] = losses
     a.anyRevenue[i] = any
   }
+  if (jobs && slot !== jobs.count) throw RangeError('invalid offer count')
   if (cursor !== n) throw RangeError('incomplete branch range')
   const f = factories.attach(p.factories).columns
   for (let i = 0; i < m; i++) {
@@ -122,6 +155,7 @@ class Entries {
   private shared =
     typeof SharedArrayBuffer === 'function' &&
     globalThis.crossOriginIsolated === true
+  jobs = new JobPlans()
   ids = new Uint32Array(256)
   statements = statements.allocate(256, this.shared)
   factories = factories.allocate(64, this.shared)
@@ -137,11 +171,15 @@ class Entries {
   ranges: { ids: Uint32Array; offset: number }[] = []
   items = new WeakMap<Business, number[]>()
   reset() {
+    this.jobs.reset()
+    this.packet.offers = undefined
     this.packet.count = this.packet.branches = this.packet.groups = 0
 
     this.items = new WeakMap()
   }
   restore(p: RegionPacket) {
+    if (p.offers && p.offers.capacity === this.jobs.count)
+      this.jobs.result = offers.attach(p.offers)
     if (p !== this.packet) {
       this.statements = statements.attach(p.statements)
       this.factories = factories.attach(p.factories)
@@ -182,6 +220,7 @@ export class RegionalBooks {
     this.prior.packet.input = {
       facts: this.ledger.begin(),
       ids: this.prior.ids,
+      jobs: this.prior.jobs.request(this.prior.packet.branches),
     }
     return this.prior.packet
   }
@@ -217,10 +256,24 @@ export class RegionalBooks {
         range.offset = p.branches
       } else e.ranges[i] = { ids: group.ids, offset: p.branches }
     }
+    e.jobs.record(list, group.ids, p.branches)
     p.count += list.length
     p.branches += list.length
     e.statements.columns.end[i] = p.branches
     group.result = i
+  }
+  offerIndex(site: Base, shop: Business) {
+    const row = branchRow(shop)
+    if (
+      !row ||
+      row.ledger !== this.ledger ||
+      this.busy ||
+      row.group.active !== this.ledger.generation - 1 ||
+      row.group.changed === this.ledger.generation ||
+      !this.prior.jobs.result
+    )
+      return -1
+    return this.prior.jobs.index(site, row.id)
   }
   start(list: Branch[]) {
     if (this.busy) throw Error('regional books in flight')

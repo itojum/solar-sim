@@ -232,3 +232,75 @@ it('keeps page IDs aligned across reuse, insertions and reordered firms', () => 
     prior = groups
   }
 })
+
+it('plans only scheduled sites in the existing packet and invalidates edited groups', () => {
+  const { monthly, queue, reply } = fixture()
+  const site = { id: 'b0' } as Branch['site']
+  const other = { id: 'b1' } as Branch['site']
+  const list = Array.from({ length: 35 }, (_, i) => ({
+    site: i === 31 || i === 34 ? site : other,
+    shop: { profit: -2, cost: 4, revenue: 3, losses: 1 } as Business,
+    weight: 1,
+  }))
+  const a = list[31].shop
+  const b = list[34].shop
+  b.earningsTrend = 1
+  monthly.advance(29, () => {
+    regionalBooks!.current.jobs.due.add(site)
+    regionalBooks!.record(list)
+  })
+  monthly.advance(0, () => {})
+  expect(queue).toHaveLength(1)
+  expect(queue[0].page.input?.jobs?.count).toBe(2)
+  expect(queue[0].page.input?.jobs?.mask.byteLength).toBe(8)
+  reply()
+  monthly.advance(29, () => {
+    const book = regionalBooks!
+    expect(book.offerIndex(site, a)).toBe(0)
+    expect(book.offerIndex(site, b)).toBe(1)
+    expect(book.offerIndex(other, a)).toBe(-1)
+    expect(book.offerIndex(other, list[0].shop)).toBe(-1)
+    const factors = book.prior.jobs.result!.columns
+    expect(factors.margin[0]).toBe(-0.5)
+    expect(factors.headroom[0]).toBe(1 / (1 + 5 * (2 / 5.001)))
+    expect(factors.headroom[1]).toBe(1)
+    branchFacts.setCost(a, 5)
+    expect(book.offerIndex(site, a)).toBe(-1)
+    book.record(list)
+  })
+  monthly.advance(0, () => {})
+  expect(queue[0].page.input?.jobs).toBeUndefined()
+  reply()
+  monthly.advance(29, () => expect(regionalBooks!.offerIndex(site, a)).toBe(-1))
+})
+
+it('ignores a hiring factor changed during the request and a delayed reply', () => {
+  const { monthly, reply } = fixture()
+  const site = { id: 'b0' } as Branch['site']
+  const shop = { profit: 1, losses: 0 } as Business
+  const list = [{ site, shop, weight: 1 }]
+  function register() {
+    regionalBooks!.current.jobs.due.add(site)
+    regionalBooks!.record(list)
+  }
+  monthly.advance(29, register)
+  monthly.advance(0, () => {})
+  branchFacts.setRevenue(shop, 3)
+  reply()
+  monthly.advance(29, () => {
+    expect(regionalBooks!.offerIndex(site, shop)).toBe(-1)
+    register()
+  })
+  monthly.advance(0, () => {})
+  monthly.advance(29, () => {
+    expect(regionalBooks!.offerIndex(site, shop)).toBe(-1)
+    register()
+  })
+  reply()
+  monthly.advance(0, () => {})
+  reply()
+  monthly.advance(29, () => {
+    expect(regionalBooks!.offerIndex(site, shop)).toBe(0)
+    expect(regionalBooks!.prior.jobs.result!.columns.margin[0]).toBe(1 / 3)
+  })
+})

@@ -1,3 +1,5 @@
+import { offerMargin, wageHeadroom } from './jobPlans'
+import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import {
@@ -789,17 +791,21 @@ function prepareOffers(
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
     const statement = branchFacts.read(x, scratch)
-    const margin = limits(
-      promise ??
-        statement.profit /
-          Math.max(
-            0.001,
+    const plan =
+      promise === undefined && regionalBooks
+        ? regionalBooks.offerIndex(b, x)
+        : -1
+    const factors =
+      plan >= 0 ? regionalBooks!.prior.jobs.result!.columns : undefined
+    const margin = factors
+      ? factors.margin[plan]
+      : promise !== undefined
+        ? limits(promise, -1, 1)
+        : offerMargin(
+            statement.profit,
             statement.revenue ?? 0,
             statement.cost ?? 0,
-          ),
-      -1,
-      1,
-    )
+          )
     const medical =
       name === '医療' || name === '介護' || name === '保育'
         ? b.serviceMarket?.[name]
@@ -820,19 +826,14 @@ function prepareOffers(
     // generated revenue. Use several closings of cash earnings to separate
     // prolonged losses from a one-off purchase. Keep service pricing separate.
     const industrial = !school && !service
-    const trend =
-      promise ?? statement.earningsTrend ?? statement.profit
-    const pressure =
-      industrial && trend < 0
-        ? -trend /
-          (Math.max(
-            0,
+    const headroom = !industrial
+      ? 1
+      : factors
+        ? factors.headroom[plan]
+        : wageHeadroom(
+            promise ?? statement.earningsTrend ?? statement.profit,
             statement.turnoverTrend ?? statement.revenue ?? 0,
-          ) -
-            trend +
-            0.001)
-        : 0
-    const headroom = 1 / (1 + 5 * pressure)
+          )
     const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     let target =
