@@ -167,7 +167,7 @@ it('limits substitution to basic goods, staples, raw materials and industrial in
   Object.assign(b.stock, b.reserves)
   p.productionCost = Array(40).fill(10)
   p.spoiled = p.unpaid = undefined
-  const open = p.made.flatMap((_, i) => (displaced(b, i) > 0 ? [i] : []))
+  const open = Array.from(p.made).flatMap((_, i) => (displaced(b, i) > 0 ? [i] : []))
   expect(open).toEqual([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
     21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 35, 36,

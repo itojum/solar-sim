@@ -15,7 +15,7 @@ export function environmentMonth(w: World) {
   const rows = [0, earthLand, past, sectors, +!w.extraction]
   for (const i of mined) rows.push(fields[i].yearly, fields[i].years)
   const start = rows.length
-  function ore(row?: number[]) {
+  function ore(row?: ArrayLike<number>) {
     for (const i of mined) rows.push(row?.[i] ?? 0)
   }
   function body(id: string) {

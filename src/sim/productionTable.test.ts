@@ -39,9 +39,14 @@ it('uses one site by product table from opening to production and allocation', (
     d.output[0][15] = 0.25
     d.output[1][15] = 0.75
     p.inputLots = [15, 7, 8]
+    p.made[15] = 8
     p.available![15] = 20
     p.forecast![15] = 12
     distributeProduction(d)
+    expect(p.made).toBe(table.rows[2].made)
+    expect(a.plant!.made).toBe(table.rows[0].made)
+    expect(columns.made[15]).toBe(2)
+    expect(columns.made[40 + 15]).toBe(6)
     expect(columns.inputs[7]).toBe(2)
     expect(columns.inputs[40 + 7]).toBe(6)
     expect(columns.available[15]).toBe(5)
@@ -49,10 +54,14 @@ it('uses one site by product table from opening to production and allocation', (
     expect(columns.forecast[15] + columns.forecast[40 + 15]).toBeCloseTo(12)
     const saved = exportWorld(w)
     expect(Array.isArray(saved.bases[a.id].plant!.inputs)).toBe(true)
+    expect(Array.isArray(saved.bases[a.id].plant!.made)).toBe(true)
+    a.plant!.made[15] += 1
+    expect(saved.bases[a.id].plant!.made[15]).toBe(2)
     a.plant!.inputs[7] += 3
     expect(saved.bases[a.id].plant!.inputs[7]).toBe(2)
     const next = openDistrict(sites, w)
     expect(next.production).toBe(table)
+    expect(next.market.plant!.made[15]).toBe(9)
     expect(next.capacity[15]).toBe(0)
     expect(next.output[1][15]).toBe(0)
     expect(next.market.plant!.inputs[7]).toBe(11)
@@ -129,11 +138,11 @@ it('skips zero shares but still divides inputs by population without regional ca
   })
 })
 
-it('overwrites all four opening totals in site order after a series disappears', () => {
+it('overwrites all five opening totals in site order after a series disappears', () => {
   const w = coldWorld(2026)
   const sites = surfaceStores(w, 'f0', 'earth').slice(0, 3)
   expect(sites).toHaveLength(3)
-  const fields = ['used', 'target', 'inputs', 'useTrend'] as const
+  const fields = ['made', 'used', 'target', 'inputs', 'useTrend'] as const
   withRegionalBooks(new RegionalBooks(), () => {
     for (const [j, site] of sites.entries()) {
       for (const field of fields)

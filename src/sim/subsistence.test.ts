@@ -72,7 +72,7 @@ it('responds to shortages after allowing for preserved food even at low unemploy
 it('posts one harvest to GDP and consumption without cash, inventory or receivable changes', () => {
   const { w, b } = distress()
   const p = b.plant!
-  p.unpaid = p.made.map((_, i) => (i === 3 ? 10 : 0))
+  p.unpaid = Array.from(p.made, (_, i) => (i === 3 ? 10 : 0))
   closeAccounts(w)
   expect(b.occupations!.inKind).toBe(0)
   const cash = p.household,

@@ -190,7 +190,7 @@ export type Plant = {
   stock: number[]
   price: number[]
   target: ProductRow
-  made: number[]
+  made: ProductRow
   used: ProductRow
   inputs: ProductRow
   welfare: number

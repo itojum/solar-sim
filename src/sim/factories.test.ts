@@ -28,7 +28,7 @@ it('requires physical industrial plants even on a populous high-tech world', () 
   // Settlers bring an air plant; everything else has to be built.
   expect(b.factories).toEqual(['酸素プラント'])
   expect(p.made.slice(15).every((v) => v === 0)).toBe(true)
-  const types = new Set(p.made.map((_, i) => factoryFor(i)).slice(15))
+  const types = new Set(Array.from(p.made, (_, i) => factoryFor(i)).slice(15))
   expect(types.has(undefined)).toBe(false)
   expect(types.size).toBeGreaterThan(factorySlots(b, f))
 })

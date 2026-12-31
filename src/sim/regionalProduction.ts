@@ -67,7 +67,7 @@ function newDistrict(sites: Base[], soa: boolean): District {
   market.plant = layOutPlant({
     price: row(),
     stock: row(),
-    made: row(),
+    made: total?.made ?? row(),
     used: total?.used ?? row(),
     inputs: total?.inputs ?? row(),
     target: total?.target ?? row(),
@@ -129,8 +129,8 @@ function resetPlant(p: Plant, first: Plant, production: District['production']) 
   if (!engine?.world) {
     clearRow(p.stock)
     clearRow(p.price)
-    clearRow(p.made)
     if (!production) {
+      clearRow(p.made)
       clearRow(p.used)
       clearRow(p.inputs)
       clearRow(p.target)
@@ -190,8 +190,8 @@ function opening(
     for (let i = 0; i < 40; i++) {
       const amount = q.stock[i]
       p.stock[i] += amount
-      p.made[i] += q.made[i]
       if (!production) {
+        p.made[i] += q.made[i]
         p.used[i] += q.used[i]
         p.inputs[i] += q.inputs[i]
         p.target[i] += q.target[i]

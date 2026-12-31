@@ -85,7 +85,7 @@ function recordOutput(w: World, series: Sample[], point: Sample) {
     const { id, ownerId, bodyId, plant } = b
     const key = [id, ownerId, bodyId].join('@')
     const row = totals.get(key)
-    if (!row) totals.set(key, [id, ownerId, bodyId, plant.made.slice()])
+    if (!row) totals.set(key, [id, ownerId, bodyId, Array.from(plant.made)])
     else
       for (let i = 0; i < plant.made.length; i++)
         row[3][i] = (row[3][i] ?? 0) + plant.made[i]

@@ -7,6 +7,7 @@ const goods = 40
 const fields = {
   available: Float64Array,
   target: Float64Array,
+  made: Float64Array,
   used: Float64Array,
   useTrend: Float64Array,
   forecast: Float64Array,
@@ -37,16 +38,18 @@ export function productionTable(count: number) {
 // All site views are bound before this pass. Accumulate in site order
 // and overwrite each total once, without first clearing the total row.
 export function totalProduction(table: ReturnType<typeof productionTable>) {
-  const { used, inputs, target, useTrend } = table.columns
+  const { made, used, inputs, target, useTrend } = table.columns
   const end = used.length - goods
   for (let i = 0; i < goods; i++) {
-    let use = 0, input = 0, goal = 0, trend = 0
+    let output = 0, use = 0, input = 0, goal = 0, trend = 0
     for (let k = i; k < end; k += goods) {
+      output += made[k]
       use += used[k]
       input += inputs[k]
       goal += target[k]
       trend += useTrend[k]
     }
+    made[end + i] = output
     used[end + i] = use
     inputs[end + i] = input
     target[end + i] = goal
@@ -66,6 +69,7 @@ export function bindProduction(
   if (
     plant.available === row.available &&
     plant.target === row.target &&
+    plant.made === row.made &&
     plant.used === row.used &&
     plant.useTrend === row.useTrend &&
     plant.forecast === row.forecast &&

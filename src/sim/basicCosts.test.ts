@@ -42,7 +42,7 @@ it('matches the five TS cost reviews across all active sites in a single ledger'
   const b = w.bases.b0
   const p = b.plant!
   p.lastBasicCost = [10, 20, 30, 40, 50]
-  p.made.splice(0, 5, 0, 11, 12, 0, 14)
+  Object.assign(p.made, [0, 11, 12, 0, 14])
   p.digging = [1, 1.25, 1, 1, 1]
   b.damage = 0.1
   b.maintenancePaid = 0.85
