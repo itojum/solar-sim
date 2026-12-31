@@ -31,151 +31,123 @@ export function workplaceRow(shop: Business) {
   return (shop as Business & Partial<View>)[position]
 }
 
-// Old saves may omit an optional key. Keep it out of clones and JSON until
-// assigned, then expose the same shared descriptor as a regular workplace.
-function attach(target: object, row: Row, fields: PropertyDescriptorMap) {
-  const previous = (target as Partial<View>)[position]
-  if (previous) {
-    const old = previous.columns,
-      next = row.columns
-    if (fields === employment) {
-      next.workers[row.id] = old.workers[previous.id]
-      next.openings[row.id] = old.openings[previous.id]
-      next.trainedLimit[row.id] = old.trainedLimit[previous.id]
-      next.state[row.id] = old.state[previous.id]
-    } else next.automation[row.id] = old.automation[previous.id]
-    // A replacement may carry only one side of the previous pair.
-    next.present[row.id] |= old.present[previous.id] & (fields === employment ? 7 : 8)
-    ;(target as View)[position] = row
-    return
-  }
-  Object.defineProperty(target, position, { configurable: true, value: row })
-  for (const key in fields) {
-    const field = fields[key]
-    field.set!.call(target, Reflect.get(target, key))
-    if (Object.hasOwn(target, key)) Object.defineProperty(target, key, field)
-    else
-      Object.defineProperty(target, key, {
-        configurable: true,
-        get: field.get,
-        set(value) {
-          // A newly assigned key belongs at the end in assignment order.
-          Reflect.deleteProperty(this, key)
-          Object.defineProperty(this, key, field)
-          field.set!.call(this, value)
-        },
-      })
-  }
+type Levels = Equipment['levels']
+
+// Reserve the original property positions for serialization. Live rows use
+// only their numeric cells. Independent settlement accounts and new shops
+// have no row until the first closing.
+function link(target: object, row: Row) {
+  Object.defineProperty(target, position, { value: row, writable: true })
 }
 
-function detach(target: object, fields: PropertyDescriptorMap) {
-  // A shop can survive many equipment changes. Keep its property layout
-  // stable and move the surviving values off the released page.
-  if (Object.getOwnPropertyDescriptor(target, position)?.writable) {
-    attach(target, provisional(), fields)
-    return
-  }
-  for (const key in fields) {
-    if (Object.prototype.propertyIsEnumerable.call(target, key))
-      Object.defineProperty(target, key, {
-        configurable: true,
-        enumerable: true,
-        writable: true,
-        value: Reflect.get(target, key),
-      })
-    else Reflect.deleteProperty(target, key)
-  }
-  Reflect.deleteProperty(target, position)
+export function state(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  return row ? states[row.columns.state[row.id]] : shop?.state
 }
 
-// Use numeric defaults on the hot path. The object API still distinguishes
-// an absent value from an explicit zero or an unlimited number of places.
-function count(
-  key: 'workers' | 'openings' | 'trainedLimit' | 'automation',
-  bit: number,
-  empty: number,
-) {
-  return {
-    configurable: true,
-    enumerable: true,
-    get(this: View) {
-      const { columns, id } = this[position]
-      return columns.present[id] & bit ? columns[key][id] : undefined
-    },
-    set(this: View, value: number | undefined) {
-      const { columns, id } = this[position]
-      columns[key][id] = value ?? empty
-      if (value === undefined) columns.present[id] &= ~bit
-      else columns.present[id] |= bit
-    },
-  }
-}
-const employment = {
-  workers: count('workers', 1, 0),
-  openings: count('openings', 2, 0),
-  trainedLimit: count('trainedLimit', hasTrainingLimit, Infinity),
-  state: {
-    configurable: true,
-    enumerable: true,
-    get(this: View) {
-      const { columns, id } = this[position]
-      return states[columns.state[id]]
-    },
-    set(this: View, value: Business['state'] | undefined) {
-      const { columns, id } = this[position]
-      columns.state[id] = value === undefined ? 0 : codes[value]
-    },
-  },
-}
-const equipment = { automation: count('automation', 8, 0) }
-
-// Replacing existing data properties with getters turns all the other
-// properties of a large shop into dictionary entries in V8. Install the
-// shared getters in their original key positions when creating the object.
-// Rows allocated before membership is known have generation zero and are
-// discarded after first binding. Never reuse a provisional row.
-let pending = layout.allocate(256).columns
-let cursor = 0
-function provisional() {
-  if (cursor === pending.present.length) {
-    pending = layout.allocate(256).columns
-    cursor = 0
-  }
-  return { columns: pending, id: cursor++ }
+export function setState(shop: Business, value: Business['state']) {
+  const row = workplaceRow(shop)
+  if (row) row.columns.state[row.id] = value === undefined ? 0 : codes[value]
+  else shop.state = value
+  return value
 }
 
-const dataField = { writable: true, enumerable: true, configurable: true }
-let shopShape: PropertyDescriptorMap | undefined
-export function prepareWorkplace(shop: Business): Business {
-  if (!shopShape) {
-    shopShape = { [position]: { writable: true, configurable: true } }
-    for (const key of Object.keys(shop)) shopShape[key] = dataField
-    Object.assign(shopShape, employment)
-  }
-  const next = Object.create(Object.prototype, shopShape)
-  next[position] = provisional()
-  return Object.assign(next, shop)
+export function workers(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.workers
+  const { columns, id } = row
+  return columns.present[id] & 1 ? columns.workers[id] : undefined
 }
 
-export function prepareLevels(levels: Equipment['levels']) {
-  if (!Object.hasOwn(levels, 'automation')) return levels
-  const next = {} as Equipment['levels'] & View
-  Object.defineProperty(next, position, {
-    configurable: true,
-    writable: true,
-    value: provisional(),
-  })
-  for (const key of Object.keys(levels) as (keyof typeof levels)[]) {
-    if (key === 'automation')
-      Object.defineProperty(next, key, equipment.automation)
-    next[key] = levels[key]
-  }
-  return next
+export function setWorkers(shop: Business, value: number | undefined) {
+  const row = (shop as Business & Partial<View>)[position]
+  if (row) {
+    const { columns, id } = row
+    columns.workers[id] = value ?? 0
+    if (value === undefined) columns.present[id] &= ~1
+    else columns.present[id] |= 1
+  } else shop.workers = value
+  return value
+}
+
+export function openings(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.openings
+  const { columns, id } = row
+  return columns.present[id] & 2 ? columns.openings[id] : undefined
+}
+
+export function setOpenings(shop: Business, value: number | undefined) {
+  const row = (shop as Business & Partial<View>)[position]
+  if (row) {
+    const { columns, id } = row
+    columns.openings[id] = value ?? 0
+    if (value === undefined) columns.present[id] &= ~2
+    else columns.present[id] |= 2
+  } else shop.openings = value
+  return value
+}
+
+export function trainedLimit(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  if (!row) return shop?.trainedLimit
+  const { columns, id } = row
+  return columns.present[id] & hasTrainingLimit ? columns.trainedLimit[id] : undefined
+}
+
+export function setTrainedLimit(shop: Business, value: number | undefined) {
+  const row = (shop as Business & Partial<View>)[position]
+  if (row) {
+    const { columns, id } = row
+    columns.trainedLimit[id] = value ?? Infinity
+    if (value === undefined) columns.present[id] &= ~hasTrainingLimit
+    else columns.present[id] |= hasTrainingLimit
+  } else shop.trainedLimit = value
+  return value
+}
+
+export function automation(levels?: Levels) {
+  const row = (levels as Levels & Partial<View>)?.[position]
+  if (!row) return levels?.automation
+  const { columns, id } = row
+  return columns.present[id] & 8 ? columns.automation[id] : undefined
+}
+
+export function setAutomation(levels: Levels, value: number | undefined) {
+  const row = (levels as Levels & Partial<View>)[position]
+  if (row) {
+    const { columns, id } = row
+    columns.automation[id] = value ?? 0
+    if (value === undefined) columns.present[id] &= ~8
+    else columns.present[id] |= 8
+  } else levels.automation = value
+  return value
+}
+
+export function level(levels: Levels, key: keyof Levels) {
+  return key === 'automation' ? automation(levels) : levels[key]
+}
+
+export function restoreEmployment(shop: Business, target: Business) {
+  if (!workplaceRow(shop)) return
+  if ('state' in shop || state(shop) !== undefined) target.state = state(shop)
+  if ('workers' in shop || workers(shop) !== undefined) target.workers = workers(shop)
+  if ('openings' in shop || openings(shop) !== undefined) target.openings = openings(shop)
+  if ('trainedLimit' in shop || trainedLimit(shop) !== undefined)
+    target.trainedLimit = trainedLimit(shop)
+}
+
+export function exportEquipment(gear: Equipment) {
+  const levels = gear.levels as Levels & Partial<View>
+  if (!levels[position]) return gear
+  const copy = { ...levels }
+  if ('automation' in levels || automation(levels) !== undefined)
+    copy.automation = automation(levels)
+  return { ...gear, levels: copy }
 }
 
 function bound(target?: object) {
-  const row = (target as Partial<View> | undefined)?.[position]
-  return row && row.columns.generation[row.id] !== 0
+  return (target as Partial<View> | undefined)?.[position]
 }
 
 export class WorkplaceColumns implements WorkplaceBinding {
@@ -197,7 +169,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
         this.table,
         Math.max(id + 1, this.page.capacity * 2),
       )
-      // Keep the directory held by existing accessors across a resize.
+      // Keep the directory held by existing rows across a resize.
       Object.assign(a, next.columns)
       this.table = { columns: a, page: next.page }
     }
@@ -207,20 +179,39 @@ export class WorkplaceColumns implements WorkplaceBinding {
     a.generation[id] = generation
     a.present[id] = 0
     const row = { id, columns: a }
-    if (shop) attach(shop, row, employment)
-    else {
+    if (shop) {
+      link(shop, row)
+      setWorkers(shop, shop.workers)
+      setOpenings(shop, shop.openings)
+      setTrainedLimit(shop, shop.trainedLimit)
+      setState(shop, shop.state)
+      if ('workers' in shop) shop.workers = undefined
+      if ('openings' in shop) shop.openings = undefined
+      if ('trainedLimit' in shop) shop.trainedLimit = undefined
+      if ('state' in shop) shop.state = undefined!
+    } else {
       a.workers[id] = a.openings[id] = a.state[id] = 0
       a.trainedLimit[id] = Infinity
     }
-    if (levels) attach(levels, row, equipment)
-    else a.automation[id] = 0
+    if (levels) {
+      link(levels, row)
+      setAutomation(levels, levels.automation)
+      if ('automation' in levels) levels.automation = undefined!
+    } else a.automation[id] = 0
   }
 
   release({ id, generation, shop, levels }: WorkplaceSlot) {
     const a = this.columns
     if (a.generation[id] !== generation) return
-    if (shop) detach(shop, employment)
-    if (levels) detach(levels, equipment)
+    if (shop) {
+      restoreEmployment(shop, shop)
+      ;(shop as Business & Partial<View>)[position] = undefined
+    }
+    if (levels) {
+      if ('automation' in levels || automation(levels) !== undefined)
+        levels.automation = automation(levels)
+      ;(levels as Levels & Partial<View>)[position] = undefined
+    }
     a.generation[id] = 0
   }
 }

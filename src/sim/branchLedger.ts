@@ -1,3 +1,4 @@
+import { exportEquipment, restoreEmployment, workplaceRow } from './workplaceColumns'
 import { exportPlant } from './productionTable'
 import { defineTable } from '../storage/soa'
 import type { Business, World } from './types'
@@ -61,9 +62,10 @@ function materialize(shop: Business, target: Business) {
 }
 
 export function exportShop(shop: Business) {
-  if (!branchRow(shop)) return shop
+  if (!branchRow(shop) && !workplaceRow(shop)) return shop
   const copy: Shop = { ...shop }
-  copy.regionalRow = undefined
+  if (branchRow(shop)) copy.regionalRow = undefined
+  restoreEmployment(shop, copy)
   return materialize(shop, copy)
 }
 
@@ -73,12 +75,23 @@ export function exportWorld(world: World) {
     const base = bases[id]
     if (base.plant?.inputs instanceof Float64Array)
       bases[id] = { ...base, plant: exportPlant(base.plant) }
+    if (base.equipment) {
+      let equipment: typeof base.equipment | undefined
+      for (const name in base.equipment) {
+        const gear = base.equipment[name]
+        const saved = exportEquipment(gear)
+        if (saved === gear) continue
+        equipment ??= { ...base.equipment }
+        equipment[name] = saved
+      }
+      if (equipment) bases[id] = { ...bases[id], equipment }
+    }
     const shops = base.businesses
     if (!shops) continue
     let copy: typeof shops | undefined
     for (const key in shops) {
       const shop = shops[key]
-      if (!branchRow(shop)) continue
+      if (!branchRow(shop) && !workplaceRow(shop)) continue
       copy ??= { ...shops }
       copy[key] = exportShop(shop)
     }
