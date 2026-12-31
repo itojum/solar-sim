@@ -100,25 +100,21 @@ export function closeRegions(p: RegionPacket) {
       if (j >= page.capacity) throw RangeError('invalid branch id')
       const flags = b.present[j]
       const sales = flags & present.revenue ? b.revenue[j] : 0
+      const net = b.profit[j]
+      const expense = flags & present.cost ? b.cost[j] : 0
+      const trend = flags & present.earningsTrend ? b.earningsTrend[j] : net
+      const demand = flags & present.turnoverTrend ? b.turnoverTrend[j] : sales
       if (jobs && jobs.mask[(cursor - 1) >>> 5] & (1 << ((cursor - 1) & 31))) {
         const out = result!.columns
-        out.margin[slot] = offerMargin(
-          b.profit[j],
-          sales,
-          flags & present.cost ? b.cost[j] : 0,
-        )
-        out.headroom[slot] = wageHeadroom(
-          flags & present.earningsTrend ? b.earningsTrend[j] : b.profit[j],
-          flags & present.turnoverTrend ? b.turnoverTrend[j] : sales,
-        )
+        out.margin[slot] = offerMargin(net, sales, expense)
+        out.headroom[slot] = wageHeadroom(trend, demand)
         slot++
       }
-      profit += b.profit[j]
-      cost += flags & present.cost ? b.cost[j] : 0
+      profit += net
+      cost += expense
       capacity += flags & present.capacity ? b.capacity[j] : 0
-      earnings +=
-        flags & present.earningsTrend ? b.earningsTrend[j] : b.profit[j]
-      turnover += flags & present.turnoverTrend ? b.turnoverTrend[j] : sales
+      earnings += trend
+      turnover += demand
       if (flags & present.revenue) {
         revenue += sales
         any = 1
@@ -156,7 +152,14 @@ class Entries {
     typeof SharedArrayBuffer === 'function' &&
     globalThis.crossOriginIsolated === true
   jobs = new JobPlans()
-  ids = new Uint32Array(256)
+  // Only the inactive page is writable. The worker reads IDs until reply
+  // and late replies are discarded together with their entire page.
+  allocateIds(length: number) {
+    return this.shared
+      ? new Uint32Array(new SharedArrayBuffer(length * Uint32Array.BYTES_PER_ELEMENT))
+      : new Uint32Array(length)
+  }
+  ids = this.allocateIds(256)
   statements = statements.allocate(256, this.shared)
   factories = factories.allocate(64, this.shared)
   packet: RegionPacket = {
@@ -244,7 +247,7 @@ export class RegionalBooks {
       p.statements = e.statements.page
     }
     if (p.branches + list.length > e.ids.length) {
-      const next = new Uint32Array(
+      const next = e.allocateIds(
         Math.max(e.ids.length * 2, p.branches + list.length),
       )
       next.set(e.ids)

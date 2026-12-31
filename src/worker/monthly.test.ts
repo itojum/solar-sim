@@ -1,7 +1,7 @@
 import { captureClosing } from './periods'
 import { exportWorld } from '../sim/branchLedger'
 import * as branchFacts from '../sim/branchFacts'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { closeRegions, regionalBooks } from '../sim/regionalBooks'
 import type { Branch } from '../sim/firmBranches'
 import { type Business } from '../sim/types'
@@ -319,5 +319,31 @@ it('ignores old factory slots after a product disappears from a reused page', ()
     monthly.advance(0, () => {})
     reply()
     previous = head
+  }
+})
+
+it('keeps grown branch IDs shared and read-only during the monthly request', () => {
+  vi.stubGlobal('crossOriginIsolated', true)
+  try {
+    const { monthly, queue, reply } = fixture()
+    const list = Array.from({ length: 300 }, (_, profit) => ({
+      shop: { profit, losses: 0 },
+    })) as Branch[]
+    monthly.advance(29, () => regionalBooks!.record(list))
+    for (let month = 0; month < 3; month++) {
+      monthly.advance(0, () => {})
+      const ids = queue[0].page.input!.ids
+      expect(ids.buffer).toBeInstanceOf(SharedArrayBuffer)
+      expect(ids[299]).toBe(299)
+      reply()
+      expect(ids[299]).toBe(299)
+      monthly.advance(29, () => {
+        const book = regionalBooks!
+        expect(book.prior.statements.columns.totalProfit[0]).toBe(44850)
+        if (month < 2) book.record(list)
+      })
+    }
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

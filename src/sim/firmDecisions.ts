@@ -7,7 +7,6 @@ const table = defineTable({
   rate: Float64Array,
   losses: Float64Array,
   profit: Float64Array,
-  overhead: Float64Array,
   expansion: Float64Array,
   workers: Float64Array,
   openings: Float64Array,
@@ -15,8 +14,6 @@ const table = defineTable({
   payroll: Float64Array,
   robotUnits: Float64Array,
   robotShare: Float64Array,
-  retained: Float64Array,
-  flags: Uint8Array,
   action: Uint8Array,
 })
 
@@ -166,38 +163,38 @@ export class FirmDecisions {
   // directly from the ordered branches, not the mutable payment account.
   retain(
     id: number,
+    capacity: number,
     extension: number,
     repeat: boolean,
     price: number,
     limit: number,
   ) {
     const a = this.columns
-    const capacity = a.overhead[id] * 36
     const surplus = a.profit[id]
-    let plan = repeat
+    const plan = repeat
       ? Math.max(extension, Math.min(capacity, surplus))
       : extension
+    if (!(price > 0 && limit && a.openings[id])) return plan
     const workers = a.workers[id]
-    const wage = workers ? a.payroll[id] / workers : 0
-    if (price > 0 && limit && wage && a.openings[id]) {
-      const staff = robotStaff(a.hours[id])
-      if (price <= robotValue(staff, workers, wage, a.payroll[id], surplus)) {
-        const units = robotDemand(
-          limit,
-          a.openings[id],
-          workers,
-          staff,
-          a.robotUnits[id],
-          a.robotShare[id],
-        )
-        plan += Math.min(units * price, 0.1 * capacity)
-      }
-    }
-    a.retained[id] = plan
+    const payroll = a.payroll[id]
+    const wage = workers ? payroll / workers : 0
+    if (!wage) return plan
+    const staff = robotStaff(a.hours[id])
+    if (!(price <= robotValue(staff, workers, wage, payroll, surplus)))
+      return plan
+    const units = robotDemand(
+      limit,
+      a.openings[id],
+      workers,
+      staff,
+      a.robotUnits[id],
+      a.robotShare[id],
+    )
+    return plan + Math.min(units * price, 0.1 * capacity)
   }
 
   // Cash is observed only after wages, taxes and dividends have settled.
-  operate(id: number, reserves: number) {
+  operate(id: number, reserves: number, overhead: number, flags: number) {
     const a = this.columns
     const losses = a.profit[id] < 0 ? a.losses[id] + 1 : 0
     const action = operatingAction(
@@ -206,8 +203,8 @@ export class FirmDecisions {
       a.profit[id],
       losses,
       reserves,
-      a.overhead[id],
-      a.flags[id],
+      overhead,
+      flags,
     )
     a.losses[id] = losses
     a.rate[id] = nextRate(a.rate[id], action)

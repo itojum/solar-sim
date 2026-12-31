@@ -174,24 +174,28 @@ export function updateTrends(shop: Business) {
     flags = a.present[i]
   const profit = a.profit[i],
     sales = flags & present.revenue ? a.revenue[i] : 0
-  update(
-    row,
-    a.earningsTrend,
-    present.earningsTrend,
-    smooth(
-      flags & present.earningsTrend ? a.earningsTrend[i] : undefined,
-      profit,
-    ),
+  const earnings = smooth(
+    flags & present.earningsTrend ? a.earningsTrend[i] : undefined,
+    profit,
   )
-  update(
-    row,
-    a.turnoverTrend,
-    present.turnoverTrend,
-    smooth(
-      flags & present.turnoverTrend ? a.turnoverTrend[i] : undefined,
-      sales,
-    ),
+  const turnover = smooth(
+    flags & present.turnoverTrend ? a.turnoverTrend[i] : undefined,
+    sales,
   )
+  // Set both columns together, including the first closing of a reused row.
+  const required = present.earningsTrend | present.turnoverTrend
+  if (row.group.changed !== row.ledger.generation) {
+    if (
+      (flags & required) === required &&
+      Object.is(earnings, a.earningsTrend[i]) &&
+      Object.is(turnover, a.turnoverTrend[i])
+    )
+      return profit
+    row.group.changed = row.ledger.generation
+  }
+  a.earningsTrend[i] = earnings
+  a.turnoverTrend[i] = turnover
+  if ((flags & required) !== required) a.present[i] = flags | required
   return profit
 }
 

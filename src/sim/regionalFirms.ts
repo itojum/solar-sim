@@ -45,7 +45,7 @@ function combine(
   register: Register,
   firm: number,
   list: Branch[],
-  commonSize?: number,
+  commonWeights?: Branch[],
 ) {
   const { offset, member } = register.index
   const start = offset[firm],
@@ -86,7 +86,7 @@ function combine(
     robots: Business['robots'],
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
-  let size = commonSize ?? 0,
+  let size = 0,
     full = true
   if (cursor >= 0) {
     const a = books!.prior.statements.columns
@@ -98,13 +98,17 @@ function combine(
     revenue = a.anyRevenue[cursor] ? a.totalRevenue[cursor] : undefined
     losses = a.minLosses[cursor]
   }
-  if (commonSize === undefined)
+  if (!commonWeights)
     for (let i = start; i < end; i++)
       size += register.workplaces[member[i]].weight
   for (let i = start; i < end; i++) {
     const part = register.workplaces[member[i]]
     const x = part.shop
-    const weight = size > 0 ? part.weight / size : 1 / list.length
+    const weight = commonWeights
+      ? commonWeights[i - start].weight
+      : size > 0
+        ? part.weight / size
+        : 1 / list.length
     part.weight = weight
     if (cursor < 0) {
       // An edited group still has a valid ordered ID range. Only a
@@ -185,10 +189,7 @@ function combine(
   const a = register.decisions?.columns
   if (a) {
     a.action[firm] = Action.none
-    a.flags[firm] = 0
-    a.overhead[firm] = 0
     a.profit[firm] = profit
-    a.retained[firm] = 0
     a.rate[firm] = rate
     a.losses[firm] = losses
     a.expansion[firm] = expansion
@@ -365,21 +366,19 @@ export function prepareRegionalFirms(
       if (current.length > order.length) current.length = order.length
     }
     // Each site contributes at most one branch per name, in site order.
-    // Fully represented firms share the same denominator, including the
-    // order of additions. Partial firms still use their own active sites.
-    let size = 0
-    for (const site of sites) size += installed(site)
+    // The first firm covering every site normalizes this month's weights.
+    // Only firms with exactly the same ordered sites can reuse those ratios.
+    let commonWeights: Branch[] | undefined
     for (let i = 0; i < order.length; i++) {
       const name = order[i]
       const list = byName[name]
-      books[name] = list
-        ? combine(
-            register,
-            i,
-            list,
-            list.length === sites.length ? size : undefined,
-          )
-        : layOutBusiness(estates[name])
+      if (!list) {
+        books[name] = layOutBusiness(estates[name])
+        continue
+      }
+      const complete = list.length === sites.length
+      books[name] = combine(register, i, list, complete ? commonWeights : undefined)
+      if (complete) commonWeights ??= list
     }
   }
   market.businesses = books
@@ -422,6 +421,14 @@ function postBranches(
   const state = plan ? (rate === 0 ? '休止' : rate < 1 ? '減産' : '稼働') : pooled.state
   const reason = decisionReason(action, pooled.reason, pooled.grant?.reason)
   const columns = ids && regionalBooks!.ledger.table.columns
+  const yard = name === '造船所'
+  // A local payroll has already posted its own cost and profit.
+  const posted =
+    present.capacity |
+    present.losses |
+    present.earningsTrend |
+    present.turnoverTrend |
+    (local ? 0 : present.cost | present.profit | (yard ? present.revenue : 0))
   for (let i = 0; i < sites.length; i++) {
     const { site, shop, weight } = sites[i]
     const row = ids ? undefined : branchRow(shop)
@@ -453,7 +460,6 @@ function postBranches(
       // Sales and cargo remain on the local books that earned them. Allocate
       // the pooled cost in the same proportions, so corporate tax on the sum
       // of branch profits equals the tax deducted from the joint cash balance.
-      const yard = name === '造船所'
       const sales = yard
         ? (site.yardActivity?.sales ?? 0)
         : a
@@ -464,13 +470,9 @@ function postBranches(
       const share = pooled.revenue ? sales / pooled.revenue : weight
       const cost = (pooled.cost ?? 0) * share
       if (a) {
-        if (yard) {
-          a.revenue[j] = sales
-          a.present[j] |= present.revenue
-        }
+        if (yard) a.revenue[j] = sales
         a.cost[j] = cost
         a.profit[j] = sales - cost
-        a.present[j] |= present.cost | present.profit
       } else {
         if (yard) shop.revenue = sales
         shop.cost = cost
@@ -485,11 +487,7 @@ function postBranches(
       a.losses[j] = losses
       a.earningsTrend[j] = earnings
       a.turnoverTrend[j] = turnover
-      a.present[j] |=
-        present.capacity |
-        present.losses |
-        present.earningsTrend |
-        present.turnoverTrend
+      a.present[j] |= posted
     } else {
       shop.capacity = capacity
       shop.losses = losses
@@ -509,7 +507,7 @@ function postBranches(
       const held = (shop.outside ??= {})
       for (const id of investors) held[id] = pooled.outside![id] * weight
     }
-    if (name === '造船所' && site.yardActivity) {
+    if (yard && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0
       delete site.yardActivity.recruiting
     }

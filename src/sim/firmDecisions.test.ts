@@ -20,10 +20,9 @@ it('keeps register IDs across gaps and respects the ninth loss cash boundary', (
     a.profit[id] = -1
     a.rate[id] = 1
     a.losses[id] = 8
-    a.overhead[id] = 2
   }
-  expect(plans.operate(1, 12)).toBe(Action.stop)
-  expect(plans.operate(2, 12.01)).toBe(Action.cut)
+  expect(plans.operate(1, 12, 2, 0)).toBe(Action.stop)
+  expect(plans.operate(2, 12.01, 2, 0)).toBe(Action.cut)
   expect(Array.from(a.rate)).toEqual([0, 0, 0.85])
   expect(a.losses[1]).toBe(9)
 })
@@ -33,13 +32,13 @@ it('distinguishes a hearing from a paid restart, a rescue order and a buyout', (
     a = plans.columns
   a.losses[1] = a.losses[2] = 23
   a.profit[1] = a.profit[2] = -1
-  a.flags[1] = a.flags[2] = orderFlags(false, true, false)
-  expect(plans.operate(1, 0)).toBe(Action.hearing)
-  expect(plans.operate(2, 1)).toBe(Action.restart)
-  a.flags[1] = orderFlags(true, false, false)
-  expect(plans.operate(1, 0)).toBe(Action.protect)
+  const restart = orderFlags(false, true, false)
+  expect(plans.operate(1, 0, 0, restart)).toBe(Action.hearing)
+  expect(plans.operate(2, 1, 0, restart)).toBe(Action.restart)
+  const protect = orderFlags(true, false, false)
+  expect(plans.operate(1, 0, 0, protect)).toBe(Action.protect)
   plans.acquire(2, 0.5)
-  expect(plans.operate(2, 1)).toBe(Action.cover)
+  expect(plans.operate(2, 1, 0, restart)).toBe(Action.cover)
   expect(a.losses[2]).toBe(1)
   expect(a.rate[2]).toBe(0.5)
 })
@@ -48,16 +47,16 @@ it('reserves only the larger line budget and caps robot spending separately', ()
   const plans = open(),
     a = plans.columns
   a.profit[1] = 50
-  a.overhead[1] = 1
   a.openings[1] = 200
   a.workers[1] = 10
   a.payroll[1] = 100
-  plans.retain(1, 12, true, 10, 0.5)
-  expect(a.retained[1]).toBeCloseTo(39.6)
-  plans.retain(1, 40, true, 10000, 0.5)
-  expect(a.retained[1]).toBe(40)
-  plans.retain(1, 0, false, 10, 0)
-  expect(a.retained[1]).toBe(0)
+  expect(plans.retain(1, 36, 12, true, 10, 0.5)).toBeCloseTo(39.6)
+  expect(plans.retain(1, 36, 40, true, 10000, 0.5)).toBe(40)
+  expect(plans.retain(1, 36, 0, false, 10, 0)).toBe(0)
+  // Fully staffed, but worn-out cells still need replacing.
+  a.openings[1] = 10
+  a.robotUnits[1] = 1
+  expect(plans.retain(1, 36, 12, true, 10, 0.5)).toBeCloseTo(36.1)
 })
 
 it('counts paid grants and gives wage arrears precedence over a mandate', () => {

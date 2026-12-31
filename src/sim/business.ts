@@ -144,18 +144,15 @@ export function settleBusiness(
   const id = plans?.ids[name] ?? -1
   const a = id >= 0 ? plans!.columns : undefined
   const flags = orderFlags(protectedOrder, opportunity, wanted)
-  if (a) {
-    a.profit[id] = profit
-    a.overhead[id] = unit
-    a.flags[id] = flags
-  }
+  // Overhead and order flags already live in this settlement closure.
+  if (a) a.profit[id] = profit
   const quote = () => {
     if (!b.plant || x.subsidy || x.arrears || x.wageClaim) return 0
     const surplus = a ? a.profit[id] : branchFacts.profit(x)
     if (!(surplus > 0)) return 0
     const i = factoryItems(name)[0]
     if (!(i >= 5)) return 0
-    const capacity = a ? a.overhead[id] * 36 : branchFacts.capacity(x)!
+    const capacity = a ? unit * 36 : branchFacts.capacity(x)!
     const extension = a
       ? expansionBudget(b, i, capacity, a.expansion[id])
       : investmentPlan(b, x, i)
@@ -174,11 +171,14 @@ export function settleBusiness(
     )
     const price = b.plant.price[26]
     if (a) {
-      const limit = price > 0 && a.openings[id] && a.workers[id]
-        ? robotLimit(name, methodAutomation(b, name, 1))
-        : 0
-      plans!.retain(id, extension, repeat, price, limit)
-      return a.retained[id]
+      // As in robotOrder, fully staffed firms only need replacement cells.
+      const openings = a.openings[id]
+      const workers = a.workers[id]
+      const limit =
+        price > 0 && openings && workers && (workers < openings || a.robotUnits[id])
+          ? robotLimit(name, methodAutomation(b, name, 1))
+          : 0
+      return plans!.retain(id, capacity, extension, repeat, price, limit)
     }
     let plan = repeat ? Math.max(extension, Math.min(capacity, surplus)) : extension
     if (price > 0 && price <= robotWorth(x))
@@ -190,7 +190,8 @@ export function settleBusiness(
     if (sales) settleGoods(b, name, x, sales.collected, plan)
     else settleCash(b, x, 0, plan)
     if (a) {
-      if (plans!.operate(id, x.reserves) === Action.hearing) hearing()
+      if (plans!.operate(id, x.reserves, unit, flags) === Action.hearing)
+        hearing()
       return
     }
     const losses = branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)

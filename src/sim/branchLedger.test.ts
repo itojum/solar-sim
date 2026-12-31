@@ -188,3 +188,44 @@ it('retargets bound and pending rows together when a live ledger grows', () => {
   expect(exportShop(first[0].shop).profit).toBe(7)
   expect(exportShop(added[511].shop).profit).toBe(511)
 })
+
+it('retires missing groups even when another group is recorded twice', () => {
+  const ledger = new BranchLedger()
+  const kept = [branch(2)]
+  const retired = [branch(1)]
+  ledger.record(kept)
+  ledger.record(retired)
+  ledger.begin()
+  const rebuilt = [{ ...kept[0] }]
+  expect(ledger.previous(rebuilt)).toBeDefined()
+  ledger.record(rebuilt)
+  ledger.record(rebuilt)
+  ledger.begin()
+  expect(branchRow(kept[0].shop)).toBeDefined()
+  expect(branchRow(retired[0].shop)).toBeUndefined()
+  expect(retired[0].shop.profit).toBe(1)
+})
+
+it('invalidates both trends together only on a change, including absent to zero', () => {
+  const ledger = new BranchLedger()
+  const shop = branch(0).shop
+  const list = [{ shop } as Branch]
+  const group = ledger.record(list)
+  ledger.begin()
+  branchFacts.updateTrends(shop)
+  expect(group.changed).toBe(ledger.generation)
+  expect(branchFacts.earningsTrend(shop)).toBe(0)
+  expect(branchFacts.turnoverTrend(shop)).toBe(0)
+  ledger.record(list)
+  branchFacts.setRevenue(shop, 10)
+  ledger.begin()
+  branchFacts.updateTrends(shop)
+  expect(group.changed).toBe(ledger.generation)
+  expect(branchFacts.turnoverTrend(shop)).toBe(1.5)
+  ledger.record(list)
+  branchFacts.setRevenue(shop, 0)
+  branchFacts.setTurnoverTrend(shop, 0)
+  ledger.begin()
+  branchFacts.updateTrends(shop)
+  expect(group.changed).not.toBe(ledger.generation)
+})
