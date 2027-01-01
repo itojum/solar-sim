@@ -82,6 +82,9 @@ export const hulls = [
     dry: 840,
   },
 ] as const
+export function linerHold(passengers: number) {
+  return { maxMass: passengers * 0.04, maxVolume: passengers * 0.06 }
+}
 type Hold = Pick<Freighter, 'maxMass' | 'maxVolume'>
 function largest(f: Faction) {
   const level = f.tech.shipbuilding ?? 1

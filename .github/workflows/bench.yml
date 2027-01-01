@@ -14,7 +14,7 @@ on:
         description: 成果物内のファイル名（例 seed0-950.json.gz、再開は90日暖機後360日、yearsとseedsは無視）
         type: string
       scans:
-        description: 候補走査の診断（TSの短期比較用、時間は参考値）
+        description: 候補走査と交易便・移住の一致率（TSの短期比較用、時間は参考値）
         type: boolean
         default: false
       aa:

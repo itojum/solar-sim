@@ -1,3 +1,5 @@
+import { settleParcels } from './commerce'
+import { cancelOrders, restockOrders } from './recall'
 import { baseIndex, regionKey } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import { shipGroups, shipIds } from './shipIds'
@@ -77,8 +79,9 @@ export function reservedBeds(
     if (sailing && ship.originId && ship.berths)
       sailing[ship.originId] = (sailing[ship.originId] ?? 0) + ship.berths
     // Guests occupy a bed at the host and retain a place at home.
-    if (ship.originId && ship.travel !== 'migration')
-      beds[ship.originId] = (beds[ship.originId] ?? 0) + ship.passengers
+    const residence = ship.passengerHomeId ?? ship.originId
+    if (residence && ship.travel !== 'migration')
+      beds[residence] = (beds[residence] ?? 0) + ship.passengers
     if (ship.targetId && ship.route && ship.travel !== 'return') {
       beds[ship.targetId] = (beds[ship.targetId] ?? 0) + ship.passengers
       if (inbound && ship.travel === 'migration')
@@ -330,7 +333,8 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
     const route = s.route
     if (route && route.depart < w.day && w.day < route.arrive) continue
     const target = w.bases[s.targetId!],
-      home = w.bases[s.originId!]
+      port = w.bases[s.originId!],
+      home = w.bases[s.passengerHomeId ?? s.originId!]
     if (!route) {
       if (s.evacuation) {
         // This also releases old saves waiting for an unfundable return.
@@ -348,10 +352,17 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       if (
         !s.evacuation &&
         s.travel !== 'return' &&
-        (home.blockade ||
+        (port.blockade || port.ownerId !== s.ownerId ||
+          (s.passengerHomeId && (port.status === 'abandoned' || port.status === 'evacuating')) ||
+          home.blockade ||
           home.ownerId !== s.ownerId ||
           !admits(w, s.ownerId, target, s.travel))
       ) {
+        if (s.parcels?.length) {
+          cancelOrders(w, s, port)
+          restockOrders(port, s)
+          delete s.parcels
+        }
         disembark(w, s, home)
       }
       continue
@@ -378,6 +389,8 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       )
       continue
     }
+    // Resolve the invoice with the original leg, even if passengers must return.
+    if (s.parcels?.length) settleParcels(w, s, true)
     delete s.route
     if (!canLand(w, s, target, s.travel)) {
       record(

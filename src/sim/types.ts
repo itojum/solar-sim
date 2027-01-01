@@ -466,6 +466,8 @@ export type Ship = {
   stayUntil?: number
   returnRoute?: Route
   originId?: Id
+  // Residence before a surface connection to a different boarding port.
+  passengerHomeId?: Id
   returning?: boolean
   trade?: boolean
   unmanned?: boolean

@@ -8,6 +8,7 @@
 
 - [サービスの一括処理と必要人員](service-batches.md)
 - [欠員と操業上の不足の区別](funded-vacancies.md)
+- [民間移住船の製品混載と別港乗船](mixed-passages.md)
 - [自然離職・採用枠・基本給の周期（#475）](labor-plan.md)
 - [通常フレームから区画と貸付の明細を外す（#452）](live-ledgers.md)
 

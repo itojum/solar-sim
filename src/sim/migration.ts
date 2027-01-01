@@ -232,7 +232,7 @@ export function migrate(w: World) {
     if (!s) continue
     if (!s.travel) continue
     if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
-    if (s.travel !== 'migration') reserve(s.originId, s.passengers)
+    if (s.travel !== 'migration') reserve(s.passengerHomeId ?? s.originId, s.passengers)
   }
   if (engine?.world) return migrateLedger(engine.world, w, grouped, reserved)
   for (const group of grouped.values()) {
@@ -251,6 +251,12 @@ export function migrate(w: World) {
         b.crisis - a.crisis ||
         b.score - a.score,
     )
+    // Preserve score order while removing exhausted hosts. An emergency
+    // may still use shelter even after every job has been filled.
+    const vacancies = new Set(sites.filter(s => !s.crisis && s.beds >= 1))
+    const refuges = sites.some(s => s.crisis)
+      ? new Set(sites.filter(s => !s.crisis && (s.beds >= 1 || s.shelter > 0)))
+      : undefined
     const changed = new Set<Base>()
     for (const source of sites) {
       const a = source.b
@@ -258,11 +264,12 @@ export function migrate(w: World) {
       let best: Site | undefined,
         utility = 0,
         rescue = 0
-      for (const target of sites) {
+      const destinations = source.crisis ? refuges! : vacancies
+      let reviewed = 0
+      for (const target of destinations) {
         // A refuge can be preferable even when its wage premium is lower.
         const ceiling = target.score - source.score - 2
-        if (target.crisis || (!source.crisis && ceiling <= utility)) break
-        if (target.beds < 1 && !(source.crisis && target.shelter)) continue
+        if (!source.crisis && ceiling <= utility) break
         const access = crossBorder(w, a, target.b, target.invitation)
         const gain = access * (ceiling - (1 - access) * 6)
         // Prefer a large, reachable refuge to a pay premium at a site
@@ -282,6 +289,9 @@ export function migrate(w: World) {
           best = target
           rescue = safe
         }
+        // Count reachable offers only. A closed border cannot crowd out
+        // a lower-ranked domestic destination. Refuges are never capped.
+        if (!source.crisis && access && ++reviewed === 8) break
       }
       if (!best) continue
       const hiring = Math.max(0, best.invitation - source.invitation)
@@ -306,6 +316,10 @@ export function migrate(w: World) {
       )
       best.beds = Math.max(0, best.beds - n)
       best.shelter = Math.max(0, best.shelter - n)
+      if (best.beds < 1) {
+        vacancies.delete(best)
+        if (!best.shelter) refuges?.delete(best)
+      }
     }
     for (const b of changed) residentsChanged(b, w.factions[b.ownerId])
   }
