@@ -7,6 +7,10 @@ run-name: Bench ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || in
 on:
   workflow_dispatch:
     inputs:
+      aa:
+        description: A/A測定（baseとbranchは同一SHA、worker専用）
+        type: boolean
+        default: false
       base:
         description: 比較元のブランチまたはコミットSHA
         default: main
@@ -80,6 +84,7 @@ jobs:
         id: diff
         shell: bash
         env:
+          AA: ${{ inputs.aa }}
           MODE: ${{ inputs.mode }}
           YEARS: ${{ inputs.years }}
           ALLOW_CHANGES: ${{ inputs.allow_changes }}
@@ -106,7 +111,13 @@ jobs:
           files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
             src/sim 'src/worker/monthly*.ts' src/data src/orbit src/wasm scripts/zig.mjs 'tsconfig*.json' package.json package-lock.json .nvmrc \
             ':(exclude)*.test.*' ':(exclude)*.md')
-          if [[ -z "$files" && "$ZIG" != true && "$MODE" != parallel && "$MODE" != memory ]]; then
+          if [[ "$AA" = true ]]; then
+            if [[ "$BASE_SHA" != "$HEAD_SHA" || "$MODE" != worker || "$ZIG" = true || "$ALLOW_CHANGES" = true ]]; then
+              echo "::error::A/Aは同一SHA、worker、経済一致必須です"
+              exit 1
+            fi
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$files" && "$ZIG" != true && "$MODE" != parallel && "$MODE" != memory ]]; then
             echo "計算コードと設定に差がないため、計測を省略しました。" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -178,6 +189,7 @@ jobs:
           BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
+          AA: ${{ inputs.aa }}
           MODE: ${{ inputs.mode }}
           BRIEF: ${{ needs.changes.outputs.brief }}
           ALLOW_CHANGES: ${{ inputs.allow_changes }}
@@ -195,7 +207,8 @@ jobs:
               report=bench-report.md
             fi
           fi
-          if [[ "$RESIDENT" != true && "$WASM" != true ]]; then options+=(--mode "$MODE"); fi
+          if [[ "$RESIDENT" != true && "$WASM" != true ]]; then options+=(--mode "$MODE" --pairs bench-pairs.json); fi
+          if [[ "$AA" = true ]]; then options+=(--aa); fi
           if [ "$ALLOW_CHANGES" = true ]; then options+=(--allow-changes); fi
           if [ "$RESIDENT" = true ]; then options+=(--resident); fi
           if [ "$WASM" = true ]; then options+=(--wasm); fi
@@ -205,6 +218,12 @@ jobs:
             node scripts/bench.mjs --base bench/base --head bench/head \
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
           } | tee "$report"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && !inputs.wasm && !inputs.resident && !inputs.closed && !inputs.market_replay }}
+        with:
+          name: bench-pairs-${{ matrix.seeds }}
+          path: bench-pairs.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.years == '200' && needs.changes.outputs.brief != 'true' }}
         with:
