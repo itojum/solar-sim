@@ -269,7 +269,7 @@ export type Base = {
   supplyOrders?: number[]
   labor?: {
     settledDay?: number
-    distressed?: boolean
+    emergencyReasons?: number
     switches?: number
     searching?: number
     growers?: number

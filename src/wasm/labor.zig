@@ -318,7 +318,11 @@ fn transfer(bids: []*Bid) f64 {
         const threshold = b.row.wage * 1.08;
         if (dest <= i or bids[dest].row.wage <= threshold) break;
         const redundant = @max(0, b.retained - b.row.openings) / b.retained;
-        const mobile = b.retained * (0.008 + 0.032 * redundant) * (1 - 0.03 * b.row.reputation) + @max(0, b.row.mobility);
+        const rate = if (std.math.isFinite(b.row.quota))
+            (0.024 + 0.096 * redundant) / 12
+        else
+            0.008 + 0.032 * redundant;
+        const mobile = b.retained * rate * (1 - 0.03 * b.row.reputation) + @max(0, b.row.mobility);
         var seekers = @floor(mobile);
         b.result.mobility = mobile - seekers;
         while (seekers > 0 and dest > i) {
@@ -561,7 +565,12 @@ fn quotePay(h: *const Conditions, w: *const Workplace, r: *Offer) f64 {
         const alternative = 1.25 * h.payroll / m.employed;
         target += shortage * gap * @max(0, @min(affordable, alternative) - target);
     }
-    const speed = if (target > r.wage) 0.28 + 0.25 * bidding else 0.21;
+    var speed = if (target > r.wage) 0.28 + 0.25 * bidding else 0.21;
+    if (std.math.isFinite(r.quota) and r.hourly == 0 and target > r.wage and
+        r.prior > 0 and shortage > 0 and w.profit > 0 and w.earnings > 0 and w.arrears == 0)
+    {
+        speed *= 2 - speed;
+    }
     r.wage = if (m.force == 0) 0 else if (r.wage != 0) r.wage + speed * (target - r.wage) else target;
     if (r.hourly > 0) r.wage = r.hourly * r.hours;
     if (w.wage_budget >= 0) r.wage = @min(r.wage, w.wage_budget);
@@ -601,14 +610,21 @@ fn planPositions(h: *const Conditions, w: *const Workplace, r: *Offer) f64 {
 
 fn limitGrowth(h: *const Conditions, w: *const Workplace, r: *Offer) void {
     const old = w.offer.wage;
-    if (w.limit_growth == 0 or r.prior <= 0 or old <= 0 or r.wage == 0 or r.openings <= 0) return;
-    const payroll = r.prior * old;
+    const limits: u8 = @intFromFloat(w.limit_growth);
+    if (limits == 0 or r.prior <= 0 or r.wage == 0 or r.openings <= 0) return;
     const free = @max(0, w.reserves - w.arrears - w.customer_funds - w.merchant_due - w.advanced);
-    const available = if (w.contracted != 0) w.sales * (1 - h.supplies) - w.client_cost else w.sales;
-    const cushion = if (w.contracted != 0) @max(0, free - payroll) else free;
-    const budget = @max(payroll, @max(0, available) + w.subsidy + cushion / 3);
-    if (r.wage > old) r.wage = @min(r.wage, budget / r.prior);
-    if (r.openings > r.prior) r.openings = @min(r.openings, @max(r.prior, @floor(budget / r.wage)));
+    if (limits & 1 != 0 and old > 0) {
+        const payroll = r.prior * old;
+        const available = if (w.contracted != 0) w.sales * (1 - h.supplies) - w.client_cost else w.sales;
+        const cushion = if (w.contracted != 0) @max(0, free - payroll) else free;
+        const budget = @max(payroll, @max(0, available) + w.subsidy + cushion / 3);
+        if (r.wage > old) r.wage = @min(r.wage, budget / r.prior);
+        if (r.openings > r.prior) r.openings = @min(r.openings, @max(r.prior, @floor(budget / r.wage)));
+    }
+    if (limits & 2 != 0 and r.openings > r.prior and r.wage > 0) {
+        const headroom = @max(0, @min(w.profit, w.earnings) + free / 3);
+        r.openings = @min(r.openings, r.prior + @floor(headroom / r.wage));
+    }
 }
 
 const quote_header = @sizeOf(Conditions) / @sizeOf(f64);

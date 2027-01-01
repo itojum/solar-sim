@@ -2,6 +2,14 @@ import type { Business } from './types'
 
 export type LaborReview = { day: number; emergency: boolean }
 
+// Three reviews per year at the starting site count, distributed across 12 closes.
+// The undated opening calibration retains the historical per-review rate.
+export function mobilityRate(redundant: number, planned: boolean) {
+  return planned
+    ? (0.024 + 0.096 * redundant) / 12
+    : 0.008 + 0.032 * redundant
+}
+
 // A negative quota asks the auction to set this quarter's hiring budget.
 export function preparePlan(x: Business, review?: LaborReview) {
   if (!review || x.state === '閉鎖') {

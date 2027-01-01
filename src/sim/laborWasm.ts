@@ -352,7 +352,10 @@ export function quoteRow(
     Number(contracted),
     x.clientCost ?? 0,
     x.subsidy ?? 0,
-    Number(!school && !x.newHire && sales !== undefined),
+    // Bits 0 and 1 select the sales and industrial expansion limits.
+    x.newHire || school
+      ? 0
+      : Number(sales !== undefined) | (industrial && x.laborPlan ? 2 : 0),
   )
 }
 

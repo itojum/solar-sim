@@ -347,3 +347,30 @@ it('requires a current relief margin to finance a desk in a ruined city', () => 
   expect(x.turnaround?.kind).toBe('新規参入')
   expect(b.merchants).toBe(0)
 })
+
+it('budgets net expansion from surplus without drawing down protected funds', () => {
+  const { x } = setup()
+  Object.assign(x, {
+    openings: 50,
+    wage: 10,
+    newHire: false,
+    reserves: 130,
+    customerFunds: 30,
+    merchantDue: 20,
+    advanced: 10,
+    arrears: 10,
+  })
+  // 60 free, of which 20 can support this month. Losses absorb half.
+  limitPayrollGrowth(x, 10, 10, false, 1000, -10)
+  expect(x.openings).toBe(11)
+  x.openings = 50
+  limitPayrollGrowth(x, 10, 10, false, 1000, -30)
+  expect(x.openings).toBe(10)
+  expect(x.reserves).toBe(130)
+  expect(x.arrears).toBe(10)
+  expect(x.wage).toBe(10)
+  x.openings = 50
+  x.newHire = true
+  limitPayrollGrowth(x, 10, 10, false, 1000, -30)
+  expect(x.openings).toBe(50)
+})

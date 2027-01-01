@@ -36,7 +36,6 @@ import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
-import { needsEmergencyReview } from './rotation'
 import { regionalBooks } from './regionalBooks'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
@@ -669,7 +668,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     if (!trained) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
     // Keep the calibrated opening accounts independent of the playable calendar.
     if (rehearsal) recruit(b, automation, w.companies)
-    else settleEmployment(b, automation, w.companies, w.day, needsEmergencyReview(b, w.day))
+    else settleEmployment(b, automation, w.companies, w.day)
   }
   let equipmentLimits: Map<Base, number> | undefined
   if (districts && engine?.world) {
