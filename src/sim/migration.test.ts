@@ -156,6 +156,29 @@ it('allows an international move for better living conditions at identical wages
   expect(b.demography!.incoming).toBeGreaterThan(0)
 })
 
+function competingHosts() {
+  const { w, a, b } = fixture()
+  for (let i = 0; i < 8; i++) {
+    const host = structuredClone(b)
+    host.id = 'b' + (100 + i)
+    w.bases[host.id] = host
+  }
+  // The domestic town is ninth by score, but would win on border access.
+  b.ownerId = a.ownerId
+  b.unrest = 1
+  return { w, a, b }
+}
+
+it('stops after eight reachable towns but does not charge closed borders against this limit', () => {
+  const { w, a, b } = competingHosts()
+  const closed = structuredClone(w)
+  closed.relations[relationKey(a.ownerId, w.bases.b100.ownerId)] = -100
+  migrate(w)
+  expect(a.demography!.groundMove?.to).toBe('b100')
+  migrate(closed)
+  expect(closed.bases[a.id].demography!.groundMove?.to).toBe(b.id)
+})
+
 function shortage() {
   const { w, a, b } = fixture()
   a.basicCoverage = 0
@@ -235,7 +258,7 @@ it('settles Zig migration in one ledger, preserving border rules, booked beds an
   const { setEngine } = await import('../wasm/engine')
   const e = testEngine()
   onTestFinished(() => setEngine(undefined))
-  for (const setup of [fixture, shortage]) {
+  for (const setup of [fixture, shortage, competingHosts]) {
     setEngine(undefined)
     const { w, a, b } = setup()
     if (setup === shortage)
