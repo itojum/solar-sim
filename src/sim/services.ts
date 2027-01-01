@@ -330,6 +330,26 @@ function licenseLimit(b: Base, name: Service) {
   if (name !== '教育・職業訓練') return Infinity
   return b.academy?.researchers ? (b.academy.spent ?? 0) : 0
 }
+// Only the excess household queue can share a lesson or transaction batch.
+// Reserve ordinary capacity for established work and external sales.
+function batchWork(b: Base, name: Service, m: ServiceMarket[Service]) {
+  const individual = 1.5 * m.served
+  if (
+    b.openingContracts ||
+    b.stock.energy <= 0 ||
+    !m.served ||
+    m.orders <= individual ||
+    (name !== '教育・職業訓練' && name !== '情報通信' && name !== '商業・生活支援')
+  ) return
+  const boost = Math.min(1, toolsAt(b, name)) * (1 - b.damage) * (b.maintenancePaid ?? 1)
+  if (!(boost > 0)) return
+  return {
+    base: individual * m.price + m.remoteIncome + (m.clients?.sales ?? 0),
+    limit: (m.orders - individual) * m.price,
+    boost,
+  }
+}
+
 export function serviceWork(
   b: Base,
   name: Service,
@@ -353,8 +373,16 @@ export function serviceWork(
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
-  const output = visitOutput(b, name, price, m?.quality ?? 1, hours)
-  return { demand, output, wageBudget: output * (1 - supplies) }
+  const normal = Math.max(1e-9, price * visits(b, name, m?.quality ?? 1, hours))
+  const batch = m && batchWork(b, name, m)
+  let output = normal
+  if (batch && demand > batch.base) {
+    const extra = Math.min(batch.limit, demand - batch.base)
+    const work = demand - extra + extra / (1 + batch.boost)
+    output *= demand / work
+  }
+  // A temporary queue must not increase the standing wage commitment.
+  return { demand, output, wageBudget: normal * (1 - supplies) }
 }
 function visitOutput(
   b: Base,
@@ -363,7 +391,16 @@ function visitOutput(
   quality: number,
   hours: number,
 ) {
-  return Math.max(1e-9, price * visits(b, name, quality, hours))
+  const normal = Math.max(1e-9, price * visits(b, name, quality, hours))
+  const batch = batchWork(b, name, b.serviceMarket![name])
+  if (!batch) return normal
+  const x = b.businesses?.[name]
+  const staff = Math.min(x?.workers ?? 0, x?.trainedLimit ?? Infinity)
+  if (!staff) return normal
+  // Invert the hiring calculation. The bonus stops at the end of the queue.
+  const work = Math.max(0, staff * normal - batch.base)
+  const grouped = Math.min(work, batch.limit / (1 + batch.boost))
+  return normal + (grouped * batch.boost) / staff
 }
 
 function allocate(b: Base) {

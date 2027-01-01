@@ -212,3 +212,56 @@ it('matches domestic capacity and provider cash across all eight services in Was
       expect(b.businesses![name]).toEqual(ref.businesses![name])
   }
 })
+
+it('shares equipment on excess local bookings in both hiring and actual supply', () => {
+  const b = staffed()
+  const name = '教育・職業訓練'
+  const x = b.businesses![name]
+  const m = b.serviceMarket![name]
+  b.stock.energy = 100
+  b.damage = 0
+  b.maintenancePaid = 1
+  b.equipment![name].tools = 2
+  b.equipment![name].procedures = 1
+  delete b.plots?.[name]
+  Object.assign(x, { hours: 40, state: '稼働', strike: 0, trainedLimit: undefined })
+  Object.assign(m, { price: 1, remoteIncome: 0, clients: undefined, served: 100, orders: 150 })
+  const plan = () => serviceWork(b, name, b.labor!.reference, 40)
+  const normal = plan()
+  // 150 ordinary visits and 100 grouped visits need 200 visits of work.
+  m.orders = 250
+  const grouped = plan()
+  expect(grouped.demand).toBe(250)
+  expect(grouped.demand / grouped.output).toBeCloseTo(200 / normal.output)
+  expect(grouped.wageBudget).toBe(normal.wageBudget)
+  m.remoteIncome = 50
+  expect(plan().demand / plan().output).toBeCloseTo(250 / normal.output)
+  m.remoteIncome = 0
+  b.maintenancePaid = 0
+  expect(plan().output).toBe(normal.output)
+  b.maintenancePaid = 1
+  b.stock.energy = 0
+  expect(plan().output).toBe(normal.output)
+  b.stock.energy = 100
+  const capacity = (workers: number) => {
+    m.served = 100
+    x.workers = workers
+    networkServices([b])
+    return m.capacity
+  }
+  expect(capacity(0)).toBe(0)
+  expect(capacity(100 / normal.output)).toBeCloseTo(100)
+  expect(capacity(200 / normal.output)).toBeCloseTo(250)
+  expect(capacity(225 / normal.output)).toBeCloseTo(275)
+})
+
+it('keeps individual care appointments independent of queue size', () => {
+  const b = staffed()
+  for (const name of ['医療', '保育', '介護'] as const) {
+    const m = b.serviceMarket![name]
+    m.served = m.orders = 100
+    const normal = serviceWork(b, name, 1, 40)
+    m.orders = 400
+    expect(serviceWork(b, name, 1, 40).output).toBe(normal.output)
+  }
+})
