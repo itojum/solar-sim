@@ -291,7 +291,7 @@ export function migrate(w: World) {
         }
         // Count reachable offers only. A closed border cannot crowd out
         // a lower-ranked domestic destination. Refuges are never capped.
-        if (!source.crisis && access && ++reviewed === 16) break
+        if (!source.crisis && access && ++reviewed === 8) break
       }
       if (!best) continue
       const hiring = Math.max(0, best.invitation - source.invitation)

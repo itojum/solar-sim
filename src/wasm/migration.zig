@@ -151,7 +151,7 @@ fn route(sites: []Site, order: []f64, borders: Borders, book: Residents) void {
             }
             if (a.crisis == 0 and access != 0) {
                 reviewed += 1;
-                if (reviewed == 16) break;
+                if (reviewed == 8) break;
             }
         }
         const target = best orelse continue;
