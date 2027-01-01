@@ -1,5 +1,7 @@
 # 月次計算のSoA化と非同期化の計画
 
+> [性能改善の再評価](performance-review.md) により、追加移行は保留。以下は従来の計画と調査記録。
+
 [計画一覧](README.md) · [課題 #452](https://github.com/itojum/solar-sim/issues/452) · [第8段階の調査](../investigations/monthly-soa.md)
 
 ## 出発点と目的
