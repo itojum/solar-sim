@@ -117,7 +117,7 @@ import {
   marginalCost,
   outboundLabor,
 } from './haul'
-import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
+import { hulls, linerHold, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
 import { bookSale, withDealFeed } from './accounts'
 import { empty, resources, YEAR, START_DAY } from './core'
@@ -1449,8 +1449,7 @@ function joinVoyage(
     const r = ship.route!
     // One sealed lot per passenger ship. No extra hull or return voyage.
     const h = liner ? {
-      mass: 0, volume: 0, maxMass: ship.passengers * 0.04,
-      maxVolume: ship.passengers * 0.06, engine: ship.engine,
+      mass: 0, volume: 0, ...linerHold(ship.passengers), engine: ship.engine,
       hullMass: undefined, service: undefined,
     } : ship.freighter!
     let quantity: number, mass: number, volume: number

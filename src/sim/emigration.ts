@@ -1,6 +1,8 @@
 import { rankHosts, remoteSettlements, type Host } from './migrationCandidates'
 import { askPrice, bidPrice, open, stock, surplus } from './portQuotes'
+import { linerHold } from './freighter'
 import { products } from './products'
+import { tariff } from './tariff'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources, START_DAY } from './core'
 import { usableCapacity } from './habitat'
@@ -62,13 +64,24 @@ const margin = 1.1
 
 // Only a timetable signal. The market rechecks actual demand, customs,
 // credit, export controls, payload and marginal costs at loading.
-function parcelProspect(port: Base, host: Base) {
-  if (!open(port) || !open(host)) return false
-  for (let i = 5; i < products.length; i++)
-    if (stock(host, i) < host.plant.target[i] &&
-        surplus(port, i) > 0 && askPrice(port, i) < bidPrice(host, i))
-      return true
-  return false
+const transferEnergy = 0.01
+function parcelProspect(w: World, port: Base, host: Base, n: number) {
+  if (!open(port) || !open(host)) return 0
+  const hold = linerHold(n)
+  let best = 0
+  for (let i = 5; i < products.length; i++) {
+    const gap = host.plant.target[i] - stock(host, i)
+    if (!(gap > 0)) continue
+    const available = Math.min(gap, surplus(port, i))
+    if (!(available > 0)) continue
+    const ask = askPrice(port, i)
+    const bid = bidPrice(host, i)
+    if (!(bid > ask)) continue
+    const units = Math.min(available, hold.maxMass / products[i].mass, hold.maxVolume / products[i].volume)
+    const net = bid / (1 + tariff(w, port.ownerId, host.ownerId, i)) - ask
+    if (units * net > best) best = units * net
+  }
+  return best
 }
 
 // How many newcomers a town can take in within a year. Vacant jobs allow
@@ -177,7 +190,7 @@ function voyage(
   )
   const stores = combine(out, back)
   // Surface transfer and baggage handling, charged with the through fare.
-  if (connection) stores.energy += n * 0.01
+  if (connection) stores.energy += n * transferEnergy
   const quote = quoteStores(w, f.id, stores, 0, 0, [], b)
   if (!quote) return
   const worn = 1 / voyages + (2 * (route.arrive - route.depart)) / service
@@ -408,9 +421,14 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       tries++
       // Leave at least one day for the feeder and let the next monthly
       // market book parcels before departure. Retain the 60-day outer limit.
-      const localCargo = x.seats >= smallestParty && parcelProspect(b, h.b)
-      const port = alternative && (x.seats < smallestParty ||
-        (!localCargo && parcelProspect(alternative, h.b))) ? alternative : b
+      const n = Math.min(party, Math.floor(x.seats))
+      const localCargo = n >= smallestParty ? parcelProspect(w, b, h.b, n) : 0
+      let port = b
+      if (alternative && alternative.liners!.seats >= n) {
+        const extra = n * transferEnergy * alternative.plant!.price[resources.indexOf('energy')]
+        if (n < smallestParty || parcelProspect(w, alternative, h.b, n) > localCargo + extra)
+          port = alternative
+      }
       const operator = port.liners!
       const start = port === b && !localCargo ? w :
         { day: w.day + 30 - (w.day - START_DAY) % 30 }

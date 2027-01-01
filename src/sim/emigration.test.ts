@@ -136,7 +136,9 @@ describe('passenger lines to other worlds', () => {
     const start = host.population
     const saved: World = JSON.parse(JSON.stringify(w))
     for (const world of [w, saved]) {
-      for (let i = 0; i < 4; i++) {
+      const arrival = Math.max(...travellers(world).map(t => t.route!.arrive))
+      expect(arrival - world.day).toBeLessThanOrEqual(64)
+      while (world.day < arrival) {
         world.day++
         advanceTravel(world)
       }
@@ -165,6 +167,7 @@ describe('passenger lines to other worlds', () => {
       ship.route!.to,
       ship.route!.depart,
     ].join('/')
+    w.day = ship.route!.depart
     ship.route!.arrive = w.day + 9
     ship.failureDay = w.day += 2
     checkVoyages(w)
