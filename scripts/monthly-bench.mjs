@@ -59,6 +59,7 @@ async function connect(sim, bundle, counts) {
   })
   return {
     controller,
+    worker,
     get invalidPacket() { return invalidPacket },
     get stopped() {
       return !!termination
@@ -110,6 +111,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
     }
   }
   try {
+    if (observe?.begin) await observe.begin(session?.worker)
     let cpu = process.cpuUsage(),
       thread = process.threadCpuUsage(),
       start = performance.now()
@@ -127,9 +129,11 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
     for (let day = 0; day < days; day++) {
       const slot = day % 30
       const before = observe && slot === 29 && process.cpuUsage()
+      const startClosing = before && observe.monthEnd && performance.now()
       if (controller) controller.advance(slot, slot === 29 ? close : runDay)
       else runDay()
       if (before) {
+        if (observe.monthEnd) observe.monthEnd(performance.now() - startClosing)
         const cost = process.cpuUsage(before)
         peakClosingUs = Math.max(peakClosingUs, cost.user + cost.system)
       }
@@ -139,7 +143,8 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
         pause()
         if (controller && slot === 29) economy.push(metrics(world, sim.businessState))
         if (closing) observe.closing()
-        if (sample) observe.sample(cpuUs, peakClosingUs)
+        if (sample && observe.interval) await observe.interval(day + 1, { cpuUs, progressUs, wallUs, missed: counts.missed })
+        else if (sample) observe.sample(cpuUs, peakClosingUs)
         cpu = process.cpuUsage()
         thread = process.threadCpuUsage()
         start = performance.now()
