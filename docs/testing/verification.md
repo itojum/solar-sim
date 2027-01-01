@@ -123,6 +123,8 @@ CIの両ジョブとBenchは、実行するワークフローの版に含まれ�
 
 ### 計算時間（GitHub Actionsの`Bench`）
 
+[同一版測定・試行記録と局所診断](performance.md) も参照。
+
 手元やAgentの環境は性能がまちまちなので、計算時間の比較はGitHub Actionsで行う（`.github/workflows/bench.yml`）。GitHubのランナーもCPUは毎回変わるため、秒数を過去の実行と比べない。**同じマシンで測った比較元とブランチの差だけを使う。**
 
 通常の比較では、2版の `src/sim/`、`src/worker/monthly*.ts`、`src/data/`、`src/orbit/`、`src/wasm/`、`scripts/zig.mjs`（`*.test.*` と Markdown を除く）、`tsconfig*.json`、`package.json`、`package-lock.json`、`.nvmrc` に差がない場合は起動しない。画面や文書だけの変更、両版に共通の計測スクリプトだけの変更がこれに当たる。手動で起動した場合も、まず `changes` が両端のコミットを比較する。対象に差がなければ実行概要に理由を残し、10年・200年とも計測ジョブを省略する。差があれば判定時のコミットに固定して計測する。 エンジンを切り替える比較では、同じコミットでも計算方式に差があるため計測する。
@@ -138,6 +140,7 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 |---|---|---|
 | `base` | 比較元のブランチまたは完全なコミットSHA。機能追加と最適化を分けて測るときは最適化直前の版を指定 | `main` |
 | `branch` | 比較対象のブランチ | なし（必須） |
+| `aa` | 同一SHA、同一worker方式でばらつきを測る。差分なしでも実行する | false |
 | `mode` | TSの比較方式。下表から1つ選ぶ | `worker` |
 | `allow_changes` | 意図した経済モデル変更に限り、月別指標と最終世界の差を報告して続行（worker・syncのみ） | false |
 | `seeds` | シード。カンマ区切りで4つまでにする | `2026,0,1,3` |

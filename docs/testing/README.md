@@ -4,3 +4,4 @@
 
 - [長期検証](verification.md)
 - [Zig版の起動と検証](zig-wasm.md)
+- [性能改善の評価と再計測](performance.md)

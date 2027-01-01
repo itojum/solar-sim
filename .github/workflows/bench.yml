@@ -2,7 +2,7 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/testing/verification.md を参照。
-run-name: Bench ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || inputs.closed && 'closed' || inputs.market_replay && 'market_replay' || inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench ${{ inputs.aa && 'A/A' || '' }} ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || inputs.closed && 'closed' || inputs.market_replay && 'market_replay' || inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
 
 on:
   workflow_dispatch:

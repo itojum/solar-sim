@@ -1,3 +1,4 @@
+import { summarize } from './bench-repeat.mjs'
 import { environment, records } from './bench-pairs.mjs'
 import { conditions, configureMemory, schedule } from './bench-conditions.mjs'
 import { execFileSync } from 'node:child_process'
@@ -254,6 +255,8 @@ async function main() {
   const root = fileURLToPath(new URL('..', import.meta.url))
   if (values.aa && (!values.pairs || allowChanges || mode !== 'worker'))
     throw Error('A/Aは経済一致必須のworkerで--pairsと併用')
+  if (values.pairs && values.output && resolve(values.pairs) === resolve(values.output))
+    throw Error('--pairs と --output には別の保存先を指定')
   if (values.pairs && zig) throw Error('--pairs はTS比較専用')
   const env = values.pairs && environment(values.base, values.head, root)
   if (values.aa && env.revisions[0] !== env.revisions[1]) throw Error('A/Aは同一SHA専用')
@@ -332,7 +335,7 @@ async function main() {
       const data = records(rows, { rounds, days, years, mode, warmup, allowChanges,
         aa: !!values.aa, together: !!values.together }, env)
       await writeFile(values.pairs, JSON.stringify(data, null, 2))
-      if (values.aa) console.log('A/A 同一版の測定。速度改善の判定対象外。')
+      console.log(summarize([data]))
     }
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
