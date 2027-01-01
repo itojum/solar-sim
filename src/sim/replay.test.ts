@@ -160,7 +160,7 @@ it('locates the first TS difference after grouping pre-production financing', ()
   // settlement. Allow only the observed first rounding difference here.
   if (diff) {
     expect(diff.elapsed).toBe(210)
-    expect(diff.path).toEqual(['factions', 'f0', 'bank', 'cash'])
+    expect(diff.path).toEqual(['factions', 'f0', 'bank', 'loans'])
     expect(diff.rngState.reference).toBe(diff.rngState.candidate)
     expect(
       Math.abs(Number(diff.reference) - Number(diff.candidate)),
