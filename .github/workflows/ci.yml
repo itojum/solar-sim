@@ -41,6 +41,7 @@ jobs:
       - run: npm run lint
       - run: node --test scripts/bench-stats.test.mjs
       - run: npm run test:zig
+      - run: node --test scripts/era-stats.test.mjs
       - run: npm run test:closed
       - run: npm run test:market-replay
       - run: npm run build
