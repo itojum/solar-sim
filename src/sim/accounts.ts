@@ -80,6 +80,7 @@ import {
 } from './dutyPolicy'
 import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
+import { regionalHiring, type RegionalHiring } from './regionalHiring'
 import { accumulateTraining, recruit, settleEmployment } from './labor'
 import { refresh } from './economy'
 import { reviewFactories } from './industrialPolicy'
@@ -662,13 +663,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     else prepareHouseholds(market, domestic, owner)
     return owner
   }
-  function prepareJobs(b: Base, owner: Faction, trained = false) {
+  function prepareJobs(b: Base, owner: Faction, region?: RegionalHiring, trained = false) {
     const automation = localTech(b, owner).automation
     if (!trained) regionalBooks?.current.jobs.due.add(b)
     if (!trained) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
     // Keep the calibrated opening accounts independent of the playable calendar.
     if (rehearsal) recruit(b, automation, w.companies)
-    else settleEmployment(b, automation, w.companies, w.day)
+    else settleEmployment(b, automation, w.companies, w.day, region)
   }
   let equipmentLimits: Map<Base, number> | undefined
   if (districts && engine?.world) {
@@ -677,8 +678,11 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
     const sitesInOrder = areas.flat()
     trainingMonth(engine.world, w, sitesInOrder, cycle)
-    for (const [i, sites] of areas.entries())
-      for (const b of sites) prepareJobs(b, owners[i], true)
+    for (const [i, sites] of areas.entries()) {
+      const d = districts.get(sites)
+      const region = d && !rehearsal ? regionalHiring(sites, d.market, w.day) : undefined
+      for (const b of sites) prepareJobs(b, owners[i], region, true)
+    }
     payWorkplaces(engine.world, w, areas)
     equipmentLimits = productionFinance(engine.world, w, sitesInOrder)
   }
@@ -698,8 +702,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
     if (!districts) prepareOrders(sites, d)
+    const region = !districts && d && !rehearsal ? regionalHiring(sites, market, w.day) : undefined
     if (!districts) for (const b of sites) {
-      prepareJobs(b, owner)
+      prepareJobs(b, owner, region)
       supplementWages(w, b)
       fundUntilPayment(b, owner)
       fundProcessing(b)

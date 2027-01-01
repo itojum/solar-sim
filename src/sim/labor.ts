@@ -2,6 +2,7 @@ import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
 import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
+import type { RegionalHiring } from './regionalHiring'
 import { reviewEmployment } from './smallEconomy'
 import { emergencyReasons } from './rotation'
 import { mobilityRate, preparePlan, type LaborReview } from './laborPlan'
@@ -490,13 +491,15 @@ function prospects(
   return best
 }
 
+type HiringReview = LaborReview & { region?: RegionalHiring }
+
 // Hold the last negotiated rates between reviews. Headcount and payroll
 // are current flows, never copy last month's disbursements or transfers.
 export function renewShifts(
   b: Base,
   automation: number,
   companies?: World['companies'],
-  review?: LaborReview,
+  review?: HiringReview,
 ) {
   const l = b.labor,
     books = b.businesses
@@ -567,18 +570,24 @@ export function settleEmployment(
   automation: number,
   companies: World['companies'] | undefined,
   day: number,
+  region?: RegionalHiring,
 ) {
   if (b.labor?.settledDay === day) return
   const reasons = emergencyReasons(b, day)
   const emergency = (reasons & ~(b.labor?.emergencyReasons ?? 0)) !== 0
+  const review = {
+    day,
+    emergency,
+    region: !reasons && region?.members.has(b) ? region : undefined,
+  }
   if (reviewEmployment(b, day, reasons))
-    recruit(b, automation, companies, { day, emergency })
-  else renewShifts(b, automation, companies, { day, emergency })
+    recruit(b, automation, companies, review)
+  else renewShifts(b, automation, companies, review)
   b.labor!.settledDay = day
   b.labor!.emergencyReasons = reasons
 }
 
-export function recruit(b: Base, automation: number, companies?: World['companies'], review?: LaborReview) {
+export function recruit(b: Base, automation: number, companies?: World['companies'], review?: HiringReview) {
   releasePlots(b)
   const force = workforce(b),
     books = (b.businesses ??= {})
@@ -603,10 +612,16 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   // A local glut of food should not erase the purchasing power of productivity gains.
   // When processed food sells out, its posted price is no longer a
   // purchasable wage benchmark. Keep the fixed statistical CPI unchanged.
-  const essentials = basket(b)
-  const benchmark = b.plant?.stock[31]
-    ? limits(consumerIndex(b) / 100, 0.5, 4)
-    : essentials
+  const region = review?.region
+  const market = region?.market ?? b
+  const essentials = region?.essentials ?? basket(market)
+  const benchmark = region?.benchmark ?? (market.plant?.stock[31]
+    ? limits(consumerIndex(market) / 100, 0.5, 4)
+    : essentials)
+  if (region?.market) {
+    region.essentials = essentials
+    region.benchmark = benchmark
+  }
   // When workers have alternatives, employers must share more of the
   // productivity gains from equipment in local use to retain trained staff.
   // Pay in alternative local jobs reflects equipment in use. Pass half
@@ -753,9 +768,10 @@ function prepareOffers(
   premium: number,
   companies?: World['companies'],
   manual?: Set<Business>,
-  review?: LaborReview,
+  review?: HiringReview,
 ) {
   const prev = b.labor
+  premium = review?.region?.premium ?? premium
   const method = (automation: number) =>
     (b.unmanned ? '無人・' : '') + efficiencyLabel(automation)
   let bids = offerRows.get(b)
