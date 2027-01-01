@@ -2,11 +2,21 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/testing/verification.md を参照。
-run-name: Bench ${{ inputs.aa && 'A/A' || '' }} ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || inputs.closed && 'closed' || inputs.market_replay && 'market_replay' || inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench ${{ inputs.aa && 'A/A' || '' }} ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || inputs.closed && 'closed' || inputs.market_replay && 'market_replay' || inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.save_file || format('{0}年、シード {1}', inputs.years, inputs.seeds) }}）
 
 on:
   workflow_dispatch:
     inputs:
+      save_run:
+        description: 再開用の bench-save 成果物を持つ実行ID（空欄なら新規開始）
+        type: string
+      save_file:
+        description: 成果物内のファイル名（例 seed0-950.json.gz、再開は90日暖機後360日、yearsとseedsは無視）
+        type: string
+      scans:
+        description: 候補走査の診断（TSの短期比較用、時間は参考値）
+        type: boolean
+        default: false
       aa:
         description: A/A測定（baseとbranchは同一SHA、worker専用）
         type: boolean
@@ -69,7 +79,7 @@ jobs:
     steps:
       - name: 診断は同一refのTS月次Worker単体に限定
         env:
-          VALID: ${{ inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.wasm && !inputs.resident && !inputs.market_replay && !inputs.closed && !inputs.allow_changes }}
+          VALID: ${{ !inputs.save_run && !inputs.save_file && !inputs.scans && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.wasm && !inputs.resident && !inputs.market_replay && !inputs.closed && !inputs.allow_changes }}
           SEEDS: ${{ inputs.seeds }}
         run: |
           if [[ "$VALID" != true || ! "$SEEDS" =~ ^[0-9]+(,[0-9]+){0,3}$ ]]; then exit 1; fi
@@ -123,10 +133,23 @@ jobs:
           MODE: ${{ inputs.mode }}
           YEARS: ${{ inputs.years }}
           ALLOW_CHANGES: ${{ inputs.allow_changes }}
+          SAVE_RUN: ${{ inputs.save_run }}
+          SAVE_FILE: ${{ inputs.save_file }}
+          SCANS: ${{ inputs.scans }}
           BASE_SHA: ${{ steps.base.outputs.commit }}
           HEAD_SHA: ${{ steps.head.outputs.commit }}
           ZIG: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
+          if [[ -n "$SAVE_RUN$SAVE_FILE" ]]; then
+            if [[ ! "$SAVE_RUN" =~ ^[0-9]+$ || ! "$SAVE_FILE" =~ ^[a-zA-Z0-9_-]+[.]json([.]gz)?$ ]]; then
+              echo "::error::save_runとsave_fileを指定してください"
+              exit 1
+            fi
+          fi
+          if [[ ( -n "$SAVE_RUN" || "$SCANS" = true ) && ( "$ZIG" = true || ( -z "$SAVE_RUN" && "$YEARS" = 200 ) ) ]]; then
+            echo "::error::セーブ再開と走査診断はTSの短期比較専用です"
+            exit 1
+          fi
           if [[ ! "$MODE" =~ ^(worker|worker-copy|memory|sync|parallel)$ ]]; then exit 1; fi
           if [[ "$ZIG" = true && ( "$MODE" != worker || "$YEARS" != 200 ) ]]; then
             echo "::error::Wasm実験はTS比較の選択を既定のままにして200年を指定してください"
@@ -159,6 +182,9 @@ jobs:
           fi
 
   bench:
+    permissions:
+      contents: read
+      actions: read
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -167,7 +193,7 @@ jobs:
       fail-fast: false
       matrix:
         # 10年は1台で全シードを順に、200年はシードごとに1台で測る。
-        seeds: ${{ fromJSON(format(inputs.years == '200' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
+        seeds: ${{ fromJSON(inputs.save_run && '["save"]' || format(inputs.years == '200' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -217,10 +243,19 @@ jobs:
           path: ${{ runner.temp }}/replay-failure/*.json.gz
           retention-days: 1
           if-no-files-found: ignore
+      - uses: actions/download-artifact@v4
+        if: inputs.save_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.save_run }}
+          name: bench-save
+          path: bench-input
       - name: 計算時間を比べる
         if: ${{ !inputs.closed && !inputs.market_replay }}
         shell: bash
         env:
+          SAVE_FILE: ${{ inputs.save_file }}
+          SCANS: ${{ inputs.scans }}
           BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
@@ -234,7 +269,11 @@ jobs:
         run: |
           options=(--rounds 4)
           report="$GITHUB_STEP_SUMMARY"
-          if [ "$YEARS" = 200 ]; then
+          start=(--seeds "$SEEDS" --years "$YEARS")
+          if [[ "$SCANS" = true ]]; then options=(--rounds 1 --scans); fi
+          if [[ -n "$SAVE_FILE" ]]; then
+            start=(--from "bench-input/$SAVE_FILE" --warmup-days 90 --days 360)
+          elif [ "$YEARS" = 200 ]; then
             options=(--rounds 1 --together --output bench-stats.json)
             if [ "$BRIEF" = true ]; then
               options=(--rounds 1 --together)
@@ -251,7 +290,7 @@ jobs:
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo
             node scripts/bench.mjs --base bench/base --head bench/head \
-              --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
+              "${start[@]}" "${options[@]}"
           } | tee "$report"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && !inputs.wasm && !inputs.resident && !inputs.closed && !inputs.market_replay }}
@@ -260,7 +299,7 @@ jobs:
           path: bench-pairs.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.years == '200' && needs.changes.outputs.brief != 'true' }}
+        if: ${{ !inputs.save_run && inputs.years == '200' && needs.changes.outputs.brief != 'true' }}
         with:
           name: bench-stats-${{ matrix.seeds }}
           path: |
@@ -270,7 +309,7 @@ jobs:
 
   summary:
     needs: [changes, bench]
-    if: ${{ !cancelled() && needs.changes.outputs.brief != 'true' && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.changes.outputs.brief != 'true' && !inputs.closed && !inputs.save_run && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

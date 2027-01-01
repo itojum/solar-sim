@@ -1,3 +1,4 @@
+import { benchPlugin, readSave, restore, scanCounts, scanReport } from './bench-save.mjs'
 import { summarize } from './bench-repeat.mjs'
 import { environment, records } from './bench-pairs.mjs'
 import { conditions, configureMemory, schedule } from './bench-conditions.mjs'
@@ -58,7 +59,7 @@ async function measure(bundle) {
     return controller ? () => controller.advance(day++ % 30, run) : run
   }
   let lateStep
-  process.on('message', async ({ seed, days, statistics, diagnose }) => {
+  process.on('message', async ({ seed, days, statistics, diagnose, input, warmDays, scans }) => {
     if (diagnose === 'late') {
       // Both final hashes and timings have reached the parent. Advance the
       // actual warm world without a save/load or a second 200-year run.
@@ -73,7 +74,9 @@ async function measure(bundle) {
       process.send(breakdown)
       return
     }
-    const world = createWorld(seed)
+    if (scans) globalThis.__benchScans = scanCounts()
+    const world = input ? restore(sim, await readSave(input.path, input.sha256)) : createWorld(seed)
+    const offset = input ? (world.day - sim.START_DAY + warmDays) % 30 : 0
     // Calibration hands some rehearsal arrays to the starting world.
     // Start sharing only after this handoff has finished.
     if (mode) {
@@ -147,7 +150,8 @@ async function measure(bundle) {
       },
     }
     const timing = await measureMonthly(sim, bundle, world, days, route, observe,
-      (controller) => { lateStep = progression(world, controller, days) })
+      (controller) => { lateStep = progression(world, controller, days) },
+      { offset, warmDays, reset: scans ? () => { globalThis.__benchScans = scanCounts() } : undefined })
     const production = engine && {
       calls: engine.production.runs - before,
       areas: engine.production.processed - priorAreas,
@@ -166,6 +170,8 @@ async function measure(bundle) {
       residency: engine?.resident?.stats,
       peakRssKiB: process.resourceUsage().maxRSS,
       ...timing,
+      offset,
+      scans: scans ? globalThis.__benchScans : undefined,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
       hash: hash(snapshotWorld),
@@ -188,8 +194,12 @@ async function main() {
     options: {
       base: { type: 'string' },
       head: { type: 'string', default: '.' },
-      seeds: { type: 'string', default: '2026,0,1,3' },
-      years: { type: 'string', default: '10' },
+      seeds: { type: 'string' },
+      from: { type: 'string' },
+      scans: { type: 'boolean' },
+      days: { type: 'string' },
+      'warmup-days': { type: 'string' },
+      years: { type: 'string' },
       pairs: { type: 'string' },
       aa: { type: 'boolean' },
       output: { type: 'string' },
@@ -202,8 +212,16 @@ async function main() {
     },
   })
   if (!values.base) throw new Error('--base に比較元のフォルダを指定')
-  const seeds = values.seeds.split(',').map((s) => (s.trim() ? Number(s) : NaN))
-  const years = Number(values.years)
+  const resume = values.from !== undefined
+  if (resume && (values.seeds !== undefined || values.together || values.wasm || values.resident))
+    throw Error('--from はTS交互比較専用で --seeds と併用できません')
+  if (!resume && (values.days !== undefined || values['warmup-days'] !== undefined))
+    throw Error('--days と --warmup-days は --from 専用です')
+  if (values.days !== undefined && values.years !== undefined) throw Error('--days と --years は併用できません')
+  if (values.scans && (values.wasm || values.resident)) throw Error('--scans はTS専用です')
+  const input = resume ? { path: values.from, ...(await readSave(values.from)).info } : undefined
+  const seeds = input ? [input.seed] : (values.seeds ?? '2026,0,1,3').split(',').map((s) => (s.trim() ? Number(s) : NaN))
+  const years = values.days !== undefined ? Number(values.days) / 365.25 : Number(values.years ?? (resume ? 1 : 10))
   const rounds = Number(values.rounds)
   if (
     new Set(seeds).size !== seeds.length ||
@@ -214,6 +232,10 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
+  if (values.scans && years > 10) throw Error('--scans は10年以内のTS比較用です')
+  if (resume && (!Number.isSafeInteger(days) || days < 60 || years > 10 ||
+      (values.days !== undefined && !Number.isInteger(Number(values.days)))))
+    throw Error('再開時は60日以上10年以内の日数を整数で指定')
   const zig = values.wasm || values.resident
   const mode = values.mode ?? (zig ? 'wasm' : 'worker')
   if (zig && values.mode) throw Error('Wasm実験とTS比較は分けてください')
@@ -221,7 +243,7 @@ async function main() {
   const route = mode === 'worker-copy' || mode === 'memory' ? 'worker' : mode
   const modes = mode === 'parallel' ? ['sync', 'worker'] : [route, route]
   if (zig && !values.resident) modes[0] = 'sync'
-  const diagnostics = mode === 'sync' || zig
+  const diagnostics = !resume && !values.scans && (mode === 'sync' || zig)
   const allowChanges = values['allow-changes']
   if (allowChanges && mode !== 'worker' && mode !== 'sync')
     throw Error('--allow-changes はworkerとsync専用です')
@@ -251,7 +273,15 @@ async function main() {
     console.log('メモリ条件（比較元 → 変更後） ' + memory.join(' → '))
     console.log('shared はSharedArrayBuffer、copy はArrayBuffer。月次の入力・決算ページを実測時に検査。')
   }
-  const warmup = Math.min(days, 1096)
+  const warmup = resume ? Number(values['warmup-days'] ?? 90) : Math.min(days, 1096)
+  if (!Number.isSafeInteger(warmup) || warmup < 0) throw Error('暖機は0以上の整数日で指定')
+  if (input) {
+    if (values.output) throw Error('再開時の結果は --pairs で指定してください')
+    if (values.pairs && resolve(values.pairs) === resolve(input.path))
+      throw Error('入力セーブには出力できません')
+    console.log('再開', input.sha256, '保存日', input.day, '暖機', warmup, '日、計測', days, '日')
+  }
+  if (values.scans) console.log('走査件数の診断中。時間は参考値です')
   const root = fileURLToPath(new URL('..', import.meta.url))
   if (values.aa && (!values.pairs || allowChanges || mode !== 'worker'))
     throw Error('A/Aは経済一致必須のworkerで--pairsと併用')
@@ -263,9 +293,10 @@ async function main() {
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
   try {
+    const plugins = () => resume || values.scans ? [benchPlugin(resume, values.scans)] : []
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident),
+      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident, plugins()),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, plugins()),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -289,13 +320,14 @@ async function main() {
         pair[side].send({
           seed,
           days: length,
+          input, warmDays: resume ? warmup : 0, scans: values.scans,
           statistics: diagnostics && years === 200 && length === days && i === 0,
         })
         return result
       }
       // 最適化が効く前の遅い1回を、測定に含めない。
       const order = schedule(rows, i)
-      if (!values.together) {
+      if (!values.together && !resume) {
         const first = order[0].row.seed
         console.log('試行 ' + (i + 1) + ' 暖機 ' + first + '（' + warmup + '日） 計測順 ' +
           order.map(({ row, sides }) => row.seed + (sides[0] ? ' BA' : ' AB')).join(' / '))
@@ -312,6 +344,7 @@ async function main() {
           for (const side of sides)
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
+        if (values.scans) console.log(scanReport(row.seed, i + 1, result))
         console.error(
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].cpuUs / result[0].cpuUs)}`,
         )
@@ -333,15 +366,17 @@ async function main() {
     }
     if (values.pairs) {
       const data = records(rows, { rounds, days, years, mode, warmup, allowChanges,
-        aa: !!values.aa, together: !!values.together }, env)
+        aa: !!values.aa, together: !!values.together,
+        ...(input && { save: { sha256: input.sha256, day: input.day, offset: rows[0].pairs[0][0].offset } }),
+        ...(values.scans && { scans: true }) }, env)
       await writeFile(values.pairs, JSON.stringify(data, null, 2))
       console.log(summarize([data]))
     }
-    console.log(report(rows, { years, rounds, together: values.together }))
+    console.log(report(rows, { years, duration: resume ? days + '日' : undefined, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (!zig) {
       for (const [field, label] of [['wallUs', '経過時間'], ['progressUs', '進行スレッドCPU時間']])
-        console.log(report(rows, { years, rounds, field, label }))
+        console.log(report(rows, { years, duration: resume ? days + '日' : undefined, rounds, field, label }))
       console.log('\n### 月次処理の稼働状況（シード別、全計測回の合計）\n')
       console.log('| シード | 版 | 方式 | メモリ | 検査済み送信 | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用支店行 |')
       console.log('|---|---|---|---|---:|---:|---:|---:|---:|---:|')
@@ -355,7 +390,7 @@ async function main() {
       for (const { seed, pairs } of rows) {
         let differences = 0
         for (const [index, [a, b]] of pairs.entries()) {
-          const periods = Math.floor(days / 30)
+          const periods = Math.floor((days + a.offset) / 30)
           if (a.economy.length !== periods || b.economy.length !== periods)
             throw Error('月別指標の採取漏れ seed=' + seed)
           const first = a.economy.findIndex((r, j) => hash(r) !== hash(b.economy[j]))
@@ -466,7 +501,7 @@ function median(list) {
     : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
-function report(rows, { years, rounds, together, field = 'cpuUs', label = 'CPU時間' }) {
+function report(rows, { years, duration = years + '年', rounds, together, field = 'cpuUs', label = 'CPU時間' }) {
   const seconds = (list) =>
     (median(list.map((r) => r[field])) / 1e6).toFixed(years === 200 ? 6 : 2)
   const change = (a, b) => (a === b ? `${a}` : `${a} → ${b}`)
@@ -489,7 +524,7 @@ function report(rows, { years, rounds, together, field = 'cpuUs', label = 'CPU�
   })
   const mean = geometricMean(medians)
   return [
-    `### ${years}年の${field === 'cpuUs' ? '計算時間' : label}: ${percent(mean)}`,
+    `### ${duration}の${field === 'cpuUs' ? '計算時間' : label}: ${percent(mean)}`,
     '',
     '| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 歴史 |',
     '|---|---:|---:|---:|---:|---:|---:|---|',

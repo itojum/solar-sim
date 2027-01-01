@@ -73,3 +73,16 @@ test('memory, parallel and sync keep distinct memory and execution arrangements'
     assert.match(summarize([job]), /16\/16/)
   }
 })
+
+test('resumed pairs require the same checkpoint and complete counters', () => {
+  const job = example({ warmup: 90, rounds: 1,
+    save: { sha256: 'd'.repeat(64), day: 9862.5, offset: 6 } })
+  job.seeds.length = job.pairs.length = 1
+  assert.match(summarize([job]), /同一版/)
+  const other = structuredClone(job)
+  other.env.run = '2'
+  other.settings.save.sha256 = 'e'.repeat(64)
+  assert.throws(() => summarize([job, other]), /異なる条件/)
+  job.settings.scans = true
+  assert.throws(() => summarize([job]), /候補走査/)
+})

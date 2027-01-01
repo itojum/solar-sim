@@ -73,7 +73,8 @@ async function connect(sim, bundle, counts) {
 
 // Both sides yield at identical day boundaries. The synchronous CLI loop
 // would otherwise prevent delivery of every worker reply until the run ends.
-export async function measureMonthly(sim, bundle, world, days, mode, observe, continueWith) {
+export async function measureMonthly(sim, bundle, world, days, mode, observe, continueWith,
+  { offset = 0, warmDays = 0, reset } = {}) {
   const counts = {
     verified: 0,
     sent: 0,
@@ -111,6 +112,13 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
     }
   }
   try {
+    // Preserve the controller and its regional ledger across the warmup boundary.
+    for (let day = 0; day < warmDays; day++) {
+      controller.advance((world.day - sim.START_DAY) % 30, runDay)
+      if ((day + 1) % 8 === 0) await yieldToWorker()
+    }
+    if (warmDays) for (const key of Object.keys(counts)) counts[key] = 0
+    reset?.()
     if (observe?.begin) await observe.begin(session?.worker)
     let cpu = process.cpuUsage(),
       thread = process.threadCpuUsage(),
@@ -127,7 +135,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
     }
     let peakClosingUs = 0
     for (let day = 0; day < days; day++) {
-      const slot = day % 30
+      const slot = (day + offset) % 30
       const before = observe && slot === 29 && process.cpuUsage()
       const startClosing = before && observe.monthEnd && performance.now()
       if (controller) controller.advance(slot, slot === 29 ? close : runDay)

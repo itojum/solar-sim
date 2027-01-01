@@ -1,0 +1,90 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { gunzipSync } from 'node:zlib'
+
+export async function readSave(path, expected) {
+  const bytes = await readFile(path)
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  if (expected && expected !== sha256) throw Error('計測中にセーブが変更されました')
+  const { version, world } = JSON.parse(bytes[0] === 0x1f ? gunzipSync(bytes) : bytes)
+  if (version !== 3 || !world?.plants || !world.bases || !world.factions ||
+      !Number.isInteger(world.rngState) || !Number.isInteger(world.seed) ||
+      !Number.isFinite(world.day)) throw Error('Benchは現行のversion 3セーブに対応しています')
+  return { world, info: { sha256, seed: world.seed, day: world.day, version } }
+}
+
+export function restore(sim, { world, info }) {
+  const elapsed = world.day - sim.START_DAY
+  if (!Number.isSafeInteger(elapsed) || elapsed < 0) throw Error('セーブの日付が不正です')
+  sim.layOutWorld(world)
+  sim.upgradeResearchSave(world, info.version)
+  return world
+}
+
+// Count actual visits, including the item that triggers an early break.
+const probes = {
+  trade: { resourcePorts: 'for (const b of baseIndex(w).all) {' },
+  commerce: {
+    productDirect: 'for (const quote of direct[i]) {',
+    productOffers: 'for (const quote of shortlist(asks, reviewDay, to.id, selected)) {',
+  },
+  migration: { localTargets: 'for (const target of sites) {' },
+  emigration: {
+    hostSearch: 'for (const b of baseIndex(w).all) {',
+    hostOffers: 'for (const h of hosts) {',
+  },
+  frontier: { asteroidSurvey: 'for (const id in asteroids) {' },
+  logistics: {
+    frontierOrigins: 'for (const origin of portsFor(w, f, ready, proposal.to, false)) {',
+    occupancy: 'for (const base of baseIndex(w).all) {',
+    frontierBodies: 'for (const bodyId in bodies) {',
+  },
+  strategy: { frontierScores: '.map((to) => {' },
+}
+
+export function scanCounts() {
+  return Object.fromEntries(Object.values(probes).flatMap(group =>
+    Object.keys(group).map(key => [key, 0])))
+}
+
+// Patch both revisions only in the diagnostic build. Missing probes must
+// fail loudly when the target loop changes, never silently report zero.
+export function benchPlugin(resume, scans) {
+  const missing = new Set(scans ? Object.keys(probes) : [])
+  return {
+    name: 'bench-save',
+    enforce: 'pre',
+    transform(source, id) {
+      if (resume && id.endsWith('/src/worker/monthlyBench.ts'))
+        return source + "\nexport { layOutWorld } from '../sim/shapes'\nexport { upgradeResearchSave } from '../sim/researchSave'\n"
+      if (!scans) return
+      const file = id.match(/\/src\/sim\/(\w+)\.ts$/)?.[1]
+      if (!Object.hasOwn(probes, file)) return
+      missing.delete(file)
+      for (const [key, marker] of Object.entries(probes[file])) {
+        if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
+        source = source.replace(marker, marker + ' globalThis.__benchScans.' + key + '++;')
+      }
+      return source
+    },
+    buildEnd(error) {
+      if (!error && missing.size) throw Error('走査対象がありません ' + [...missing])
+    },
+  }
+}
+
+export function scanReport(seed, trial, [a, b]) {
+  const labels = {
+    resourcePorts: '資源交易の相手港', productDirect: '製品の直送候補', productOffers: '製品の売り手候補',
+    localTargets: '天体内移住先', hostSearch: '天体間移住の受入港調査', hostOffers: '出発港別の移住先',
+    asteroidSurvey: '小惑星探査', occupancy: '開拓の占有確認', frontierBodies: '開拓候補天体',
+    frontierScores: '開拓先の採点', frontierOrigins: '開拓の出発港候補',
+  }
+  return [
+    '### 走査件数（シード ' + seed + '、試行 ' + trial + '）', '',
+    '| 対象 | 比較元 | 変更後 | 差（件） |', '|---|---:|---:|---:|',
+    ...Object.keys(scanCounts()).map(key =>
+      '| ' + [labels[key], a.scans[key], b.scans[key], b.scans[key] - a.scans[key]].join(' | ') + ' |'),
+    '',
+  ].join('\n')
+}
