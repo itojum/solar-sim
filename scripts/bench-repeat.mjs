@@ -1,3 +1,4 @@
+import { scanCounts } from './bench-save.mjs'
 // Aggregate already paired times. One workflow run remains one observation.
 import { readFile } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
@@ -20,10 +21,16 @@ function check(data) {
       (years === 200 && !together) || new Set(seeds).size !== seeds.length ||
       !Number.isInteger(rounds) || rounds < 1 || pairs.length !== seeds.length * rounds ||
       !(years > 0) || days !== Math.round(years * 365.25) ||
-      warmup !== Math.min(days, 1096) || env.revisions.length !== 2 ||
+      (settings.save ? !Number.isSafeInteger(warmup) || warmup < 0 : warmup !== Math.min(days, 1096)) || env.revisions.length !== 2 ||
       ![...env.revisions, env.runner].every(x => /^[0-9a-f]{40}$/.test(x)) ||
       (aa && (mode !== 'worker' || settings.allowChanges || env.revisions[0] !== env.revisions[1])))
     throw Error('比較条件または対数が不正')
+  if (settings.save) {
+    const { sha256, day, offset } = settings.save
+    if (!/^[0-9a-f]{64}$/.test(sha256) || !Number.isFinite(day) ||
+        !Number.isInteger(offset) || offset < 0 || offset >= 30 || seeds.length !== 1 || together)
+      throw Error('セーブ条件が不正')
+  }
   const memory = conditions(mode)
   for (let i = 0; i < rounds; i++) {
     const plan = schedule(seeds, i)
@@ -35,10 +42,13 @@ function check(data) {
           p.warmupDays !== (together ? 0 : warmup)) throw Error('試行順・暖機の不一致')
       for (const [side, v] of [p.a, p.b].entries()) {
         const worker = mode !== 'sync' && (mode !== 'parallel' || side === 1)
+        if (settings.scans && !Object.keys(scanCounts()).every(k =>
+          Number.isSafeInteger(v.scans?.[k]) && v.scans[k] >= 0))
+          throw Error('候補走査件数が不正')
         if (v.memory !== memory[side] || v.worker !== worker ||
             (worker && (!(v.sent > 0) || v.verified !== v.sent || !(v.ready > 0) || !(v.reused > 0))) ||
             ![v.cpuUs, v.wallUs, v.progressUs].every(x => Number.isFinite(x) && x > 0) ||
-            v.periods !== Math.floor(days / 30) ||
+            v.periods !== Math.floor((days + (settings.save?.offset ?? 0)) / 30) ||
             ![v.hash, v.monthlyHash].every(x => /^[0-9a-f]{64}$/.test(x)))
           throw Error('測定条件または記録が不正')
       }
@@ -85,8 +95,10 @@ export function summarize(list) {
     lines.push('', '実行別の総CPU差の中央値 ' + percent(median(results)) +
       '、範囲 ' + percent(Math.min(...results)) + ' 〜 ' + percent(Math.max(...results)) + '。')
   if (machines.size > 1) lines.push('', '複数のCPU環境を含む。各対は同一ランナー内の比較。')
-  const decision = !equal || allowChanges ? '経済差または差の許容あり。速度判定対象外。'
+  const decision = base.settings.scans ? '走査診断は速度判定対象外。'
+    : !equal || allowChanges ? '経済差または差の許容あり。速度判定対象外。'
     : aa ? '同一版の観測範囲。信頼区間や改善の判定には使用しない。'
+    : base.settings.save ? '固定セーブの区間測定。'
     : years !== 10 ? '年代別の結果と合わせて確認する。'
     : results.every(r => r < 0.97) ? '短縮候補。独立実行の再現性と実経過を確認する。'
     : results.some(r => r > 1.03) ? '悪化の疑い。再測定する。'

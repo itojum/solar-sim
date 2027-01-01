@@ -39,7 +39,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: node --test scripts/bench-stats.test.mjs scripts/bench-pairs.test.mjs scripts/local-samples.test.mjs
+      - run: node --test scripts/bench-stats.test.mjs scripts/bench-pairs.test.mjs scripts/bench-save.test.mjs scripts/local-samples.test.mjs
       - run: npm run test:zig
       - run: node --test scripts/era-stats.test.mjs
       - run: npm run test:closed

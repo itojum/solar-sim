@@ -20,11 +20,11 @@ function sample(result, memory, worker, days) {
   const { cpuUs, progressUs, wallUs, verified, sent, replies, ready, missed, reused,
     hash, economy, peakRssKiB } = result
   if (![cpuUs, progressUs, wallUs].every(x => Number.isFinite(x) && x > 0) ||
-      !hash || economy.length !== Math.floor(days / 30))
+      !hash || economy.length !== Math.floor((days + (result.offset ?? 0)) / 30))
     throw Error('試行データが不完全です')
   if (worker && (!verified || verified !== sent || !ready || !reused))
     throw Error('月次Workerの検証不足')
-  return { cpuUs, progressUs, wallUs, peakRssKiB, memory, worker, verified, sent,
+  return { ...(result.scans && { scans: result.scans }), cpuUs, progressUs, wallUs, peakRssKiB, memory, worker, verified, sent,
     replies, ready, missed, reused, hash, periods: economy.length,
     monthlyHash: createHash('sha256').update(JSON.stringify(economy)).digest('hex') }
 }
