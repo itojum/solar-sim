@@ -46,24 +46,29 @@ export function canStage(b: Base) {
   )
 }
 
+export function frontierNeed(homes: Base[], priority?: number[]) {
+  const need = resources.map((_, i) => priority?.[i] ?? 0)
+  for (const b of homes) {
+    if (b.kind === 'station' || b.status === 'abandoned' || b.status === 'evacuating')
+      continue
+    for (let i = 0; i < resources.length; i++)
+      need[i] = Math.max(need[i], shortage(b, resources[i]))
+  }
+  return need
+}
+
 export function rankFrontier(
   f: Faction,
   homes: Base[],
   destinations: string[],
   occupied: Record<string, number>,
-  priority?: number[],
+  need = frontierNeed(homes),
 ) {
   const active = homes.filter(
     (b) => b.status !== 'abandoned' && b.status !== 'evacuating',
   )
   const sites = new Set(active.map((b) => systemOf(b.bodyId)))
   const staffed = active.filter(canStage)
-  const need = resources.map((r, i) =>
-    Math.max(
-      priority?.[i] ?? 0,
-      ...active.filter((b) => b.kind !== 'station').map((b) => shortage(b, r)),
-    ),
-  )
   return destinations
     .map((to) => {
       const deposits = bodies[to].yield

@@ -218,3 +218,29 @@ it('preserves unstaffed and embargoed Wasm orders and invokes the ticket pass on
   expect(e.world!.counts[175]).toBe(1)
   expect(e.world!.counts[176]).toBe(1)
 })
+
+it('keeps restricted providers for later buyers while consuming other offices in order', () => {
+  const w = createWorld(2026)
+  const { b0: first, b1: second, b2: third, b3: buyer, b4: next } = w.bases
+  for (const b of [first, second, third]) {
+    office(b, 10)
+    orderOfficeWork(b, 0)
+    w.relations[relationKey(b.ownerId, buyer.ownerId)] = 90
+    w.relations[relationKey(b.ownerId, next.ownerId)] = 90
+  }
+  w.relations[relationKey(first.ownerId, buyer.ownerId)] = -100
+  office(buyer, 0)
+  office(next, 0)
+  orderOfficeWork(buyer, 1e6)
+  orderOfficeWork(next, 1)
+  clearOffices(w, [first, second, third, buyer, next], supplies)
+  expect(first.businessOffice!.sales).toBe(1)
+  expect(next.businessOffice!.purchases).toBe(1)
+  for (const b of [second, third]) {
+    expect(b.businessOffice!.capacity).toBeGreaterThan(0)
+    expect(b.businessOffice!.sales).toBe(b.businessOffice!.capacity)
+  }
+  expect(buyer.businessOffice!.purchases).toBe(
+    second.businessOffice!.sales + third.businessOffice!.sales,
+  )
+})

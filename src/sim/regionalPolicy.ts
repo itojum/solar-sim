@@ -35,12 +35,15 @@ export function reviewSupply(w: World) {
     return
   const prior = w.regionalPolicy
   const byOwner: Record<string, Supply> = {}
-  const elapsed = w.day - START_DAY
+  const month = (w.day - START_DAY) / 30
   for (const [owner, homes] of baseIndex(w).byOwner) {
     const f = w.factions[owner]
     if (!f || f.mergedInto) continue
     const last = prior?.byOwner[owner]
-    const quarterly = !last || elapsed % 90 === 0
+    // One staggered calendar, so annual resource planning always follows
+    // a fresh quarterly assessment. New countries get a plan immediately.
+    const phase = month - (Number(owner.slice(1)) || 0)
+    const quarterly = !last || phase % 3 === 0
     const ordered = new Float64Array(40)
     const curtailed = new Float64Array(40)
     const exports = new Float64Array(40)
@@ -55,28 +58,36 @@ export function reviewSupply(w: World) {
         exports[i] += flow.exports[i]
       }
     }
-    const shortage = Array<number>(ordered.length)
-    const restricted = Array<boolean>(ordered.length)
+    // Off-cycle: reuse the decision until the first serious interruption.
+    // Never mutate the previous monthly record.
+    let shortage = quarterly ? Array<number>(ordered.length) : last.shortage
+    let restricted = quarterly ? Array<boolean>(ordered.length) : last.restricted
+    let emergency = false
     for (let i = 0; i < ordered.length; i++) {
       const loss = ordered[i] > 0 ? Math.min(1, curtailed[i] / ordered[i]) : 0
       // A serious interruption is heard immediately. Less severe cases
       // await the normal quarter, including the lifting of a restriction.
       if (quarterly || loss >= 0.5) {
+        if (!quarterly && shortage === last.shortage) {
+          shortage = last.shortage.slice()
+          restricted = last.restricted.slice()
+        }
+        if (i < resources.length && loss >= 0.5 && last && loss > last.priority[i])
+          emergency = true
         shortage[i] = loss
         restricted[i] =
           loss >= (f.policy === '自由貿易' ? 0.4 : 0.25) &&
           (exports[i] >= 0.1 * curtailed[i] || !!last?.restricted[i])
-      } else {
-        shortage[i] = last.shortage[i]
-        restricted[i] = last.restricted[i]
       }
     }
     const priority =
-      !last || elapsed % 360 === 0
+      !last || phase % 12 === 0
         ? resources.map((_, i) =>
             Math.max(shortage[i], f.duties?.dependency[i] ?? 0),
           )
-        : last.priority
+        : emergency
+          ? last.priority.map((p, i) => shortage[i] >= 0.5 ? Math.max(p, shortage[i]) : p)
+          : last.priority
     // A valuation at the opening of the auction, never a second store or
     // an estimate of actual sales lost. Contracts can still draw on it.
     let heldValue = 0

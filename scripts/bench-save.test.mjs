@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib'
 import { benchPlugin, readSave, restore, scanCounts } from './bench-save.mjs'
 import { measureMonthly } from './monthly-bench.mjs'
 import { departureOverlap, overlapReport } from './bench-overlap.mjs'
+import { closingPlugin, closingProfile, closingReport } from './bench-closings.mjs'
 
 test('plain and compressed saves load independently and changes are rejected', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'bench-save-'))
@@ -110,4 +111,27 @@ test('matches a later liner for cargo, relaxing only domestic boarding for migra
   assert.equal(result.nearby[0].matchedPassengers, 100)
   assert.equal(result.windows[1].matchedLegs, 0)
   assert.deepEqual(result.actual, { mixedLegs: 1, mixedPassengers: 100, feederLegs: 1, feederPassengers: 100 })
+})
+
+test('monthly phase diagnostics use non-overlapping intervals and reject missing samples', () => {
+  let time = 0
+  const profile = closingProfile(() => time)
+  const keys = ['production', 'services', 'households', 'institutions', 'commerce',
+    'exports', 'accounts', 'finance', 'people', 'policy', 'end']
+  function month(duration) {
+    for (const key of keys) {
+      profile.mark(key)
+      time += duration
+    }
+  }
+  month(1)
+  month(2)
+  const closings = profile.result(2)
+  assert.deepEqual(closings.metrics.total, { sum: 30, median: 15, max: 20 })
+  assert.match(closingReport(0, 1, [{ closings }, { closings }]), /10.0%/)
+  for (let i = 3; i <= 100; i++) month(i)
+  assert.equal(profile.result(100).metrics.services.p95, 95)
+  assert.throws(() => profile.result(99), /決算回数/)
+  assert.throws(() => profile.mark('commerce'), /順序/)
+  assert.throws(() => closingPlugin().transform('', '/src/sim/index.ts'), /境界/)
 })

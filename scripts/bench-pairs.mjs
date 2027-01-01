@@ -24,7 +24,7 @@ function sample(result, memory, worker, days) {
     throw Error('試行データが不完全です')
   if (worker && (!verified || verified !== sent || !ready || !reused))
     throw Error('月次Workerの検証不足')
-  return { ...(result.scans && { scans: result.scans, overlap: result.overlap }), cpuUs, progressUs, wallUs, peakRssKiB, memory, worker, verified, sent,
+  return { ...(result.scans && { scans: result.scans, overlap: result.overlap, closings: result.closings }), cpuUs, progressUs, wallUs, peakRssKiB, memory, worker, verified, sent,
     replies, ready, missed, reused, hash, periods: economy.length,
     monthlyHash: createHash('sha256').update(JSON.stringify(economy)).digest('hex') }
 }

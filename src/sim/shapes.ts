@@ -23,6 +23,7 @@ export function layOutFaction(x: Faction): Faction {
     bank: x.bank,
     insurance: x.insurance,
     prospects: x.prospects,
+    frontier: x.frontier,
     researchFreezeUntil: x.researchFreezeUntil,
     landingReview: x.landingReview,
     settlementBill: x.settlementBill,

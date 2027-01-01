@@ -36,13 +36,16 @@ const probes = {
   frontier: { asteroidSurvey: 'for (const id in asteroids) {' },
   logistics: {
     frontierOrigins: 'for (const origin of portsFor(w, f, ready, proposal.to, false)) {',
-    occupancy: 'for (const base of baseIndex(w).all) {',
-    frontierBodies: 'for (const bodyId in bodies) {',
+    occupancy: 'for (const base of all) {',
+    // Charge both the shared catalogue build and each later inquiry.
+    frontierBodies: ['for (const id in bodies) {', 'function include(bodyId: string) {'],
   },
   strategy: { frontierScores: '.map((to) => {' },
 }
 
 const legacy = {
+  occupancy: 'for (const base of baseIndex(w).all) {',
+  frontierBodies: 'for (const bodyId in bodies) {',
   resourcePorts: 'for (const b of baseIndex(w).all) {',
   localTargets: 'for (const target of sites) {',
   hostSearch: 'for (const b of baseIndex(w).all) {',
@@ -69,9 +72,13 @@ export function benchPlugin(resume, scans) {
       if (!Object.hasOwn(probes, file)) return
       missing.delete(file)
       for (const [key, current] of Object.entries(probes[file])) {
-        const marker = source.includes(current) ? current : legacy[key] ?? current
-        if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
-        source = source.replace(marker, marker + ' globalThis.__benchScans.' + key + '++;')
+        const markers = Array.isArray(current) ? current : [current]
+        const targets = legacy[key] && source.includes(legacy[key]) && !markers.some(m => source.includes(m))
+          ? [legacy[key]] : markers
+        for (const marker of targets) {
+          if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
+          source = source.replace(marker, marker + ' globalThis.__benchScans.' + key + '++;')
+        }
       }
       return source
     },

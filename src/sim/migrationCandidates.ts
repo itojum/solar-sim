@@ -52,11 +52,22 @@ export type Host = {
 
 // Rank once for all ports on a body, before the first booking. Shortlists
 // contain references to the shared, mutable intake and housing ledger.
-export function rankHosts(hosts: Host[]) {
-  if (hosts.length <= marketLimit) return
+export function rankHosts(hosts: Host[], retain?: string[]) {
+  if (hosts.length <= marketLimit / 2) {
+    if (retain) for (const h of hosts) retain.push(h.b.id)
+    return
+  }
+  if (hosts.length <= marketLimit && !retain) return
   const capacity = (h: Host) => Math.min(h.free, h.intake) * h.access
   const ranked = hosts.slice().sort((a, b) =>
     capacity(b) - capacity(a) || b.appeal - a.appeal)
+  if (retain) {
+    // Preserve settlement order for ties when the next booking rechecks
+    // only the leaders. Never persist mutable capacity or admission data.
+    const leaders = new Set(ranked.slice(0, marketLimit / 2))
+    for (const h of hosts) if (leaders.has(h)) retain.push(h.b.id)
+  }
+  if (hosts.length <= marketLimit) return
   const order = new Map(hosts.map((h, i) => [h, i]))
   return (day: number, port: string) =>
     shortlist(ranked, day, port).sort((a, b) => order.get(a)! - order.get(b)!)

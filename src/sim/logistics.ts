@@ -57,6 +57,7 @@ import {
   canStage,
   surplusRate,
   rankFrontier,
+  frontierNeed,
   separation,
   shortage,
   deliveryValue,
@@ -249,6 +250,122 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
   }
   return false
 }
+
+// Rebuild the shared surface count on changes to the membership index,
+// including a restored save. Abandoned sites still hold their slot.
+type Catalogue = {
+  sites: string[]
+  eligible: Set<string>
+  nearby: Map<string, string[]>
+  deposits: Map<number, string[]>
+}
+type FrontierIndex = {
+  occupied: Record<string, number>
+  catalogues: Map<string, Catalogue>
+}
+const frontiers = new WeakMap<Base[], FrontierIndex>()
+function frontierIndex(w: World) {
+  const { all } = baseIndex(w)
+  let index = frontiers.get(all)
+  if (!index) {
+    const occupied: Record<string, number> = Object.create(null)
+    for (const base of all) {
+      if (!base.ring) occupied[base.bodyId] = (occupied[base.bodyId] ?? 0) + 1
+    }
+    index = { occupied, catalogues: new Map() }
+    frontiers.set(all, index)
+  }
+  return index
+}
+
+// Never cache active missions. The shared colony ID list includes today's
+// launches, and a failed mission must release its slot on the next inquiry.
+export function frontierClaims(w: World, f: Faction) {
+  const index = frontierIndex(w)
+  const occupied: Record<string, number> = Object.create(index.occupied)
+  for (const id of shipGroups(w)?.colonies ?? shipIds(w)) {
+    const ship = w.ships[id]
+    if (ship?.kind !== 'colony') continue
+    if (ship.ownerId === f.id) return
+    const to = ship.route?.to
+    if (to && !ship.targetId && !ship.ring)
+      occupied[to] = (occupied[to] ?? 0) + 1
+  }
+  return occupied
+}
+
+function catalogue(w: World, f: Faction) {
+  const { catalogues, occupied } = frontierIndex(w)
+  // All technology inputs to settlement(). Keep ownership, surveys and
+  // claims out of this table: two countries may share the same technology.
+  const t = f.tech
+  const key = [t.mining, t.life, t.terraform, t.energy, t.automation].join('/')
+  let data = catalogues.get(key)
+  if (!data) {
+    const sites: string[] = []
+    for (const id in bodies) {
+      if (bodies[id].slots > (occupied[id] ?? 0) && settlement(id, f) !== 'blocked')
+        sites.push(id)
+    }
+    data = { sites, eligible: new Set(sites), nearby: new Map(), deposits: new Map() }
+    catalogues.set(key, data)
+  }
+  return data
+}
+
+export function frontierCandidates(
+  w: World,
+  f: Faction,
+  homes: Base[],
+  ready: Base[],
+  occupied: Record<string, number>,
+  need: number[],
+) {
+  const { sites, eligible, nearby, deposits } = catalogue(w, f)
+  if (!sites.length || !ready.length) return []
+  const settled = new Set<string>()
+  for (const home of homes) if (!home.ring) settled.add(home.bodyId)
+  const turn = f.frontier?.turn ?? (Number(f.id.slice(1)) || 0)
+  const origin = ready[turn % ready.length].bodyId
+  let local = nearby.get(origin)
+  if (!local) {
+    local = sites.slice().sort((a, b) => separation(origin, a) - separation(origin, b))
+    nearby.set(origin, local)
+  }
+  const resource = need.indexOf(Math.max(...need))
+  let rich = deposits.get(resource)
+  if (!rich) {
+    rich = sites.slice().sort((a, b) => bodies[b].yield[resource] - bodies[a].yield[resource])
+    deposits.set(resource, rich)
+  }
+  const options: string[] = []
+  const checked = new Set<string>()
+  function include(bodyId: string) {
+    if (checked.has(bodyId)) return false
+    checked.add(bodyId)
+    if (settled.has(bodyId) ||
+        (occupied[bodyId] ?? 0) >= bodies[bodyId].slots ||
+        (asteroids[bodyId] && (f.prospects?.[bodyId] ?? 0) < 0.4))
+      return false
+    options.push(bodyId)
+    return true
+  }
+  // Recheck retained IDs against the current technology and vacancy index.
+  for (const id of f.frontier?.promising ?? []) {
+    if (options.length === 2) break
+    if (eligible.has(id)) include(id)
+  }
+  function take(ids: string[], limit: number, offset = 0) {
+    for (let i = 0; i < ids.length && checked.size < sites.length; i++) {
+      if (include(ids[(offset + i) % ids.length]) && --limit === 0) break
+    }
+  }
+  take(local, 4)
+  take(rich, 4)
+  take(sites, 2, turn * 2)
+  return options
+}
+
 export function expand(w: World, f: Faction, homes: Base[]) {
   const chance = 0.008 + 0.0005 * f.values.expansion
   // An order requiring a new shift is reviewed once after hiring. A
@@ -258,17 +375,8 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   const retry = f.expansionReview !== undefined && w.day === f.expansionReview
   f.expansionReview = undefined
   if (roll(w) > chance && !retry && !reassess) return
-  // Count claims once, including missions still waiting to launch.
-  const occupied: Record<string, number> = Object.create(null)
-  for (const id of shipGroups(w)?.colonies ?? shipIds(w)) {
-    const ship = w.ships[id]
-    if (ship?.kind !== 'colony') continue
-    if (ship.ownerId === f.id) return
-    const to = ship.route?.to
-    // A recovery mission reuses an existing slot.
-    if (to && !ship.targetId && !ship.ring)
-      occupied[to] = (occupied[to] ?? 0) + 1
-  }
+  const occupied = frontierClaims(w, f)
+  if (!occupied) return
   if (
     !reassess &&
     !retry &&
@@ -278,26 +386,6 @@ export function expand(w: World, f: Faction, homes: Base[]) {
     buildRing(w, f, homes)
   )
     return
-  const settled = new Set<string>()
-  for (const home of homes) if (!home.ring) settled.add(home.bodyId)
-  for (const base of baseIndex(w).all) {
-    if (base.ring) continue
-    const body = base.bodyId
-    occupied[body] = (occupied[body] ?? 0) + 1
-  }
-  const options = []
-  for (const bodyId in bodies) {
-    const natural = bodies[bodyId].slots
-    if (!natural || settled.has(bodyId)) continue
-    if (asteroids[bodyId] && (f.prospects?.[bodyId] ?? 0) < 0.4) continue
-    const count = occupied[bodyId] ?? 0
-    const mode = settlement(bodyId, f)
-    if (mode === 'blocked') continue
-    // A construction ship in transit holds its claim immediately.
-    if (count >= natural) continue
-    if (mode === 'mine' && !mineOutlook(w, f, bodyId, f.tech).viable) continue
-    options.push(bodyId)
-  }
   const deserted = homes.find(
     (b) =>
       b.status === 'abandoned' &&
@@ -306,16 +394,14 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       w.day - (b.abandonedAt ?? w.day) >= 730 &&
       settlement(b.bodyId, f) === 'colony',
   )
-  if (!options.length && !deserted) return
   const ready = homes.filter((b) => canStage(b) && canExport(w, b))
   if (!ready.length) return
-  const proposals = rankFrontier(
-    f,
-    homes,
-    options,
-    occupied,
-    w.regionalPolicy?.byOwner[f.id]?.priority,
-  )
+  const need = frontierNeed(homes, w.regionalPolicy?.byOwner[f.id]?.priority)
+  const options = frontierCandidates(w, f, homes, ready, occupied, need)
+  if (!options.length && !deserted) return
+  const proposals = rankFrontier(f, homes, options, occupied, need)
+  const turn = f.frontier?.turn ?? (Number(f.id.slice(1)) || 0)
+  f.frontier = { turn: turn + 1, promising: [] }
   if (deserted)
     proposals.unshift({
       to: deserted.bodyId,
@@ -332,6 +418,10 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   }[] = []
   for (const proposal of proposals.slice(0, 4)) {
     if (proposal.score <= 0) break
+    if (settlement(proposal.to, f) === 'mine' &&
+        !mineOutlook(w, f, proposal.to, f.tech).viable) continue
+    if (proposal.to !== deserted?.bodyId && f.frontier.promising.length < 2)
+      f.frontier.promising.push(proposal.to)
     for (const origin of portsFor(w, f, ready, proposal.to, false)) {
       const route = transfer(
         { day: colonyYard(w, origin, f)!.ready },

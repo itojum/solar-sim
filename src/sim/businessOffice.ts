@@ -1,7 +1,7 @@
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { matchOffices, settleOffices } from './businessOfficeWasm'
-import { position } from '../orbit/kepler'
+import { remoteRate } from './serviceRoutes'
 import { staffingRatio } from './automation'
 import { settleCash } from './business'
 import { consumerIndex } from './cpi'
@@ -92,15 +92,7 @@ export function officeWork(b: Base, reference: number, hours: number) {
   return { demand, output: Math.max(1e-9, output) }
 }
 
-// Assume an interactive task requires a reply after one hour of work.
-// Positions are in AU. One AU of light travel takes about 499 seconds.
-export function remoteRate(from: Base, to: Base, day: number) {
-  if (from.bodyId === to.bodyId) return 1
-  const a = position(from.bodyId, day),
-    b = position(to.bodyId, day)
-  const distance = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-  return 3600 / (3600 + 2 * 499 * distance)
-}
+export { remoteRate }
 
 function bandwidth(b: Base) {
   const m = b.serviceMarket?.情報通信
@@ -135,7 +127,7 @@ export function clearOffices(
   const live = engine?.world
   const pendingSites: Base[] = []
   const staffed: Base[] = []
-  const hosts: { b: Base; spare: number }[] = []
+  const hosts = new Set<{ b: Base; spare: number }>()
   const clients: Base[] = []
   for (const b of bases) {
     const pending = b.businessOffice?.pending
@@ -163,7 +155,7 @@ export function clearOffices(
     }
     if (o.demand && o.capacity) post(b, b, Math.min(o.demand, o.capacity))
     const spare = (o.capacity - o.sales) * bandwidth(b)
-    if (spare > 0) hosts.push({ b, spare })
+    if (spare > 0) hosts.add({ b, spare })
     if (o.demand > o.purchases) clients.push(b)
   }
 
@@ -180,13 +172,15 @@ export function clearOffices(
     let need = (o.demand - o.purchases) * bandwidth(b)
     for (const h of hosts) {
       if (need <= 0) break
-      if (h.spare <= 0) continue
       const access = marketAccess(w, h.b.ownerId, b.ownerId)
       if (access === '全面禁輸' || access === '経済制裁') continue
       const rate = remoteRate(h.b, b, w.day)
       const used = Math.min(h.spare, need / rate)
       const delivered = Math.min(need, used * rate)
       h.spare -= used
+      // A denied client does not disqualify this host for the next one.
+      // Only a sale exhausting its remaining work can remove it.
+      if (h.spare <= 0) hosts.delete(h)
       need -= delivered
       post(h.b, b, delivered)
     }

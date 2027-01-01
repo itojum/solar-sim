@@ -414,3 +414,62 @@ it('boards at a domestic surface port and returns people and berths separately o
   expect(restored.bases[port.id].liners!.away.at(-1)?.seats).toBe(ship.berths)
   expect(people(restored)).toBe(before)
 })
+
+describe('quarterly destination reviews', () => {
+  beforeEach(() => {
+    const { w, home } = s
+    home.founded = w.day - 400
+    home.damage = 0
+    Object.assign(home.stock, home.reserves)
+    w.wars = []
+    home.liners = line(0)
+  })
+
+  it('retains only destinations, rechecks jobs and releases seats each month, including after reload', () => {
+    const { w, f, home, host } = s
+    const x = home.liners!
+    x.away.push({ day: w.day + 30, seats: 500 })
+    emigrate(w, f, [home])
+    const first = x.survey!
+    expect(first.sites).toContain(host.id)
+    host.labor!.unemployment = 0.3
+    w.day += 30
+    emigrate(w, f, [home])
+    expect(x.survey).toBe(first)
+    expect(x.seats).toBe(500)
+    expect(travellers(w)).toHaveLength(0)
+    const restored: World = JSON.parse(JSON.stringify(w))
+    for (const world of [w, restored]) {
+      world.bases[host.id].labor!.unemployment = 0
+      world.day += 30
+      emigrate(world, world.factions[f.id], [world.bases[home.id]])
+      expect(travellers(world).length).toBeGreaterThan(0)
+    }
+    expect(JSON.stringify(restored)).toBe(JSON.stringify(w))
+    expect(x.survey).toBe(first)
+    w.day += 30
+    emigrate(w, f, [home])
+    expect(x.survey!.quarter).toBe(first.quarter + 1)
+  })
+
+  it('reviews blockades, supply shocks and propulsion improvements without waiting for the quarter', () => {
+    const { w, f, home, host } = s
+    const x = home.liners!
+    emigrate(w, f, [home])
+    expect(x.survey!.sites).toContain(host.id)
+    host.blockade = 'test'
+    w.day += 30
+    emigrate(w, f, [home])
+    expect(x.survey!.sites).not.toContain(host.id)
+    delete host.blockade
+    home.stock.water = 0
+    emigrate(w, f, [home])
+    expect(x.survey!.sites).toContain(host.id)
+    home.stock.water = home.reserves.water
+    x.closed.moon = w.day + 180
+    f.tech.propulsion++
+    w.day += 30
+    emigrate(w, f, [home])
+    expect(x.closed.moon).toBeUndefined()
+  })
+})

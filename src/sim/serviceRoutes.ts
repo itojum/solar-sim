@@ -1,23 +1,51 @@
-import { remoteRate } from './businessOffice'
+import { position, type Vec3 } from '../orbit/kepler'
 import { marketAccess } from './tradeAccess'
 import type { Base, World } from './types'
 
 // A propagation delay depends only on the bodies and date. Do not cache
 // active sites, work availability or access policy across service markets.
 type Session = {
-  world: World
   day: number
+  positions: Map<string, Vec3>
   rates: Map<string, Map<string, number>>
 }
 let current: Session | undefined
 export function withServiceRoutes(w: World, run: () => void) {
   const prior = current
-  current = { world: w, day: w.day, rates: new Map() }
+  current = { day: w.day, positions: new Map(), rates: new Map() }
   try {
     run()
   } finally {
     current = prior
   }
+}
+
+function locate(body: string, day: number, session?: Session) {
+  const known = session?.positions.get(body)
+  if (known) return known
+  const point = position(body, day)
+  session?.positions.set(body, point)
+  return point
+}
+
+// A remote task needs a reply after an hour of work. One AU takes about
+// 499 light seconds. Only the date and body IDs affect round-trip latency.
+export function remoteRate(from: Base, to: Base, day: number) {
+  const a = from.bodyId, b = to.bodyId
+  if (a === b) return 1
+  const session = current?.day === day ? current : undefined
+  const first = a < b ? a : b, second = a < b ? b : a
+  let row = session?.rates.get(first)
+  const known = row?.get(second)
+  if (known !== undefined) return known
+  const p = locate(a, day, session), q = locate(b, day, session)
+  const distance = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+  const rate = 3600 / (3600 + 2 * 499 * distance)
+  if (session) {
+    if (!row) session.rates.set(first, (row = new Map()))
+    row.set(second, rate)
+  }
+  return rate
 }
 
 export function serviceRoutes(sites: Base[], w?: World) {
@@ -36,8 +64,6 @@ export function serviceRoutes(sites: Base[], w?: World) {
     links.fill(1)
     return { countries, bodies, links }
   }
-  const rates =
-    current?.world === w && current.day === w.day ? current.rates : undefined
   let i = 0
   for (const from of countries.keys())
     for (const to of countries.keys()) {
@@ -46,14 +72,8 @@ export function serviceRoutes(sites: Base[], w?: World) {
     }
   // Remote calls are round trips. The two directions have identical delay.
   for (const [a, from] of anchors.entries()) {
-    let row = rates?.get(from.bodyId)
-    if (rates && !row) rates.set(from.bodyId, (row = new Map()))
     for (let b = 0; b < a; b++) {
-      const to = anchors[b]
-      const known =
-        row?.get(to.bodyId) ?? rates?.get(to.bodyId)?.get(from.bodyId)
-      const value = known ?? remoteRate(from, to, w.day)
-      if (known === undefined) row?.set(to.bodyId, value)
+      const value = remoteRate(from, anchors[b], w.day)
       links[i + a * anchors.length + b] = links[i + b * anchors.length + a] =
         value
     }

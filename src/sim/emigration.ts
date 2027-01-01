@@ -3,6 +3,7 @@ import { askPrice, bidPrice, open, stock, surplus } from './portQuotes'
 import { linerHold } from './freighter'
 import { products } from './products'
 import { tariff } from './tariff'
+import { emergencyReasons } from './rotation'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources, START_DAY } from './core'
 import { usableCapacity } from './habitat'
@@ -43,6 +44,9 @@ export type Line = {
   // Emigrants of roughly the last year
   sent: number
   destinations?: Record<string, number>
+  // Shared by a country's ports on this body. Only the first eligible
+  // sender keeps the list, so loading an older save triggers a survey.
+  survey?: { quarter: number; country: string; tech: string; sites: string[] }
   // Bodies whose launch window is too far off, with the day to ask again
   closed: Record<string, number>
 }
@@ -284,7 +288,13 @@ function distribute(b: Base, x: Line, sailing: number) {
 export function emigrate(w: World, f: Faction, homes: Base[]) {
   const ports: Base[] = []
   const hubs = new Map<string, Base>()
-  const sending = new Map<string, { hosts: Host[]; pick?: ReturnType<typeof rankHosts> }>()
+  const sending = new Map<string, {
+    anchor: Base
+    urgent: boolean
+    recheckRoutes?: boolean
+    hosts: Host[]
+    pick?: ReturnType<typeof rankHosts>
+  }>()
   let pays = false
   for (const b of homes) {
     b.waiting = b.waiting ? b.waiting * 0.9 : undefined
@@ -295,8 +305,11 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     // Small ports still pay dividends. Only possible senders matter when
     // excluding destinations on the same body.
     if ((b.liners?.cash ?? 0) > 0) pays = true
-    if (b.population * maximumWish >= smallestParty && !sending.has(b.bodyId))
-      sending.set(b.bodyId, { hosts: [] })
+    if (b.population * maximumWish < smallestParty) continue
+    const urgent = emergencyReasons(b, w.day) !== 0
+    const group = sending.get(b.bodyId)
+    if (group) group.urgent ||= urgent
+    else sending.set(b.bodyId, { anchor: b, urgent, hosts: [] })
   }
   if (!ports.length) return
   const inbound: Record<string, number> = {}
@@ -323,17 +336,6 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       intake,
     }
   }
-  // Overlapping surveys must share the same remaining beds and intake.
-  const assessed = new Map<Base, Host | undefined>()
-  for (const [body, group] of sending) {
-    const surveyed = remoteSettlements(w, body, f.id)
-    for (const b of surveyed) {
-      if (!assessed.has(b)) assessed.set(b, assess(b))
-      const host = assessed.get(b)
-      if (host) group.hosts.push(host)
-    }
-    group.pick = rankHosts(group.hosts)
-  }
   for (const b of ports) {
     const x = (b.liners ??= {
       seats: 0,
@@ -357,9 +359,44 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         x.seats > (hubs.get(b.bodyId)?.liners?.seats ?? 0))
       hubs.set(b.bodyId, b)
   }
+  if (!sending.size) return
+  // Countries already plan on different days. Shift the quarterly boundary
+  // for countries sharing that day as well (f0, f30, f60, ...).
+  const serial = Number(f.id.slice(1)) || 0
+  const month = Math.floor((w.day - START_DAY) / 30)
+  const quarter = Math.floor((month + (serial + Math.floor(serial / 30)) % 3) / 3)
+  const tech = [f.tech.propulsion, f.tech.navigation, f.tech.shipbuilding, f.tech.life].join('/')
+  const war = w.wars.some(v => v.attacker === f.id || v.defender === f.id)
+  // Overlapping surveys must share the same remaining beds and intake.
+  const assessed = new Map<Base, Host | undefined>()
+  for (const [body, group] of sending) {
+    const line = group.anchor.liners!
+    const prior = line.survey
+    group.recheckRoutes = !!prior && (prior.country !== f.id || prior.tech !== tech)
+    const reuse = !war && !group.urgent &&
+      prior?.quarter === quarter && prior.country === f.id && prior.tech === tech &&
+      prior.sites.every(id => {
+        const b = w.bases[id]
+        return b && !b.blockade && b.status !== 'abandoned' && b.status !== 'evacuating'
+      })
+    const surveyed = reuse
+      ? prior.sites.map(id => w.bases[id])
+      : remoteSettlements(w, body, f.id)
+    for (const b of surveyed) {
+      if (!assessed.has(b)) assessed.set(b, assess(b))
+      const host = assessed.get(b)
+      if (host) group.hosts.push(host)
+    }
+    if (!reuse) {
+      const sites: string[] = []
+      group.pick = rankHosts(group.hosts, sites)
+      line.survey = { quarter, country: f.id, tech, sites }
+    }
+  }
   for (const b of ports) {
     const x = b.liners!
     const group = sending.get(b.bodyId)
+    if (group?.recheckRoutes) x.closed = {}
     if (!group?.hosts.length || b.population * maximumWish < smallestParty) continue
     // One domestic departure port per body, shared across all local inquiries.
     const hub = hubs.get(b.bodyId)

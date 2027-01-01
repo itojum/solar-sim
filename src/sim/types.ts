@@ -29,6 +29,7 @@ export type Faction = {
   bank?: import('./credit').Bank
   insurance?: import('./insurance').Insurance
   prospects?: Record<string, number>
+  frontier?: { turn: number; promising: string[] }
   researchFreezeUntil?: number
   landingReview?: number
   // Expeditions bought since the last budget, already paid by the treasury.

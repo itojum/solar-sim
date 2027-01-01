@@ -141,3 +141,28 @@ it('settles a period without domestic freight even when no relief is due', () =>
   closeAccounts(w)
   expect(f.subsidyBudget.requested).toBe(0)
 })
+
+it('staggers annual priorities and brings a serious resource loss forward without rewriting the previous plan', () => {
+  const { w, foreign, later } = fixture()
+  expect(foreign.ownerId).toBe('f1')
+  const flow = demand()
+  w.ground!.flows[foreign.id] = flow
+  reviewSupply(w)
+  const prior = w.regionalPolicy!.byOwner.f1
+  flow.ordered[1] = 100
+  flow.curtailed[1] = 30
+  later() // month 4, f1 quarterly
+  expect(w.regionalPolicy!.byOwner.f1.shortage[1]).toBe(0.3)
+  expect(w.regionalPolicy!.byOwner.f1.priority[1]).toBe(0)
+  const quarter = w.regionalPolicy!.byOwner.f1
+  flow.curtailed[1] = 60
+  later() // month 5, urgent
+  expect(w.regionalPolicy!.byOwner.f1.priority[1]).toBe(0.6)
+  expect(quarter.shortage[1]).toBe(0.3)
+  expect(prior.priority[1]).toBe(0)
+  flow.curtailed[1] = 0
+  later(210) // month 12, f0 annual
+  expect(w.regionalPolicy!.byOwner.f1.priority[1]).toBe(0.6)
+  later() // month 13, f1 annual
+  expect(w.regionalPolicy!.byOwner.f1.priority[1]).toBe(0)
+})
