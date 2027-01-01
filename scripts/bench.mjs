@@ -1,3 +1,4 @@
+import { closingPlugin, closingProfile, closingReport } from './bench-closings.mjs'
 import { departureOverlap, overlapReport } from './bench-overlap.mjs'
 import { benchPlugin, readSave, restore, scanCounts, scanReport } from './bench-save.mjs'
 import { summarize } from './bench-repeat.mjs'
@@ -75,7 +76,10 @@ async function measure(bundle) {
       process.send(breakdown)
       return
     }
-    if (scans) globalThis.__benchScans = scanCounts()
+    if (scans) {
+      globalThis.__benchScans = scanCounts()
+      globalThis.__benchClosing = undefined
+    }
     const world = input ? restore(sim, await readSave(input.path, input.sha256)) : createWorld(seed)
     const offset = input ? (world.day - sim.START_DAY + warmDays) % 30 : 0
     // Calibration hands some rehearsal arrays to the starting world.
@@ -153,7 +157,12 @@ async function measure(bundle) {
     const overlap = scans ? departureOverlap() : undefined
     const timing = await measureMonthly(sim, bundle, world, days, route, observe,
       (controller) => { lateStep = progression(world, controller, days) },
-      { offset, warmDays, afterDay: overlap?.observe, reset: scans ? () => { globalThis.__benchScans = scanCounts() } : undefined })
+      { offset, warmDays, afterDay: overlap?.observe, reset: scans ? () => {
+        globalThis.__benchScans = scanCounts()
+        globalThis.__benchClosing = closingProfile()
+      } : undefined })
+    const closings = globalThis.__benchClosing?.result(timing.economy.length)
+    if (scans) globalThis.__benchClosing = undefined
     const production = engine && {
       calls: engine.production.runs - before,
       areas: engine.production.processed - priorAreas,
@@ -173,6 +182,7 @@ async function measure(bundle) {
       peakRssKiB: process.resourceUsage().maxRSS,
       ...timing,
       offset,
+      closings,
       overlap: overlap?.result(world.day),
       scans: scans ? globalThis.__benchScans : undefined,
       bases: Object.keys(world.bases).length,
@@ -296,7 +306,9 @@ async function main() {
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
   try {
-    const plugins = () => resume || values.scans ? [benchPlugin(resume, values.scans)] : []
+    const plugins = () => values.scans
+      ? [benchPlugin(resume, true), closingPlugin()]
+      : resume ? [benchPlugin(true, false)] : []
     const bundles = [
       await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident, plugins()),
       await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, plugins()),
@@ -349,6 +361,7 @@ async function main() {
         row.pairs.push(result)
         if (values.scans) {
           console.log(scanReport(row.seed, i + 1, result))
+          console.log(closingReport(row.seed, i + 1, result))
           console.log(overlapReport(row.seed, i + 1, result))
         }
         console.error(
