@@ -117,7 +117,7 @@ import {
   marginalCost,
   outboundLabor,
 } from './haul'
-import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
+import { hulls, linerHold, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
 import { bookSale, withDealFeed } from './accounts'
 import { empty, resources, YEAR, START_DAY } from './core'
@@ -184,6 +184,7 @@ export type Waiting = {
 }
 type Offer = {
   pilot?: Contract['pilot']
+  linerOnly?: boolean
   // Next direct departure to inspect for the remainder of this order.
   convoy?: {
     next: number
@@ -338,6 +339,8 @@ function clearMarket(
     reserved.set(id, (reserved.get(id) ?? 0) + resaleSpace(item, quantity))
   }
   const loading = new Map() as Loading
+  // Passenger holds never enter the freighter, convoy or second-stop pools.
+  const liners: Loading = new Map()
   const hullsDue: IncomingHulls = new Map()
   const due = reviewLines(w)
   clearQuays(w)
@@ -374,7 +377,16 @@ function clearMarket(
         )
     }
     if (!s.targetId) continue
-    if (s.route && s.route.depart >= w.day) board(loading, s)
+    if (s.route && s.route.depart >= w.day) {
+      board(loading, s)
+      if (s.travel === 'migration' && s.berths && !s.evacuation &&
+          !s.parcels?.length && s.originId && s.route.from !== s.route.to) {
+        const key = s.originId + '|' + s.targetId
+        const list = liners.get(key)
+        if (!list) liners.set(key, [s])
+        else if (list.length < 6) list.push(s)
+      }
+    }
     if (s.contract) {
       expect(s.targetId, s.contract.item, s.contract.quantity)
       lock(payer(s), s.contract.cost)
@@ -454,7 +466,7 @@ function clearMarket(
   const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
     const route = routeKey(from, to)
-    if (stranded(from) && !loading.has(route)) return false
+    if (stranded(from) && !loading.has(route) && !liners.has(route)) return false
     const key = lineKey(from, to, item)
     if (
       (attempted.has(key) &&
@@ -474,7 +486,7 @@ function clearMarket(
     }
     // The short-haul comparison has stricter price and arrival conditions.
     // Only a booking there rules out a later ordinary export.
-    if (offer.maxLanded === undefined) attempted.add(key)
+    if (!offer.linerOnly && offer.maxLanded === undefined) attempted.add(key)
     const pending = incoming.get(to.id)?.[item] ?? 0
     let budget = credit(w, from) - (locked.get(from.ownerId) ?? 0)
     if (!(budget > 0)) return false
@@ -491,9 +503,9 @@ function clearMarket(
     const prior = terms?.deposit ?? 0
     const firstPass = !offer.convoy?.next
     const result =
-      joinVoyage(w, offer, pending, budget, loading.get(route)) ||
-      (firstPass &&
-        shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))
+      (item >= 5 && !offer.convoy && joinVoyage(w, offer, pending, budget, liners.get(route), true)) ||
+      (!offer.linerOnly && (joinVoyage(w, offer, pending, budget, loading.get(route)) ||
+        (firstPass && shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))))
     if (result && 'filled' in result) {
       const waiting = quays.get(route)
       const cargo = { offer, line, ...result }
@@ -502,12 +514,12 @@ function clearMarket(
       return true
     }
     if (!result) {
-      if (!offer.convoy && !from.parked?.length)
+      if (!offer.linerOnly && !offer.convoy && !from.parked?.length)
         asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
     if (w.slots) loadSlot(w, key, result, from, to, item)
-    if (offer.maxLanded !== undefined) attempted.add(key)
+    if (offer.linerOnly || offer.maxLanded !== undefined) attempted.add(key)
     if (result.prepaid && offer.maxLanded === undefined)
       lock(to.ownerId, result.prepaid - prior)
     lock(from.ownerId, result.cost)
@@ -587,6 +599,27 @@ function clearMarket(
     }
   }
   if (wasm?.world) orders.refresh(ports)
+  // A scheduled liner gives these two ports a direct quote even when
+  // neither would be shortlisted for a new flight. Never launch on failure.
+  for (const ships of liners.values()) {
+    const first = ships[0]
+    const from = w.bases[first.originId!], to = w.bases[first.targetId!]
+    if (!open(from) || !open(to) || !canExport(w, from) ||
+        !available(from) || !available(to) || ships.every(s => s.parcels?.length)) continue
+    const demand = orders.at(to)
+    const supply = orders.at(from)
+    for (const item of convoyItems) {
+      const quantity = demand.wanted(item, incoming.get(to.id)?.[item] ?? 0)
+      if (!(quantity > 0) || !(supply.ask(item) < demand.bid(item))) continue
+      const key = lineKey(from, to, item)
+      if (w.lines?.[key] || agreementForKey(w, key) || attempted.has(key) ||
+          !(shippingStock(w, from, item, supply) > 0) ||
+          !(matchGrade(from, to, item, demand.bid(item)) >
+            supply.ask(item) * (1 + tariff(w, from.ownerId, to.ownerId, item)))) continue
+      if (send({ from, to, item, quantity, score: 0, linerOnly: true })) break
+    }
+  }
+  if (liners.size && wasm?.world) orders.refresh(ports)
   const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
     !quays.size &&
@@ -1052,7 +1085,8 @@ function clearMarket(
         break
       if (
         available(offer.from) <= 0 ||
-        (stranded(offer.from) && !loading.has(routeKey(offer.from, offer.to)))
+        (stranded(offer.from) && !loading.has(routeKey(offer.from, offer.to)) &&
+          !liners.has(routeKey(offer.from, offer.to)))
       )
         continue
       searches.set(id, tries + 1)
@@ -1399,18 +1433,25 @@ function joinVoyage(
   pending: number,
   budget: number,
   ships: Ship[] | undefined,
+  liner = false,
 ) {
   if (!ships) return false
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  const plans = wasm?.world && ships.length
+  const plans = !liner && wasm?.world && ships.length
     ? planLoads(w, order, 0, pending, budget, false, false, ships)
     : undefined
   const split = order.convoy
   for (let index = split?.next ?? 0; index < ships.length; index++) {
     const ship = ships[index]
     if (split) split.next = index + 1
-    const h = ship.freighter!, r = ship.route!
+    if (liner && ship.parcels?.length) continue
+    const r = ship.route!
+    // One sealed lot per passenger ship. No extra hull or return voyage.
+    const h = liner ? {
+      mass: 0, volume: 0, ...linerHold(ship.passengers), engine: ship.engine,
+      hullMass: undefined, service: undefined,
+    } : ship.freighter!
     let quantity: number, mass: number, volume: number
     if (plans) {
       const k = 44 + 7 * index
@@ -1447,12 +1488,13 @@ function joinVoyage(
       volume = h.volume + size.volume
       if (loadRatio({ mass, volume }, h) > 1) continue
     }
-    const carrier = onboard(localFaction(from, f), h.engine)
+    const carrier = liner ? f : onboard(localFaction(from, f), h.engine)
     const burn = (payloadMass: number) =>
       costForLeg(carrier, r, 'cargo', {
         port: from,
         orbit: !!from.ring,
         hullMass: h.hullMass,
+        passengers: liner ? ship.passengers : undefined,
         payloadMass,
         reused: true,
         upkeep: h.service?.factor,
@@ -1483,6 +1525,7 @@ function joinVoyage(
     if (ship.cost) ship.cost = combine(ship.cost, cost)
     const parcel: Parcel = { contract }
     ;(ship.parcels ??= []).push(parcel)
+    if (liner) ship.purpose = (ship.purpose ?? '民間の移民航路') + '・製品混載'
     if (!order.resale)
       recordShipment(
         w,

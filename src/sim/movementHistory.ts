@@ -43,8 +43,8 @@ export function boardMigrants(w: World, s: Ship, legacy = false) {
   const target = s.travel === 'return' ? undefined : w.bases[s.targetId!]
   h.aboard[s.id] = {
     year: legacy ? 0 : calendarYear(w.day),
-    from: s.originId ?? '',
-    owner: w.bases[s.originId!]?.ownerId ?? s.ownerId,
+    from: s.passengerHomeId ?? s.originId ?? '',
+    owner: w.bases[s.passengerHomeId ?? s.originId!]?.ownerId ?? s.ownerId,
     to: target?.id ?? '',
     host: s.travel === 'return' ? '' : (target?.ownerId ?? s.ownerId),
     body:

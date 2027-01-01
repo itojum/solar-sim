@@ -113,7 +113,7 @@ function loseShip(w: World, s: Ship) {
       r.to,
     )
   }
-  if (home) landSavings(home, s)
+  if (home) landSavings(w.bases[s.passengerHomeId!] ?? home, s)
   settleParcels(w, s, false)
   if (s.contract) settleContract(w, s, false)
   settleTrade(w, s)
