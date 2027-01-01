@@ -1,3 +1,4 @@
+import { departureOverlap, overlapReport } from './bench-overlap.mjs'
 import { benchPlugin, readSave, restore, scanCounts, scanReport } from './bench-save.mjs'
 import { summarize } from './bench-repeat.mjs'
 import { environment, records } from './bench-pairs.mjs'
@@ -149,9 +150,10 @@ async function measure(bundle) {
         this.next = Math.ceil(year * 365.2425)
       },
     }
+    const overlap = scans ? departureOverlap() : undefined
     const timing = await measureMonthly(sim, bundle, world, days, route, observe,
       (controller) => { lateStep = progression(world, controller, days) },
-      { offset, warmDays, reset: scans ? () => { globalThis.__benchScans = scanCounts() } : undefined })
+      { offset, warmDays, afterDay: overlap?.observe, reset: scans ? () => { globalThis.__benchScans = scanCounts() } : undefined })
     const production = engine && {
       calls: engine.production.runs - before,
       areas: engine.production.processed - priorAreas,
@@ -171,6 +173,7 @@ async function measure(bundle) {
       peakRssKiB: process.resourceUsage().maxRSS,
       ...timing,
       offset,
+      overlap: overlap?.result(world.day),
       scans: scans ? globalThis.__benchScans : undefined,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -344,7 +347,10 @@ async function main() {
           for (const side of sides)
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
-        if (values.scans) console.log(scanReport(row.seed, i + 1, result))
+        if (values.scans) {
+          console.log(scanReport(row.seed, i + 1, result))
+          console.log(overlapReport(row.seed, i + 1, result))
+        }
         console.error(
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].cpuUs / result[0].cpuUs)}`,
         )
