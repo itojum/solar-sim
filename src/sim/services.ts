@@ -422,7 +422,7 @@ export function networkServices(
   w?: World,
   beforeClosing?: () => void,
 ) {
-  if (engine?.world && w)
+  if (w)
     return withServiceRoutes(w, () => clearNetwork(bases, w, beforeClosing))
   clearNetwork(bases, w, beforeClosing)
 }
@@ -514,6 +514,7 @@ function matchForeign(
     const available = m.capacity - m.served - m.remoteOut
     if (available <= 1e-6) continue
     const network = name === '情報通信' ? 1 : serviceAccess(base, '情報通信')
+    if (available * network <= 1e-6) continue
     const payroll = base.businesses?.[name]?.payroll ?? 0
     const ask = Math.max(0.8 * m.price, payroll / m.capacity / 0.88)
     hosts.push({
@@ -524,14 +525,15 @@ function matchForeign(
     })
   }
   if (!hosts.length) return
-  hosts.sort((a, b) => a.valueCost - b.valueCost)
+  // Keep the price order (including ties) while dropping depleted bids.
+  const open = new Set(hosts.sort((a, b) => a.valueCost - b.valueCost))
   for (const b of bases) {
     const m = b.serviceMarket?.[name]
     if (!m || m.served >= m.orders || b.blockade || b.stock.energy <= 0)
       continue
     const network = name === '情報通信' ? 1 : serviceAccess(b, '情報通信')
     let need = Math.min(m.orders - m.served, m.orders * share * network)
-    for (const host of hosts) {
+    for (const host of open) {
       if (need <= 1e-6 || host.valueCost > m.price / (m.quality ?? 1)) break
       const x = host.base.serviceMarket![name]
       // A higher grade can cover more of the buyer's task, but contact
@@ -539,7 +541,7 @@ function matchForeign(
       const ratio = (x.quality ?? 1) / (m.quality ?? 1)
       const tasks = ratio <= 1 ? ratio : Math.min(1.5, Math.sqrt(ratio))
       if (host.ask > m.price * tasks) continue
-      if (host.available <= 1e-6 || host.base.ownerId === b.ownerId) continue
+      if (host.base.ownerId === b.ownerId) continue
       const access = marketAccess(w, host.base.ownerId, b.ownerId)
       if (access === '全面禁輸' || access === '経済制裁') continue
       const rate = remoteRate(host.base, b, w.day)
@@ -548,6 +550,7 @@ function matchForeign(
       // Settle at the order price already reserved by the customer.
       const amount = delivered * m.price
       host.available -= n / rate
+      if (host.available <= 1e-6) open.delete(host)
       x.capacity -= n / rate - n
       need -= delivered
       x.remoteOut += n
