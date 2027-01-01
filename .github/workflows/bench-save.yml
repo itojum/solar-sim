@@ -2,6 +2,9 @@ name: Bench save
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: セーブ生成に使う基準コミット（省略時は実行ref）
+        type: string
       seed:
         description: シード（1つ）
         type: string
@@ -25,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -40,9 +44,17 @@ jobs:
           [[ "$SEED" =~ ^[0-9]{1,10}$ && "$YEARS" =~ ^[1-9][0-9]{0,3}$ && "$EVERY" =~ ^[1-9][0-9]{0,3}$ ]]
           (( YEARS <= 1000 && EVERY <= YEARS && YEARS <= EVERY * 20 ))
           npm run -s simulate -- --seed "$SEED" --years "$YEARS" --every "$EVERY"
+      - name: 検査で異常があっても生成済みのセーブは診断用に残す
+        if: ${{ !cancelled() && hashFiles('saves/*.json.gz') != '' }}
+        run: |
+          if [[ "${{ job.status }}" != success ]]; then
+            echo '検査に失敗したため診断用。生成ログを確認してください。' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "source = $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           echo "save_run = $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
           ls -1 saves/*.json.gz | cut -d/ -f2 >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('saves/*.json.gz') != '' }}
         with:
           name: bench-save
           path: saves/*.json.gz

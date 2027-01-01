@@ -1,3 +1,4 @@
+import { groundArrivals } from './ground'
 import { baseIndex } from './baseIndex'
 import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
@@ -102,6 +103,34 @@ it('makes an unequal peace after conquest of a capital without requiring prior t
   expect(w.chronicle.at(-1)?.text).toContain('首都攻略')
   expect(w.commands).toHaveLength(0)
 })
+it('settles trucks still in transit when either trading nation merges', () => {
+  const { w, a, b, request } = concentrate()
+  request()
+  w.day += Math.ceil(10 * YEAR)
+  const other = w.factions.f2
+  w.ground = {
+    day: w.day, flows: {},
+    transit: [[a, other], [other, a]].map(([seller, buyer]) => ({
+      from: seller.capitalId, to: buyer.capitalId, seller: seller.id, buyer: buyer.id,
+      depart: w.day, arrive: w.day + 1,
+      items: [{ item: 21, quantity: 1, invoice: 12, price: 10, shipping: 1,
+        cost: 6, quality: 1, upstream: 0, goods: 5 }],
+    })),
+  }
+  intervene(w, { kind: 'merge', target: a.id, other: b.id })
+  expect(w.ground.transit.map(t => [t.seller, t.buyer])).toEqual([
+    [b.id, other.id], [other.id, b.id],
+  ])
+  w.day++
+  groundArrivals(w)
+  expect(w.unposted!.slice(-2).map(d => [d.seller, d.buyer])).toEqual([
+    [b.id, other.id], [other.id, b.id],
+  ])
+  closeAccounts(w)
+  expect(a.accounts).toBeUndefined()
+  expect(w.unposted).toEqual([])
+})
+
 it('transfers assets, liabilities, crews and open commitments once and retains historical ownership after merger', () => {
   const { w, a, b, request, key } = concentrate()
   request()

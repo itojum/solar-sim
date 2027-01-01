@@ -229,6 +229,12 @@ function absorb(w: World, old: Faction, heir: Faction) {
     if (c.seller) c.seller = inherit(c.seller)
     if (c.relay) c.relay.owner = inherit(c.relay.owner)
   }
+  // Trucks dispatched before the merger settle after it, even if the
+  // shipment is lost. Their open invoices need a live account on both sides.
+  for (const load of w.ground?.transit ?? []) {
+    load.seller = inherit(load.seller)
+    load.buyer = inherit(load.buyer)
+  }
   for (const load of w.lastMile ?? []) {
     load.ownerId = inherit(load.ownerId)
     if (load.contract) inheritInvoice(load.contract)
