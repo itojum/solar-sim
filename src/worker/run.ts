@@ -113,6 +113,9 @@ function frame(candidate?: World, fraction = credit) {
         id,
         {
           ...f,
+          // Briefings use the bank's crisis flag. Individual loans and
+          // workshop lots are read from analysis snapshots, never live.
+          bank: f.bank ? { ...f.bank, book: [] } : undefined,
           budget: f.budget ? { ...f.budget, finance: undefined } : undefined,
           accounts: f.accounts && lightweight(f.accounts),
           // Live inspectors need only the active path; ledgers and trials
@@ -174,6 +177,7 @@ function frame(candidate?: World, fraction = credit) {
           climate: undefined,
           equipment: undefined,
           methodHistory: undefined,
+          plots: undefined,
           households: undefined,
           enterpriseStock: undefined,
           supplyOrders: undefined,
