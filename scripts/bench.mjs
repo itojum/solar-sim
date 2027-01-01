@@ -1,3 +1,4 @@
+import { conditions, configureMemory, schedule } from './bench-conditions.mjs'
 import { execFileSync } from 'node:child_process'
 import { measureMonthly } from './monthly-bench.mjs'
 import { residentProbe, residentReport } from './resident-bench.mjs'
@@ -37,6 +38,7 @@ function hash(world) {
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
+  if (process.argv[6]) configureMemory(process.argv[6])
   const sim = await import(pathToFileURL(bundle).href)
   const { createWorld, step, bodyNames, worldProductivity, watchEmployerHires } = sim
   const mode = process.argv[4]
@@ -104,7 +106,7 @@ async function measure(bundle) {
     const closings = statistics ? closingStats(world.day) : null
     const market = markets(worldProductivity)
     const industry = industryStats()
-    const jobs = statistics && employmentStats(world, watchEmployerHires)
+    const jobs = statistics && employmentStats(world, watchEmployerHires, sim.staffAt)
     let year = 20
     const observe = statistics && {
       next: Math.ceil(year * 365.2425),
@@ -187,7 +189,7 @@ async function main() {
       seeds: { type: 'string', default: '2026,0,1,3' },
       years: { type: 'string', default: '10' },
       output: { type: 'string' },
-      rounds: { type: 'string', default: '3' },
+      rounds: { type: 'string', default: '4' },
       mode: { type: 'string' },
       'allow-changes': { type: 'boolean', default: false },
       resident: { type: 'boolean', default: false },
@@ -210,9 +212,10 @@ async function main() {
 
   const zig = values.wasm || values.resident
   const mode = values.mode ?? (zig ? 'wasm' : 'worker')
-  if (zig ? values.mode : !['worker', 'sync', 'parallel'].includes(mode))
-    throw Error('TS比較はworker、sync、parallelから選び、Wasm実験とは分けてください')
-  const modes = mode === 'parallel' ? ['sync', 'worker'] : [mode, mode]
+  if (zig && values.mode) throw Error('Wasm実験とTS比較は分けてください')
+  const memory = zig ? ['', ''] : conditions(mode)
+  const route = mode === 'worker-copy' || mode === 'memory' ? 'worker' : mode
+  const modes = mode === 'parallel' ? ['sync', 'worker'] : [route, route]
   if (zig && !values.resident) modes[0] = 'sync'
   const diagnostics = mode === 'sync' || zig
   const allowChanges = values['allow-changes']
@@ -222,10 +225,10 @@ async function main() {
     values.together && rounds === 1 && seeds.length === 1
   if (!zig && !longMonthly && (values.together || years > 10 || days < 60))
     throw Error('月次比較は60日以上10年以内の交互比較、2方式のみ200年1シード同時1回も可能です')
-  if (mode === 'parallel' && resolve(values.base) !== resolve(values.head)) {
+  if ((mode === 'parallel' || mode === 'memory') && resolve(values.base) !== resolve(values.head)) {
     const revision = dir => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' })
     if (revision(values.base) !== revision(values.head))
-      throw Error('並列化の比較には同じコミットを指定してください')
+      throw Error('方式の比較には同じコミットを指定してください')
   }
   if (values.resident) {
     if (rounds !== 1 || !values.together || seeds.length !== 1 || years !== 200)
@@ -240,6 +243,10 @@ async function main() {
   const names = { sync: 'TS・SoA同期', worker: 'TS・SoA非同期月次Worker', wasm: implementation }
   console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation
     : '比較元 ' + names[modes[0]] + ' → 変更後 ' + names[modes[1]])
+  if (!zig) {
+    console.log('メモリ条件（比較元 → 変更後） ' + memory.join(' → '))
+    console.log('shared はSharedArrayBuffer、copy はArrayBuffer。月次の入力・決算ページを実測時に検査。')
+  }
   const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
@@ -258,7 +265,7 @@ async function main() {
       for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
         const args = [bundle, modes[side] === 'wasm' ? wasm : '',
-          values.resident ? (side ? 'resident' : 'control') : '', modes[side]]
+          values.resident ? (side ? 'resident' : 'control') : '', modes[side], memory[side]]
         const child = fork(fileURLToPath(import.meta.url), args, {
           execArgv: ['--single-threaded'],
         })
@@ -276,18 +283,22 @@ async function main() {
         return result
       }
       // 最適化が効く前の遅い1回を、測定に含めない。
-      if (!values.together)
-        for (const side of bundles.keys())
-          await run(side, seeds[0], warmup)
+      const order = schedule(rows, i)
+      if (!values.together) {
+        const first = order[0].row.seed
+        console.log('試行 ' + (i + 1) + ' 暖機 ' + first + '（' + warmup + '日） 計測順 ' +
+          order.map(({ row, sides }) => row.seed + (sides[0] ? ' BA' : ' AB')).join(' / '))
+        for (const side of order[0].sides) await run(side, first, warmup)
+      }
 
-      for (const [j, row] of rows.entries()) {
+      for (const { row, sides } of order) {
         const result = []
         if (values.together)
           result.push(
             ...(await Promise.all([run(0, row.seed), run(1, row.seed)])),
           )
         else
-          for (const side of (i + j) % 2 ? [1, 0] : [0, 1])
+          for (const side of sides)
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
         console.error(
@@ -315,13 +326,13 @@ async function main() {
       for (const [field, label] of [['wallUs', '経過時間'], ['progressUs', '進行スレッドCPU時間']])
         console.log(report(rows, { years, rounds, field, label }))
       console.log('\n### 月次処理の稼働状況（シード別、全計測回の合計）\n')
-      console.log('| シード | 版 | 方式 | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用行 |')
-      console.log('|---|---|---|---:|---:|---:|---:|---:|')
+      console.log('| シード | 版 | 方式 | メモリ | 検査済み送信 | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用支店行 |')
+      console.log('|---|---|---|---|---:|---:|---:|---:|---:|---:|')
       for (const { seed, pairs } of rows) {
         for (const [side, route] of modes.entries()) {
-          const totals = ['sent', 'replies', 'ready', 'missed', 'reused'].map(key =>
+          const totals = ['verified', 'sent', 'replies', 'ready', 'missed', 'reused'].map(key =>
             pairs.reduce((sum, pair) => sum + pair[side][key], 0))
-          console.log('| ' + [seed, side ? '変更後' : '比較元', names[route], ...totals].join(' | ') + ' |')
+          console.log('| ' + [seed, side ? '変更後' : '比較元', names[route], memory[side], ...totals].join(' | ') + ' |')
         }
       }
       for (const { seed, pairs } of rows) {
@@ -342,11 +353,19 @@ async function main() {
         }
         const [a, b] = pairs[0]
         console.log('シード ' + seed + ' 月別8指標 ' + a.economy.length + '期と最終世界が一致した試行 ' + (rounds - differences) + '/' + rounds)
+        if (allowChanges) {
+          // The sampled series is deterministic. Report one trial per seed,
+          // after timing, so a difference has a magnitude as well as a date.
+          const means = (series) => Object.fromEntries(Object.keys(series[0]).map(key =>
+            [key, series.reduce((sum, row) => sum + row[key], 0) / series.length]))
+          console.log('シード ' + seed + ' 月平均 ' + JSON.stringify([means(a.economy), means(b.economy)]))
+        }
         if (longMonthly) console.log('最大RSS (KiB) ' + a.peakRssKiB + ' → ' + b.peakRssKiB)
       }
       if (!diagnostics) return
     }
     if (years === 10 && !values.together) {
+      configureMemory(memory[0])
       console.log(deoptReport(seeds, bundles, warmup, days))
       const { groundReport } = await import('./ground-probe.mjs')
       await groundReport((side, plugin) => bundleStep(

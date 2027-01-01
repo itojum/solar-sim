@@ -1,3 +1,4 @@
+import { checkPacket, configureMemory } from './bench-conditions.mjs'
 import { once } from 'node:events'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
 import { Worker, parentPort, workerData } from 'node:worker_threads'
@@ -5,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 
 // The worker keeps no world. Only the regional page crosses the boundary.
 if (parentPort && workerData?.monthlyBundle) {
+  configureMemory(workerData.memory)
   const { closeRegions, transfers } = await import(
     pathToFileURL(workerData.monthlyBundle).href
   )
@@ -26,13 +28,21 @@ if (parentPort && workerData?.monthlyBundle) {
 
 async function connect(sim, bundle, counts) {
   const worker = new Worker(new URL(import.meta.url), {
-    workerData: { monthlyBundle: bundle },
+    workerData: { monthlyBundle: bundle, memory: globalThis.crossOriginIsolated ? 'shared' : 'copy' },
   })
   await once(worker, 'message')
-  let termination
+  let termination, invalidPacket
   const port = {
     postMessage(data, transfer) {
+      try {
+        checkPacket(data.page, globalThis.crossOriginIsolated)
+      } catch (error) {
+        // Monthly catches dispatch errors and falls back. Preserve the cause.
+        invalidPacket = error
+        throw error
+      }
       worker.postMessage(data, transfer)
+      counts.verified++
       counts.sent++
     },
     terminate() {
@@ -49,6 +59,7 @@ async function connect(sim, bundle, counts) {
   })
   return {
     controller,
+    get invalidPacket() { return invalidPacket },
     get stopped() {
       return !!termination
     },
@@ -63,6 +74,7 @@ async function connect(sim, bundle, counts) {
 // would otherwise prevent delivery of every worker reply until the run ends.
 export async function measureMonthly(sim, bundle, world, days, mode, observe, continueWith) {
   const counts = {
+    verified: 0,
     sent: 0,
     replies: 0,
     ready: 0,
@@ -80,11 +92,17 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
   const runDay = () => sim.step(world)
   const close = () => {
     const books = sim.regionalBooks
-    if (books?.prior.packet.count) counts.ready++
+    if (mode === 'sync' && books) {
+      const BufferType = globalThis.crossOriginIsolated ? SharedArrayBuffer : ArrayBuffer
+      if (!(books.ledger.table.page.buffer instanceof BufferType))
+        throw Error('同期台帳の実バッファが計測条件と一致しません')
+    }
+    if (books?.prior.packet.branches ?? books?.prior.packet.count) counts.ready++
     else if (counts.sent) counts.missed++
     runDay()
-    if (books) counts.reused += books.reused
     if (books) {
+      // Compare branch reuse on both revisions, excluding legacy factory rows.
+      counts.reused += books.branchesReused ?? books.reused
       counts.branchesReused += books.branchesReused ?? 0
       counts.migrated = books.ledger?.migrated ?? 0
       counts.branchRows += books.current.packet.branches ?? 0
@@ -119,7 +137,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
       const sample = observe && day + 1 === observe.next
       if ((controller && slot === 29) || closing || sample) {
         pause()
-        if (controller && slot === 29) economy.push(metrics(world))
+        if (controller && slot === 29) economy.push(metrics(world, sim.businessState))
         if (closing) observe.closing()
         if (sample) observe.sample(cpuUs, peakClosingUs)
         cpu = process.cpuUsage()
@@ -129,6 +147,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
       if ((day + 1) % 8 === 0) await yieldToWorker()
     }
     pause()
+    if (session?.invalidPacket) throw session.invalidPacket
     if (controller && (session?.stopped || !counts.ready || !counts.reused))
       throw Error(
         '月次Workerの結果を利用できませんでした ' + JSON.stringify(counts),
@@ -147,7 +166,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
 }
 
 // Closing indicators are sampled outside the timed intervals.
-function metrics(w) {
+function metrics(w, businessState = shop => shop.state) {
   let real = 0,
     cons = 0,
     exports = 0,
@@ -171,7 +190,7 @@ function metrics(w) {
     idle += b.labor?.unemployed ?? 0
     for (const x of Object.values(b.businesses ?? {})) {
       arrears += x.arrears ?? 0
-      closed += +(x.state === '閉鎖')
+      closed += +(businessState(x) === '閉鎖')
     }
   }
   return {

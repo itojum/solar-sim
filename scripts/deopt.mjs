@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 
 const replay = `
   const { writeSync } = await import("node:fs")
+  globalThis.crossOriginIsolated = true
   const { createWorld, step, Monthly } = await import(process.argv[1])
   const [warmup, days, ...seeds] = process.argv.slice(2).map(Number)
   for (const [i, seed] of [seeds[0], ...seeds].entries()) {
