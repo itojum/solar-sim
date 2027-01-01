@@ -28,10 +28,10 @@ const probes = {
     productDirect: 'for (const quote of direct[i]) {',
     productOffers: 'for (const quote of shortlist(asks, reviewDay, to.id, selected)) {',
   },
-  migration: { localTargets: 'for (const target of sites) {' },
+  migration: { localTargets: 'for (const target of destinations) {' },
   emigration: {
-    hostSearch: 'for (const b of baseIndex(w).all) {',
-    hostOffers: 'for (const h of hosts) {',
+    hostSearch: 'for (const b of surveyed) {',
+    hostOffers: 'for (const h of destinationsToCheck) {',
   },
   frontier: { asteroidSurvey: 'for (const id in asteroids) {' },
   logistics: {
@@ -40,6 +40,13 @@ const probes = {
     frontierBodies: 'for (const bodyId in bodies) {',
   },
   strategy: { frontierScores: '.map((to) => {' },
+}
+
+const legacy = {
+  resourcePorts: 'for (const b of baseIndex(w).all) {',
+  localTargets: 'for (const target of sites) {',
+  hostSearch: 'for (const b of baseIndex(w).all) {',
+  hostOffers: 'for (const h of hosts) {',
 }
 
 export function scanCounts() {
@@ -62,9 +69,7 @@ export function benchPlugin(resume, scans) {
       if (!Object.hasOwn(probes, file)) return
       missing.delete(file)
       for (const [key, current] of Object.entries(probes[file])) {
-        // Compare the indexed search with the original full scan on main.
-        const marker = key === 'resourcePorts' && !source.includes(current)
-          ? 'for (const b of baseIndex(w).all) {' : current
+        const marker = source.includes(current) ? current : legacy[key] ?? current
         if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
         source = source.replace(marker, marker + ' globalThis.__benchScans.' + key + '++;')
       }

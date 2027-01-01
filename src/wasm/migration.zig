@@ -131,6 +131,7 @@ fn route(sites: []Site, order: []f64, borders: Borders, book: Residents) void {
         var utility: f64 = 0;
         var rescue: f64 = 0;
         var best: ?usize = null;
+        var reviewed: usize = 0;
         for (order) |j| {
             const index: usize = @intFromFloat(j);
             const b = &sites[index];
@@ -147,6 +148,10 @@ fn route(sites: []Site, order: []f64, borders: Borders, book: Residents) void {
                 best = index;
                 utility = gain;
                 rescue = safe;
+            }
+            if (a.crisis == 0 and access != 0) {
+                reviewed += 1;
+                if (reviewed == 8) break;
             }
         }
         const target = best orelse continue;

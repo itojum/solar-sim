@@ -1,4 +1,4 @@
-import { baseIndex } from './baseIndex'
+import { rankHosts, remoteSettlements, type Host } from './migrationCandidates'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources } from './core'
 import { usableCapacity } from './habitat'
@@ -248,11 +248,11 @@ function distribute(b: Base, x: Line, sailing: number) {
     due[id] = (due[id] ?? 0) + (paid * x.outside[id]) / held
 }
 
-// Runs on the country's own day of the month. A port looks at every open
-// town by simple arithmetic and asks for at most three trajectories.
+// Each country freezes admission terms before any of its ports book a voyage.
 export function emigrate(w: World, f: Faction, homes: Base[]) {
   const ports: Base[] = []
-  let sends = false, pays = false, localBody: string | undefined
+  const sending = new Map<string, { hosts: Host[]; pick?: ReturnType<typeof rankHosts> }>()
+  let pays = false
   for (const b of homes) {
     b.waiting = b.waiting ? b.waiting * 0.9 : undefined
     if (b.unmanned || b.blockade || !b.plant || !b.households ||
@@ -262,37 +262,25 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     // Small ports still pay dividends. Only possible senders matter when
     // excluding destinations on the same body.
     if ((b.liners?.cash ?? 0) > 0) pays = true
-    if (b.population * maximumWish >= smallestParty) {
-      if (!sends) localBody = b.bodyId
-      else if (localBody !== b.bodyId) localBody = undefined
-      sends = true
-    }
+    if (b.population * maximumWish >= smallestParty && !sending.has(b.bodyId))
+      sending.set(b.bodyId, { hosts: [] })
   }
   if (!ports.length) return
-  type Host = {
-    b: Base
-    appeal: number
-    free: number
-    intake: number
-    access: number
-  }
-  const hosts: Host[] = []
   const inbound: Record<string, number> = {}
   const sailing: Record<string, number> = {}
-  const beds = sends || pays ? reservedBeds(w, inbound, sailing) : {}
-  if (sends) for (const b of baseIndex(w).all) {
-    if (b.bodyId === localBody || b.kind === 'station' || b.unmanned) continue
+  const beds = sending.size || pays ? reservedBeds(w, inbound, sailing) : {}
+  function assess(b: Base): Host | undefined {
     // These ports fail admits regardless of the sending country.
     if (b.blockade || b.damage >= 0.3 || b.unrest >= 65 ||
-        (b.kind === 'colony' && b.status !== 'stable')) continue
+        (b.kind === 'colony' && b.status !== 'stable')) return
     const invitation = recruitment(w, b)
     const intake =
       yearlyIntake(w, b, invitation) -
       (b.demography?.trend[4] ?? 0) -
       (inbound[b.id] ?? 0)
-    if (intake < smallestParty || !admits(w, f.id, b, 'migration')) continue
+    if (intake < smallestParty || !admits(w, f.id, b, 'migration')) return
     const housing = usableCapacity(b, w.factions[b.ownerId])
-    hosts.push({
+    return {
       b,
       // Access depends on the sending country, not its port. Sponsorship
       // changes cash but not diplomatic relations or foreign recruitment.
@@ -300,7 +288,18 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       appeal: attraction(b, housing),
       free: vacancies(w, b, beds, housing),
       intake,
-    })
+    }
+  }
+  // Overlapping surveys must share the same remaining beds and intake.
+  const assessed = new Map<Base, Host | undefined>()
+  for (const [body, group] of sending) {
+    const surveyed = remoteSettlements(w, body, f.id)
+    for (const b of surveyed) {
+      if (!assessed.has(b)) assessed.set(b, assess(b))
+      const host = assessed.get(b)
+      if (host) group.hosts.push(host)
+    }
+    group.pick = rankHosts(group.hosts)
   }
   for (const b of ports) {
     const x = (b.liners ??= {
@@ -321,7 +320,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       return false
     })
     distribute(b, x, sailing[b.id] ?? 0)
-    if (!hosts.length || b.population * maximumWish < smallestParty) continue
+    const group = sending.get(b.bodyId)
+    if (!group?.hosts.length || b.population * maximumWish < smallestParty) continue
     const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
@@ -329,7 +329,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     let lastBody: string | undefined
     let competing = 0
 
-    for (const h of hosts) {
+    const destinationsToCheck = group.pick?.(w.day, b.id) ?? group.hosts
+    for (const h of destinationsToCheck) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
         b.ownerId === ports[0].ownerId
