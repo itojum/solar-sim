@@ -1,5 +1,6 @@
 import { loadSlot, offerSlots } from './freightSlots'
 import { engineLimit } from './depot'
+import { resourcePorts } from './resourcePorts'
 import { baseIndex } from './baseIndex'
 import { exportLimit } from './exportFunds'
 import { fundImport, hold, importRoom } from './importFunds'
@@ -453,7 +454,8 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
   const markets = new Map<string, MarketOffer>()
   const room = handlingRoom(w, a)
   const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
-  for (const b of baseIndex(w).all) {
+  const destinations = allowSingle ? resourcePorts(w, a, period, available, local) : baseIndex(w).all
+  for (const b of destinations) {
     if (
       a.bodyId === b.bodyId ||
       (allowSingle && !survey(w, a, b, period)) ||

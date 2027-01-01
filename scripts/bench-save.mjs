@@ -23,7 +23,7 @@ export function restore(sim, { world, info }) {
 
 // Count actual visits, including the item that triggers an early break.
 const probes = {
-  trade: { resourcePorts: 'for (const b of baseIndex(w).all) {' },
+  trade: { resourcePorts: 'for (const b of destinations) {' },
   commerce: {
     productDirect: 'for (const quote of direct[i]) {',
     productOffers: 'for (const quote of shortlist(asks, reviewDay, to.id, selected)) {',
@@ -61,7 +61,10 @@ export function benchPlugin(resume, scans) {
       const file = id.match(/\/src\/sim\/(\w+)\.ts$/)?.[1]
       if (!Object.hasOwn(probes, file)) return
       missing.delete(file)
-      for (const [key, marker] of Object.entries(probes[file])) {
+      for (const [key, current] of Object.entries(probes[file])) {
+        // Compare the indexed search with the original full scan on main.
+        const marker = key === 'resourcePorts' && !source.includes(current)
+          ? 'for (const b of baseIndex(w).all) {' : current
         if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
         source = source.replace(marker, marker + ' globalThis.__benchScans.' + key + '++;')
       }
