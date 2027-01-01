@@ -48,9 +48,6 @@ function combine(
   list: Branch[],
   commonWeights?: Branch[],
 ) {
-  const { offset, member } = register.index
-  const start = offset[firm],
-    end = offset[firm + 1]
   const first = list[0].shop
   const books = regionalBooks
   const group = books?.ledger.previous(list)
@@ -103,13 +100,12 @@ function combine(
     losses = a.minLosses[cursor]
   }
   if (!commonWeights)
-    for (let i = start; i < end; i++)
-      size += register.workplaces[member[i]].weight
-  for (let i = start; i < end; i++) {
-    const part = register.workplaces[member[i]]
+    for (let i = 0; i < list.length; i++) size += list[i].weight
+  for (let i = 0; i < list.length; i++) {
+    const part = list[i]
     const x = part.shop
     const weight = commonWeights
-      ? commonWeights[i - start].weight
+      ? commonWeights[i].weight
       : size > 0
         ? part.weight / size
         : 1 / list.length
@@ -120,7 +116,7 @@ function combine(
       const row = group ? undefined : branchRow(x)
       const a = columns ?? row?.columns
       if (a) {
-        const j = group ? group.ids[i - start] : row!.id
+        const j = group ? group.ids[i] : row!.id
         const flags = a.present[j]
         profit += a.profit[j]
         losses = Math.min(losses, a.losses[j])
@@ -301,7 +297,7 @@ function combine(
 // A closure reserves its original place in the book even when a live
 // branch elsewhere supplies the figures. Only wholly closed firms use
 // the first estate for forecasts.
-function registerBranches(sites: Base[]): Omit<Register, 'index'> {
+function registerBranches(sites: Base[]): Register {
   const workplaces: Listing[] = []
   const byName: Branches = Object.create(null)
   const estates: Record<string, Business> = {}
@@ -315,7 +311,6 @@ function registerBranches(sites: Base[]): Omit<Register, 'index'> {
         shop,
         weight,
         closed,
-        localId: workplaces.length,
       }
       workplaces.push(part)
       if (closed) estates[name] ??= shop

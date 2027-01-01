@@ -303,17 +303,19 @@ it('matches Wasm district pooling and branch payroll with unpaid wages', async (
 it('retains ordered membership until closure, replacement or reordering', () => {
   const { a, b, market, open, name, aShop } = pair()
   open()
-  const old = branchRegister(market)!.index
-  expect(Array.from(old.member.slice(0, 2))).toEqual([0, 1])
-  expect(old.offset[1]).toBe(2)
+  const old = branchRegister(market)!
+  expect(old.byName[name]).toHaveLength(2)
+  expect(old.byName[name][0]).toBe(old.workplaces[0])
+  expect(old.byName[name][1]).toBe(old.workplaces[1])
   open()
-  expect(branchRegister(market)!.index).toBe(old)
+  expect(branchRegister(market)!).toBe(old)
   aShop.state = '閉鎖'
   open()
-  const changed = branchRegister(market)!.index
+  const changed = branchRegister(market)!
   expect(changed).not.toBe(old)
-  expect(changed.offset[1]).toBe(1)
-  expect(changed.member[0]).toBe(1)
+  expect(changed.byName[name]).toHaveLength(1)
+  expect(changed.byName[name][0]).toBe(changed.workplaces[1])
+  expect(market.businesses![name].profit).toBe(1)
   expect(borrower(market, name)).toBe(b)
   a.businesses![name] = { ...aShop, state: '稼働' }
   open()
