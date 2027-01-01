@@ -81,7 +81,7 @@ import {
 } from './dutyPolicy'
 import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
-import { accumulateTraining, settleEmployment } from './labor'
+import { accumulateTraining, recruit, settleEmployment } from './labor'
 import { refresh } from './economy'
 import { reviewFactories } from './industrialPolicy'
 import { reviewYard } from './yardBusiness'
@@ -667,7 +667,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const automation = localTech(b, owner).automation
     if (!trained) regionalBooks?.current.jobs.due.add(b)
     if (!trained) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-    settleEmployment(b, automation, w.companies, w.day, needsEmergencyReview(b, w.day))
+    // Keep the calibrated opening accounts independent of the playable calendar.
+    if (rehearsal) recruit(b, automation, w.companies)
+    else settleEmployment(b, automation, w.companies, w.day, needsEmergencyReview(b, w.day))
   }
   let equipmentLimits: Map<Base, number> | undefined
   if (districts && engine?.world) {

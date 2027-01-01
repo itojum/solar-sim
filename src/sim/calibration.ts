@@ -192,10 +192,7 @@ export function calibrateOpening(
     if (b.housing)
       target.housing = { ...b.housing, cash: 0, imputed: 0, units: 0 }
     target.labor = b.labor
-    if (target.labor) {
-      target.labor.payroll = target.labor.incomeTax = 0
-      target.labor.settledDay = START_DAY
-    }
+    if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     // Materialize the incremental opening ledger once for repeated enumeration.
     target.businesses = b.businesses && { ...b.businesses }
     target.enterpriseStock = b.enterpriseStock
@@ -237,11 +234,6 @@ export function calibrateOpening(
       }
     for (const name in target.businesses) {
       const x = target.businesses[name]
-      // The rehearsal runs ahead of the playable calendar.
-      if (x.laborPlan) {
-        x.laborPlan.hiringDay -= sim.day - START_DAY
-        x.laborPlan.wageDay -= sim.day - START_DAY
-      }
       x.clientCost = 0
       x.delinquent =
         x.arrears =

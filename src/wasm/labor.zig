@@ -359,13 +359,14 @@ fn settle(x: []const f64, out: []f64, scratch: []f64) usize {
         const result: *Contract = @ptrCast(contract);
         const prior = r.prior;
         const quits = result.quits;
-        const exits = prior * 0.004 + r.exit_remainder;
+        const planned = std.math.isFinite(r.quota);
+        const exits = prior * (if (planned) @as(f64, 0.004) else 0.012) + r.exit_remainder;
         const natural = @min(prior - quits, @floor(exits));
         const protected = r.protected != 0;
         var retained = if (protected)
             @min(prior - natural - quits, @round(prior * market.scale))
         else
-            @min(r.openings, @max(0, @floor(prior * market.scale) - quits - natural));
+            @min(r.openings, @max(0, @floor(prior * (if (planned) @as(f64, 1) else 0.95) * market.scale) - quits - (if (planned) natural else 0)));
         const dismissed = if (protected and (r.losses >= 3 or r.delay >= 3) and retained > r.openings)
             @ceil((retained - r.openings) / 4)
         else

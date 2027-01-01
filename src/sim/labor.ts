@@ -955,15 +955,21 @@ function prepareOffers(
       service || school
         ? 0
         : Math.max(level - 1, 20 * operatorShare(name, level))
-    // Retirement and voluntary mobility accumulate even in a two-person firm.
-    const exits = prior * 0.004 + (x.exitRemainder ?? 0)
+    // The opening GDP calibration uses the historical undated auction.
+    // Every active workplace in a playable closing has a dated plan.
+    const exits = prior * (budget ? 0.004 : 0.012) + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
     x.exitRemainder = exits - Math.floor(exits)
     let retained = protectedStaff
       ? Math.min(prior - natural - quits, Math.round(prior * scale))
       : Math.min(
           x.openings,
-          Math.max(0, Math.floor(prior * scale) - quits - natural),
+          Math.max(
+            0,
+            Math.floor(prior * (budget ? 1 : 0.95) * scale) -
+              quits -
+              (budget ? natural : 0),
+          ),
         )
     if (x.state !== '閉鎖') x.dismissed = 0
     if (

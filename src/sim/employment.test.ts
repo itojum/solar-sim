@@ -16,7 +16,7 @@ it('keeps payroll, freezes hiring and reduces excess staff only through attritio
   expect(x.workers).toBe(before)
   expect(x.openings).toBe(0)
   recruit(b, 1)
-  expect(x.workers).toBe(before - Math.floor(before * 0.004))
+  expect(x.workers).toBe(before - Math.floor(before * 0.012))
   expect(x.hired).toBe(0)
   expect(x.payroll).toBeGreaterThan(0)
   expect(laborEfficiency(b, '採掘場')).toBe(0)
