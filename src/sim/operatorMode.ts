@@ -31,8 +31,14 @@ export function reviewModes(w: World, b: Base, p: Workshop) {
     l.method = chooseMethod(v, l, energy, demand)
   }
 }
+
+// Read both rates from the same double array so V8 sees fractional-capable
+// operands even before the first operator switches to low-power mode.
+const capacityRates = [1, 0.8] as const
 function capacity(l: Lot) {
-  return l.stopped ? 0 : (l.weight ?? l.units) * (l.method === '省電力' ? 0.8 : 1)
+  return l.stopped
+    ? 0
+    : (l.weight ?? l.units) * capacityRates[l.method === '省電力' ? 1 : 0]
 }
 export function workingWeight(l: Lot) {
   return capacity(l) * (1 - (l.employer?.strike ?? 0))

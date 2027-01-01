@@ -4,6 +4,24 @@ import { expect, it } from 'vitest'
 import { cooperative, productionShare, refreshCapacity, splitLot } from './plots'
 import { adjustPower, modeCapacity, powerRatio, powerShare, chooseMethod } from './operatorMode'
 
+it('keeps lot weights when a running workshop changes modes', () => {
+  const p = cooperative(15)
+  expect(splitLot(p, '', 'a', 3)).toBe(true)
+  const [, a] = p.lots
+  expect(modeCapacity(p)).toBe(1)
+  a.method = '省電力'
+  a.weight = 3.25
+  const slow = 3.25 * 0.8
+  expect(modeCapacity(p)).toBe((7 + slow) / 10)
+  expect(productionShare(p, a)).toBe(slow / (7 + slow))
+  expect(powerRatio(p)).toBe(1 - (0.15 * slow) / (7 + slow))
+  a.method = '標準'
+  expect(modeCapacity(p)).toBe(1.025)
+  expect(powerRatio(p)).toBe(1)
+  a.stopped = true
+  expect(modeCapacity(p)).toBe(0.7)
+})
+
 it('shares one physical order across operators with different energy costs', () => {
   const p = cooperative(15)
   splitLot(p, '', 'a', 2)

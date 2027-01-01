@@ -1354,11 +1354,12 @@ export function manufacture(
       ? 0
       : clamp(0.9 + 0.52 * margin, 1.34, 0.16) * (setup ? changeRate : 1)
     const rate = rates[i]
+    const oreFactor = i < 15 ? 1 / diggingAt(b, i) : 1
     const throughput = district
       ? district.capacity[i] *
         normal[i] *
         commercial *
-        (i < 15 ? 1 / diggingAt(b, i) : 1) *
+        oreFactor *
         (1 + 0.35 * (h?.spillover ?? 0))
       : capacity *
         normal[i] *
@@ -1366,7 +1367,7 @@ export function manufacture(
         location *
         commercial *
         rate *
-        (i < 15 ? 1 / diggingAt(b, i) : 1) *
+        oreFactor *
         (1 + 0.35 * (h?.spillover ?? 0)) *
         (1 + 0.25 * (gear?.cluster ?? 0))
     // Product IDs are in recipe order. A downstream line can use material
