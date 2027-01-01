@@ -1659,6 +1659,13 @@ export function groundMarket(
   function fillContract(i: number, a: Agreement, source: Supply, order: Request) {
     // Freight and quality cannot rescue a bid below the asking price.
     if (!(source.columns.left[source.id] > 0) || source.ask >= order.bid) return
+    // Reuse the negotiated price until renewal. Freight and spoilage can
+    // only raise the floor, and quality and duty can only lower the bid.
+    // Keep the strict floor and inclusive bid of agreedPrice.
+    if (!a.reprice && (
+      a.unitPrice > order.bid ||
+      pricedOut(source.ask, a.unitPrice, 0.008 * products[i].mass)
+    )) return
     if (!lineDemand(order.depot.b, i)) return
     const q = quote(retries, w, source, order, i, contractQuote, a)
     if (q) {
