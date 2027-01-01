@@ -234,8 +234,8 @@ describe('Solar transfers', () => {
     expect(depart[0]).toEqual(epoch)
     expect(duration[59]).toBeGreaterThan(300)
     expect(Math.min(...dv)).toBeLessThan(6)
-    expect(dv.filter(Number.isFinite).length).toBeGreaterThan(3000)
-    expect(dv.filter(Number.isFinite).length).toBeLessThan(3600)
+    // 428 of the 3,188 formerly feasible cells pass between 0.1 and 0.3 AU.
+    expect(dv.filter(Number.isFinite)).toHaveLength(2760)
     expect(grid('earth', 'moon', epoch).duration[0]).toBe(1)
   })
 })
