@@ -1,5 +1,4 @@
 import type { FirmDecisions } from './firmDecisions'
-import { defineTable } from '../storage/soa'
 import type { Base, Business } from './types'
 
 // The actual workplace remains the borrower and the custodian of its goods.
@@ -7,40 +6,15 @@ export type Branch = {
   site: Base
   shop: Business
   weight: number
-  localId?: number
 }
 export type Branches = Record<string, Branch[]>
 export type Listing = Branch & { name: string; closed: boolean }
-// Local IDs index workplaces, including closed estates. CSR ranges only
-// include active branches and retain the original site and payment order.
-const membership = defineTable({ offset: Uint32Array, member: Uint32Array })
-export function membershipIndex(
-  order: string[],
-  byName: Branches,
-  workplaces: Listing[],
-) {
-  const { columns } = membership.allocate(
-    Math.max(order.length + 1, workplaces.length),
-  )
-  let cursor = 0
-  for (let i = 0; i < order.length; i++) {
-    const list = byName[order[i]]
-    if (list)
-      for (const part of list) {
-        const id = part.localId
-        if (id === undefined || workplaces[id] !== part)
-          throw Error('unknown branch')
-        columns.member[cursor++] = id
-      }
-    columns.offset[i + 1] = cursor
-  }
-  return columns
-}
+// workplaces includes closed estates in site order. Each byName list references
+// the active entries in that same order for pooling, borrowing and settlement.
 export type Register = {
   decisions?: FirmDecisions
   pooled?: Business[]
   spare?: Business[]
-  index: ReturnType<typeof membershipIndex>
   workplaces: Listing[]
   byName: Branches
   books: Record<string, Business>
@@ -49,12 +23,7 @@ export type Register = {
 }
 const registers = new WeakMap<Base, Register>()
 
-export function openBranches(market: Base, data: Omit<Register, 'index'>) {
-  const { order, byName, workplaces } = data
-  const register = {
-    ...data,
-    index: membershipIndex(order, byName, workplaces),
-  }
+export function openBranches(market: Base, register: Register) {
   registers.set(market, register)
   return register
 }
