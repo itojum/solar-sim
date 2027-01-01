@@ -31,7 +31,7 @@ import {
 import { layOutWorld } from '../sim/shapes'
 import { createWorld, step, intervene } from '../sim'
 import type { World } from '../sim/types'
-import { grid } from '../orbit'
+import { grid, solarExclusionAU } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
 import { listSlots, readSlot, writeSave } from './store'
 let monthly: Monthly | undefined
@@ -58,6 +58,7 @@ function snapshot(): Save {
     world: exportWorld(w),
     fraction: credit % 1,
     version: 3,
+    solarExclusionAU,
     preserveAccounts: true,
     techFields: techs.length,
     series,
@@ -320,7 +321,7 @@ function prepare(seed: number, save?: Save, randomNations = false) {
       first.gdp ??= gdpSnapshot(opening)
       first.realGdp ??= gdpSnapshot(opening, 'real')
     }
-    if (save.fraction === undefined) renewBookings(w)
+    renewBookings(w, save.solarExclusionAU)
   }
   const closings = save?.closings?.slice(-12) ?? []
   const series = save?.series ?? []

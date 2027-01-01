@@ -225,7 +225,7 @@ function Flight({ r, day, color }: { r: Route; day: number; color: string }) {
         <span>太陽中心への最接近</span>
         <b>
           {closest.toFixed(3)} AU
-          {closest < solarExclusionAU ? '（旧航路）' : ''}
+          {closest <= solarExclusionAU ? '（旧航路）' : ''}
         </b>
       </div>
       <div className="fp-line">

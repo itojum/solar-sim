@@ -44,8 +44,7 @@ export type Route = {
 }
 export type Grid = { dv: number[]; depart: number[]; duration: number[] }
 
-// The no-flight zone reaches ~21.5 nominal solar radii, at 100 times
-// Earth's solar irradiance. This is a gameplay thermal margin.
+// At 0.3 AU irradiance is about 11 times that at Earth.
 export { solarExclusionAU }
 export function routePosition(route: Route, day: number) {
   const time = day - route.depart

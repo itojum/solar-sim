@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { roll } from '../sim/core'
 import { testEngine } from '../test/wasm'
 import { setEngine } from './engine'
-import { plan, isRouteSafe } from '../orbit'
+import { plan, isRouteSafe, closestSolarAU, solveRoute } from '../orbit'
 import { nationStats } from '../worker/nationStats'
 
 afterEach(() => setEngine(undefined))
@@ -46,6 +46,22 @@ it('uses the live trajectory, keeps returned vectors private and rejects impossi
   expect(plan('earth', 'mars', 9720.5, 0.0001)).toBeNull()
 })
 
+it('agrees on a thermal detour and keeps Mercury reachable in both directions', () => {
+  // The former 62-day Venus transfer passed at 0.154 AU.
+  expect(solveRoute('earth', 'venus', 20000, 62)).toBeNull()
+  const pairs = [['earth', 'venus'], ['earth', 'mercury'], ['mercury', 'earth']]
+  const expected = pairs.map(([from, to]) => plan(from, to, 20000, 75)!)
+  setEngine(testEngine())
+  for (const [i, [from, to]] of pairs.entries()) {
+    const path = plan(from, to, 20000, 75)!
+    expect(path.depart).toBe(expected[i].depart)
+    expect(path.arrive).toBe(expected[i].arrive)
+    expect(path.dv).toBeCloseTo(expected[i].dv, 7)
+    expect(closestSolarAU(path)).toBeGreaterThan(0.3)
+    expect(isRouteSafe(path)).toBe(true)
+  }
+})
+
 it('integrates and checks a tug flight in Zig and restores its knots in TS', async () => {
   const { liveCruise, solveCruise, verifyCruise } =
     await import('../orbit/lowThrust')
@@ -53,6 +69,10 @@ it('integrates and checks a tug flight in Zig and restores its knots in TS', asy
   const e = testEngine()
   setEngine(e)
   const actual = liveCruise('earth', 'mars', 9720.5, 3, 401)!
+  const mercury = solveCruise('venus', 'mercury', 20000, 190, 5)!
+  const tug = liveCruise('venus', 'mercury', 20000, 5, 190)!
+  expect(closestSolarAU(tug)).toBeGreaterThan(0.3)
+  expect(closestSolarAU(tug)).toBeCloseTo(closestSolarAU(mercury), 8)
   expect(actual.dv).toBeCloseTo(reference.dv, 8)
   expect(actual.cruise!.samples.length).toBe(reference.cruise!.samples.length)
   expect(liveCruise('earth', 'mars', 9720.5, 3, 12)).toBeNull()

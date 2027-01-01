@@ -6,6 +6,7 @@
 
 ## 2027-01-01
 
+- [太陽近傍の航路と表示（#500）](solar-clearance.md)
 - [開拓先の探索削減](frontier-review.md)
 - [月次の遠隔サービス市場で供給候補と通信計算を再利用](monthly-work.md)
 - [民間移住船の製品混載と別港乗船](mixed-passages.md)

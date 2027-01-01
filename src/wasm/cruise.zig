@@ -1,6 +1,7 @@
 // Freight tug flight model. As in orbit/lowThrust.ts the 12-panel estimate
 // selects a single candidate. Only RK4 may certify a rendezvous.
 const std = @import("std");
+const solar_exclusion_au = @import("transfer.zig").solar_exclusion_au;
 const nav = @import("navigation.zig");
 const Vec = [3]f64;
 const mu = 0.01720209895;
@@ -96,7 +97,7 @@ fn evaluate(p: Vec, cmd: Vec, m: f64, d: Drive, closest: *f64, trace: ?*Trace) ?
     const a = norm(cmd) * speed;
     const r = norm(p);
     closest.* = @min(closest.*, r);
-    if (!(r > 0.1 and m * a / 86.4 <= limit(d, r) and m > 350)) return null;
+    if (!(r > solar_exclusion_au and m * a / 86.4 <= limit(d, r) and m > 350)) return null;
     if (trace) |tr| tr.peak = @max(tr.peak, m * a / 86.4 * d.exhaust / (2 * d.efficiency));
     return .{ .a = plus(cmd, p, -mu * mu / (r * r * r)), .loss = m * a / d.exhaust };
 }
@@ -129,7 +130,7 @@ fn integrate(x: nav.Endpoint, y: nav.Endpoint, days: f64, precision: f64, d: Dri
         const c = evaluate(plus(p, vb, h / 2), mid, m - b.loss * h / 2, d, &closest, trace) orelse return null;
         const vd = plus(v, c.a, h);
         const e = evaluate(plus(p, vc, h), guide.steer(t + h), m - c.loss * h, d, &closest, trace) orelse return null;
-        if (closest <= 0.1 + h * @max(norm(v), norm(vd)) / 2) return null;
+        if (closest <= solar_exclusion_au + h * @max(norm(v), norm(vd)) / 2) return null;
         p = step(p, v, vb, vc, vd, h);
         v = step(v, a.a, b.a, c.a, e.a, h);
         m -= h * (a.loss + 2 * b.loss + 2 * c.loss + e.loss) / 6;
@@ -217,4 +218,12 @@ pub fn live(x: []const f64, out: []f64) usize {
         out[0..3].* = choose(from, to, x[2], nav.system.boost[@as(usize, @intFromFloat(x[3])) - 1], drive, x[5], x[6], x[7], x[8..11].*, &trace);
     }
     return trace_size;
+}
+
+test "coasting stages still respect the thermal exclusion zone" {
+    const d = Drive{ .thrust = 1, .exhaust = 40, .mass = 100, .power = 100, .heat = 100, .efficiency = 0.5, .solar = 0 };
+    const coast = Vec{ 0, 0, 0 };
+    var closest: f64 = 1;
+    try std.testing.expect(evaluate(.{ 0.3, 0, 0 }, coast, 1000, d, &closest, null) == null);
+    try std.testing.expect(evaluate(.{ 0.307, 0, 0 }, coast, 1000, d, &closest, null) != null);
 }

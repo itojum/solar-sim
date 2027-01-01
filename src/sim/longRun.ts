@@ -1,4 +1,6 @@
 import { upgradeResearchSave } from './researchSave'
+import { solarExclusionAU } from '../orbit'
+import { renewBookings } from './migrate'
 import { layOutWorld } from './shapes'
 import {
   createWorld,
@@ -118,6 +120,7 @@ export function simulate(
   if (resumed) {
     layOutWorld(w)
     upgradeResearchSave(w, resumed.version)
+    renewBookings(w, resumed.solarExclusionAU)
   }
   const seed = w.seed
   let series = resumed?.series ?? []
@@ -227,6 +230,7 @@ export function simulate(
     saved = store?.(
       {
         version: 3,
+        solarExclusionAU,
         preserveAccounts: true,
         techFields: techs.length,
         fraction: 0,

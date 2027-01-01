@@ -126,6 +126,7 @@ it('loads legacy slots into live Wasm and resumes the result in TS', async () =>
       setEngine(testEngine())
       const old = structuredClone(ts)
       old.version = version
+      delete old.solarExclusionAU
       if (version < 3) {
         delete old.fraction
         delete old.preserveAccounts
@@ -134,6 +135,7 @@ it('loads legacy slots into live Wasm and resumes the result in TS', async () =>
       await load(old)
       const upgraded = save()
       expect(upgraded.version).toBe(3)
+      expect(upgraded.solarExclusionAU).toBe(0.3)
       expect(upgraded.world.rngState).toBe(ts.world.rngState)
       expect(upgraded.fraction).toBe(old.fraction ?? 0)
       expect(upgraded.series.at(-1)?.day).toBe(ts.world.day)
