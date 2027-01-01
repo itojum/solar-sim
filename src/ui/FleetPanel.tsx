@@ -276,6 +276,12 @@ function Selected({
               : idleStatus(ship)}
         </span>
       </div>
+      {ship.passengerHomeId && w.bases[ship.passengerHomeId] && (
+        <div className="pair">
+          移住元
+          <b>{w.bases[ship.passengerHomeId].name}</b>
+        </div>
+      )}
       {ship.originId && w.bases[ship.originId] && (
         <div className="pair">
           {ship.returning || ship.travel === 'return' ? '母港' : '出発拠点'}

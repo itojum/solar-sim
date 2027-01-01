@@ -24,6 +24,10 @@ function restock(b: Base, s: Ship) {
       r === 'food' ? next : Math.max(b.stock[r], Math.min(next, b.reserves[r]))
     if (b.plant) b.plant.stock[i] = b.stock[r]
   }
+  restockOrders(b, s)
+}
+
+export function restockOrders(b: Base, s: Ship) {
   if (!b.plant) return
   for (const c of [s.contract, ...(s.parcels ?? []).map((p) => p.contract)]) {
     if (!c) continue

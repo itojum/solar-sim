@@ -97,3 +97,17 @@ test('overlap excludes incomplete windows even with an early match', () => {
   assert.match(report, /12\/12（100.00%）/)
   assert.match(report, /対象なし/)
 })
+
+test('matches a later liner for cargo, relaxing only domestic boarding for migrants', () => {
+  const d = departureOverlap()
+  const leg = { originId: 'A', targetId: 'B', ownerId: 'x', route: { from: 'a', to: 'b', depart: 1 } }
+  d.observe({ day: 1, ships: [{ ...leg, trade: true }] })
+  const liner = { ...leg, route: { ...leg.route, depart: 3 }, passengers: 100, travel: 'migration' }
+  d.observe({ day: 3, ships: [{ ...liner, passengerHomeId: 'Z', parcels: [{}] },
+    { ...liner, ownerId: 'y' }, { ...liner, travel: undefined, passengers: 0, originId: 'C', trade: true }] })
+  const result = d.result(100)
+  assert.equal(result.cargo[1].matchedLegs, 1)
+  assert.equal(result.nearby[0].matchedPassengers, 100)
+  assert.equal(result.windows[1].matchedLegs, 0)
+  assert.deepEqual(result.actual, { mixedLegs: 1, mixedPassengers: 100, feederLegs: 1, feederPassengers: 100 })
+})

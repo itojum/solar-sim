@@ -1,6 +1,6 @@
 import { rankHosts, remoteSettlements, type Host } from './migrationCandidates'
 import { boardMigrants } from './movementHistory'
-import { clamp, resources } from './core'
+import { clamp, resources, START_DAY } from './core'
 import { usableCapacity } from './habitat'
 import { recruitment } from './immigration'
 import { boardSkills } from './labs'
@@ -141,6 +141,7 @@ function voyage(
   host: Base,
   route: Route,
   n: number,
+  connection: boolean,
 ) {
   const out = costForLeg(f, route, 'cargo', {
     reused: true,
@@ -162,6 +163,8 @@ function voyage(
     },
   )
   const stores = combine(out, back)
+  // Surface transfer and baggage handling, charged with the through fare.
+  if (connection) stores.energy += n * 0.01
   const quote = quoteStores(w, f.id, stores, 0, 0, [], b)
   if (!quote) return
   const worn = 1 / voyages + (2 * (route.arrive - route.depart)) / service
@@ -185,13 +188,15 @@ function sail(
   route: Route,
   planned: number,
   wishing: number,
+  port: Base,
 ) {
+  const operator = port.liners!
   const g = w.factions[host.ownerId]
   const shares = fareShares(f, g)
   let firms: ReturnType<typeof recruiters> | undefined
   let n = planned
   for (let cut = 0; cut < 4; cut++) {
-    const v = voyage(w, f, b, x, host, route, n)
+    const v = voyage(w, f, port, operator, host, route, n, port !== b)
     if (!v) return
     const { stores, quote, worn, fare } = v
     const own = fare * shares.self
@@ -206,9 +211,10 @@ function sail(
       continue
     }
     collectSponsors(f, host, g, fare, shares, firms)
-    const ship = launch(w, 'cargo', f, b, route, host.id, stores)
+    const ship = launch(w, 'cargo', f, port, route, host.id, stores)
+    if (port !== b) ship.passengerHomeId = b.id
     ship.name = ship.name.replace('輸送船', '移住船')
-    ship.purpose = '民間の移民航路'
+    ship.purpose = port === b ? '民間の移民航路' : b.name + 'から' + port.name + 'で乗船'
     ship.travel = 'migration'
     ship.passengers = n
     boardMigrants(w, ship)
@@ -216,9 +222,9 @@ function sail(
     ship.fare = fare / n
     ship.fareShares = shares
     boardSavings(b, ship, own, payers.able)
-    x.cash += fare - quote.bill
+    operator.cash += fare - quote.bill
     quote.take()
-    x.seats -= n
+    operator.seats -= n
     x.sent += n
     const destinations = (x.destinations ??= {})
     destinations[host.bodyId] = (destinations[host.bodyId] ?? 0) + n
@@ -251,11 +257,12 @@ function distribute(b: Base, x: Line, sailing: number) {
 // Each country freezes admission terms before any of its ports book a voyage.
 export function emigrate(w: World, f: Faction, homes: Base[]) {
   const ports: Base[] = []
+  const hubs = new Map<string, Base>()
   const sending = new Map<string, { hosts: Host[]; pick?: ReturnType<typeof rankHosts> }>()
   let pays = false
   for (const b of homes) {
     b.waiting = b.waiting ? b.waiting * 0.9 : undefined
-    if (b.unmanned || b.blockade || !b.plant || !b.households ||
+    if (b.ownerId !== f.id || b.unmanned || b.blockade || !b.plant || !b.households ||
         !(b.population >= 20000) || b.status === 'abandoned' ||
         b.status === 'evacuating' || (!b.liners && !b.facilities[5]?.level)) continue
     ports.push(b)
@@ -320,8 +327,19 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       return false
     })
     distribute(b, x, sailing[b.id] ?? 0)
+    if (b.kind !== 'station' && x.seats >= smallestParty &&
+        x.seats > (hubs.get(b.bodyId)?.liners?.seats ?? 0))
+      hubs.set(b.bodyId, b)
+  }
+  for (const b of ports) {
+    const x = b.liners!
     const group = sending.get(b.bodyId)
     if (!group?.hosts.length || b.population * maximumWish < smallestParty) continue
+    // One domestic departure port per body, shared across all local inquiries.
+    const hub = hubs.get(b.bodyId)
+    const port = x.seats < smallestParty && b.kind !== 'station' &&
+      hub && hub.liners!.seats >= smallestParty ? hub : b
+    const operator = port.liners!
     const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
@@ -348,7 +366,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       const wishing = b.population * wish - competing
       const willing = Math.min(wishing, h.intake)
       if (!(willing >= smallestParty)) continue
-      if (x.seats >= smallestParty) offers.push({ h, wishing, willing })
+      if (operator.seats >= smallestParty) offers.push({ h, wishing, willing })
       else {
         // No voyage can leave this port. Record the same maxima without
         // building a list of all destinations and walking it again.
@@ -364,6 +382,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
           Math.min(b.willing, b.h.free) - Math.min(a.willing, a.h.free) ||
           b.willing - a.willing,
       )
+    const sharedSeats = port === b ? 0 : operator.seats
     let tries = 0,
       sailed = false
     for (const { h, wishing, willing } of offers) {
@@ -372,22 +391,25 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       const party = Math.floor(Math.min(willing, h.free))
       if (party < smallestParty) continue
       short = Math.max(short, party)
-      if (sailed || tries >= 3 || x.seats < smallestParty) continue
+      if (sailed || tries >= 3 || operator.seats < smallestParty) continue
       if ((x.closed[h.b.bodyId] ?? 0) > w.day) continue
       tries++
-      const route = transfer(w, b.bodyId, h.b.bodyId, f)
+      // Leave at least one day for the feeder and let the next monthly
+      // market book parcels before departure. Retain the 60-day outer limit.
+      const start = port === b ? w : { day: w.day + 30 - (w.day - START_DAY) % 30 }
+      const route = transfer(start, port.bodyId, h.b.bodyId, f)
       if (!route || route.depart - w.day > bookingDays) {
         x.closed[h.b.bodyId] = route ? route.depart - 45 : w.day + 180
         continue
       }
-      const tech = localTech(b, f)
+      const tech = localTech(port, f)
       const largest = Math.floor(
         1800 * (tech.shipbuilding ?? 1) * Math.sqrt(tech.life),
       )
-      let left = Math.floor(Math.min(party, x.seats)),
+      let left = Math.floor(Math.min(party, operator.seats)),
         pool = wishing
       for (let i = 0; i < 6 && left >= smallestParty; i++) {
-        const ship = sail(w, f, b, x, h.b, route, Math.min(left, largest), pool)
+        const ship = sail(w, f, b, x, h.b, route, Math.min(left, largest), pool, port)
         if (!ship) break
         const n = ship.passengers
         sailed = true
@@ -398,7 +420,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       }
     }
     if (sailed) residentsChanged(b, f)
-    let fleet = x.seats
+    let fleet = x.seats + sharedSeats
     for (const a of x.away) fleet += a.seats
     if (short - fleet >= smallestParty)
       order(w, f, b, x, Math.ceil(short - fleet))

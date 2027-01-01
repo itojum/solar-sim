@@ -6,7 +6,8 @@ import * as resale from './resale'
 import { createWorld, resources, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
 import { found } from './economy'
-import { arrivals, resupply } from './logistics'
+import { advanceTravel } from './travel'
+import { arrivals, launch, transfer, resupply } from './logistics'
 import { products, retention } from './products'
 import { tariff } from './tariff'
 import { berths, handlingRoom, survey } from './lines'
@@ -653,4 +654,40 @@ it('retains all shortlisted goods when the first supplier triggers the risk ledg
   collectSpace(w, [from, to], [{ to, row: book.at(to) }], offers,
     0, w.day, new Set(), () => 1000, () => 0, spot)
   expect(seen).toEqual([21, 28])
+})
+
+it('carries a bounded product lot on an emigrant ship and settles it once independently of entry', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  const f = w.factions[a.ownerId]
+  order(21)
+  q.price[21] = 500
+  q.target[21] = 60
+  const route = transfer(w, a.bodyId, b.bodyId, f)!
+  const ship = launch(w, 'cargo', f, a, route, b.id, { water: 0, metal: 0, energy: 0, food: 0, fuel: 0 })
+  ship.travel = 'migration'
+  ship.passengers = 200
+  ship.berths = 190
+  const stock = p.stock[21]
+  commerce(w)
+  const c = ship.parcels![0].contract
+  expect(c.item).toBe(21)
+  expect(c.quantity).toBeGreaterThan(0)
+  expect(c.quantity * products[21].mass).toBeLessThanOrEqual(8)
+  expect(c.quantity * products[21].volume).toBeLessThanOrEqual(12)
+  expect(p.stock[21]).toBeCloseTo(stock - c.quantity)
+  expect(ship.freighter).toBeUndefined()
+  const cancelled = structuredClone(w)
+  cancelled.bases[b.id].blockade = 'test'
+  advanceTravel(cancelled, [ship.id])
+  expect(cancelled.bases[a.id].plant!.stock[21]).toBeCloseTo(stock)
+  expect(cancelled.ships[ship.id]).toBeUndefined()
+  b.unrest = 90
+  w.day = route.arrive
+  advanceTravel(w, [ship.id])
+  expect(ship.travel).toBe('return')
+  expect(ship.parcels).toBeUndefined()
+  expect(q.stock[21]).toBeGreaterThan(0)
+  const delivered = q.stock[21]
+  advanceTravel(w, [ship.id])
+  expect(q.stock[21]).toBe(delivered)
 })

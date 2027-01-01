@@ -379,3 +379,35 @@ it('keeps occupied berths in the reserve when the port cannot form another party
   emigrate(w, f, [home])
   expect(x.cash).toBeCloseTo(reserve + 110, 8)
 })
+
+it('boards at a domestic surface port and returns people and berths separately on cancellation', () => {
+  const { w, f, home, host } = s
+  const port = found(w, f, 'colony', home.bodyId, '乗船港', 20000)
+  port.households = structuredClone(home.households)
+  port.plant = structuredClone(home.plant)
+  port.liners = line(500)
+  home.liners = line(0)
+  const before = people(w)
+  const population = home.population
+  const local = port.population
+  port.blockade = 'test'
+  emigrate(w, f, [home, port])
+  expect(travellers(w).some(t => t.passengerHomeId === home.id)).toBe(false)
+  delete port.blockade
+  emigrate(w, f, [home, port])
+  const ship = travellers(w).find(t => t.passengerHomeId === home.id)!
+  expect(ship.originId).toBe(port.id)
+  expect(ship.targetId).toBe(host.id)
+  expect(ship.route!.depart).toBeGreaterThan(w.day)
+  expect(ship.route!.depart).toBeLessThanOrEqual(w.day + 60)
+  expect(home.population).toBe(population - ship.passengers)
+  expect(port.population).toBe(local)
+  expect(port.liners.seats).toBe(500 - ship.passengers)
+  expect(people(w)).toBe(before)
+  const restored: World = structuredClone(w)
+  restored.bases[port.id].blockade = 'test'
+  advanceTravel(restored, [ship.id])
+  expect(restored.bases[home.id].population).toBe(population)
+  expect(restored.bases[port.id].liners!.away.at(-1)?.seats).toBe(ship.berths)
+  expect(people(restored)).toBe(before)
+})

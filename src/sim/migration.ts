@@ -232,7 +232,7 @@ export function migrate(w: World) {
     if (!s) continue
     if (!s.travel) continue
     if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
-    if (s.travel !== 'migration') reserve(s.originId, s.passengers)
+    if (s.travel !== 'migration') reserve(s.passengerHomeId ?? s.originId, s.passengers)
   }
   if (engine?.world) return migrateLedger(engine.world, w, grouped, reserved)
   for (const group of grouped.values()) {
