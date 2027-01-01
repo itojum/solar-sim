@@ -1181,3 +1181,17 @@ it('screens fixed prices each month but quotes them again when due for renewal',
     expect(terms.renewals).toBe(1)
   }
 })
+
+it('rejects a fixed price at the freight floor but accepts the exact domestic bid', () => {
+  for (const atBid of [false, true]) {
+    const { w, source, local } = setup()
+    const ask = source.plant!.price[item]
+    const floor = ask + localFreight(source, local, item, ask)
+    const price = atBid ? local.plant!.price[item] : floor
+    const contract = placeOrder(w, source, local, item, 80, price)!
+    const delivered = contract.delivered
+    w.day += 30
+    groundMarket(w, dueAgreements(w, products.length), new Map(), new Map())
+    expect(contract.delivered > delivered).toBe(atBid)
+  }
+})
