@@ -12,7 +12,7 @@ export function closingTimes(values) {
 }
 
 // Attribute each sample once. Prefer nested market and production stages.
-export function stages(profile) {
+export function stages(profile, detail = {}) {
   const names = ['groundMarket', 'finishArea', 'prepareJobs', 'manufacture',
     'productionMonth', 'postMonthlySales', 'creditMonth', 'closeMonth',
     'checkVoyages', 'economy', 'step']
@@ -20,7 +20,8 @@ export function stages(profile) {
   const hits = new Map()
   for (const id of profile.samples) hits.set(id, (hits.get(id) ?? 0) + 1)
   const counts = {}
-  function visit(id, parent) {
+  const roots = new Set(['step', 'finishDay', 'postMonthlySales', 'commerce', 'clearMarket'])
+  function visit(id, parent, branch) {
     const { callFrame, children } = byId.get(id)
     const name = callFrame.functionName
     const rank = names.indexOf(name)
@@ -28,7 +29,17 @@ export function stages(profile) {
     const key = name === '(garbage collector)' || name === '(idle)'
       ? name : names[stage] ?? 'other'
     counts[key] = (counts[key] ?? 0) + (hits.get(id) ?? 0)
-    for (const child of children ?? []) visit(child, stage)
+    // Ignore wrappers, then count the first named descendant of each root.
+    if (roots.has(name)) branch = { root: name }
+    else if (branch && !branch.child && name &&
+      !['withTariffBook', 'withShipIds', 'withWorkplaces', 'finish', 'withDealFeed', 'withLoanIndex'].includes(name))
+      branch = { root: branch.root, child: name }
+    if (branch && (key === 'step' || key === 'postMonthlySales') && hits.has(id)) {
+      const label = branch.root + '/' + (branch.child ?? '(self or wrappers)')
+      const group = detail[key] ??= {}
+      group[label] = (group[label] ?? 0) + hits.get(id)
+    }
+    for (const child of children ?? []) visit(child, stage, branch)
   }
   visit(profile.nodes[0].id, names.length)
   return counts

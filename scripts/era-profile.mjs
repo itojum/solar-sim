@@ -54,6 +54,7 @@ try {
       const { profile } = await session.post('Profiler.stop')
       const workerUs = await thread(worker)
       const delta = day - last.day
+      const detail = {}
       const row = {
         day, days: delta, closingMs: closingTimes(times),
         cpuMsPerDay: (counters.cpuUs - last.cpuUs) / (1000 * delta),
@@ -63,7 +64,7 @@ try {
         missed: counters.missed - last.missed,
         bases: Object.keys(world.bases).length, ships: Object.keys(world.ships).length,
         firms: Object.values(world.companies ?? {}).filter(c => !c.closed).length,
-        samples: stages(profile),
+        samples: stages(profile, detail), detail,
       }
       rows.push(row)
       console.log(JSON.stringify(row))
@@ -76,6 +77,7 @@ try {
   const { economy, ...timing } = await run(world, days, observe)
   const hash = createHash('sha256').update(JSON.stringify([economy, sim.exportWorld(world)])).digest('hex')
   const revision = (await promisify(execFile)('git', ['rev-parse', 'HEAD'])).stdout.trim()
+  console.log(JSON.stringify({ revision, seed, days, hash, timing }))
   await writeFile('era-' + seed + '.json', JSON.stringify({
     revision, node: process.version, seed, days, rows, timing, hash,
   }, null, 2))

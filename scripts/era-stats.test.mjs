@@ -21,3 +21,17 @@ test('keeps nested market samples out of the parent and accounts for idle time',
   assert.equal(counts['(idle)'], 1)
   assert.equal(Object.values(counts).reduce((a, b) => a + b), 7)
 })
+
+test('partitions daily and sales branches without including the ground market', () => {
+  const nodes = ['step', 'finishDay', 'emigrate', 'closeMonth', 'postMonthlySales',
+    'withTariffBook', 'commerce', 'clearMarket', 'groundMarket', 'reviewLines']
+    .map((functionName, id) => ({ id, callFrame: { functionName },
+      children: [[1], [2, 3], [], [4], [5], [6], [7], [8, 9], [], []][id] }))
+  const detail = {}
+  const counts = stages({ nodes, samples: [2, 2, 3, 5, 8, 9] }, detail)
+  assert.deepEqual(detail.step, { 'finishDay/emigrate': 2 })
+  assert.deepEqual(detail.postMonthlySales, {
+    'postMonthlySales/(self or wrappers)': 1, 'clearMarket/reviewLines': 1,
+  })
+  assert.equal(counts.groundMarket, 1)
+})
