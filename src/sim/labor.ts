@@ -2,6 +2,7 @@ import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
 import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
+import { reviewEmployment } from './smallEconomy'
 import { emergencyReasons } from './rotation'
 import { mobilityRate, preparePlan, type LaborReview } from './laborPlan'
 import { engine } from '../wasm/engine'
@@ -491,7 +492,12 @@ function prospects(
 
 // Hold the last negotiated rates between reviews. Headcount and payroll
 // are current flows, never copy last month's disbursements or transfers.
-export function renewShifts(b: Base, automation: number, companies?: World['companies']) {
+export function renewShifts(
+  b: Base,
+  automation: number,
+  companies?: World['companies'],
+  review?: LaborReview,
+) {
   const l = b.labor,
     books = b.businesses
   const force = workforce(b)
@@ -504,19 +510,31 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
     b.yardActivity?.recruiting != null ||
     Math.abs(force - l.force) > l.force * 0.05
   )
-    return recruit(b, automation, companies)
+    return recruit(b, automation, companies, review)
   releasePlots(b)
   reconcileWorkforce(b, force)
+  if (review) retrain(b)
   prepareServices(b)
-  if (engine?.world) return renewMarket(engine.world, b)
-  let payroll = 0
+  // The undated Wasm renewal does not carry monthly fractional departures.
+  if (engine?.world && !review) return renewMarket(engine.world, b)
+  let payroll = 0, openings = 0, missing = 0
   for (const { name, shop: x, plot } of operatingSites(b)) {
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
     const prior = x.workers ?? 0
     x.departures = serviceDispute(x, prior, plot)
+    if (review) {
+      if (x.state === '閉鎖') x.laborPlan = undefined
+      const exits = prior * 0.004 + (x.exitRemainder ?? 0)
+      x.departures += Math.min(prior - x.departures, Math.floor(exits))
+      x.exitRemainder = exits - Math.floor(exits)
+    }
     const n = prior - x.departures
+    if (review) {
+      openings += x.openings ?? 0
+      missing += Math.max(0, (x.openings ?? 0) - n)
+    }
     if (x.departures) {
       x.workers = n
       x.specialists = Math.ceil(((x.specialists ?? 0) * n) / prior)
@@ -534,6 +552,7 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
     x.disbursed = x.payroll = n * (x.wage ?? 0)
     payroll += x.payroll
   }
+  if (review) l.vacancyRate = openings ? missing / openings : 0
   l.searching = l.force - l.employed - l.unemployed
   l.unemployed = l.force - l.employed
   l.unemployment = l.force ? l.unemployed / l.force : 0
@@ -552,7 +571,9 @@ export function settleEmployment(
   if (b.labor?.settledDay === day) return
   const reasons = emergencyReasons(b, day)
   const emergency = (reasons & ~(b.labor?.emergencyReasons ?? 0)) !== 0
-  recruit(b, automation, companies, { day, emergency })
+  if (reviewEmployment(b, day, reasons))
+    recruit(b, automation, companies, { day, emergency })
+  else renewShifts(b, automation, companies, { day, emergency })
   b.labor!.settledDay = day
   b.labor!.emergencyReasons = reasons
 }

@@ -1,6 +1,7 @@
 import { branchRow, present } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { isContractor } from './contractWork'
+import { methodPeriod } from './smallEconomy'
 import { eraOf, maxLevel } from '../data/technology'
 import { plantLines } from './pitLines'
 import { staffingRatio } from './automation'
@@ -366,6 +367,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   reviewLocal(b, f)
   if (!f.knowledge || !b.plant || b.status === 'abandoned') return
   const gear = (b.equipment ??= {})
+  const period = methodPeriod(b)
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
   if (!b.businesses) return
@@ -396,7 +398,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const history = remember(x, s, b, name)
     let r = x.trial
     if (!r) {
-      if ((phase + i++) % 3) continue
+      if ((phase + i++) % period) continue
       x.reason = quote(
         b,
         name,
