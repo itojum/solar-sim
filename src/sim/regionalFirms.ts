@@ -232,6 +232,7 @@ function combine(
     x.departures = undefined
     x.dismissed = undefined
     x.mobilityFraction = undefined
+    x.laborPlan = undefined
     x.exitRemainder = undefined
     x.quitRemainder = undefined
     x.quits = undefined

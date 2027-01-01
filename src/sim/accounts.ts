@@ -36,7 +36,7 @@ import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
-import { onDuty, reviewNow } from './rotation'
+import { needsEmergencyReview } from './rotation'
 import { regionalBooks } from './regionalBooks'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
@@ -81,7 +81,7 @@ import {
 } from './dutyPolicy'
 import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
-import { accumulateTraining, recruit, renewShifts } from './labor'
+import { accumulateTraining, settleEmployment } from './labor'
 import { refresh } from './economy'
 import { reviewFactories } from './industrialPolicy'
 import { reviewYard } from './yardBusiness'
@@ -663,18 +663,11 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     else prepareHouseholds(market, domestic, owner)
     return owner
   }
-  function prepareJobs(b: Base, owner: Faction, reviews?: Set<Base>) {
+  function prepareJobs(b: Base, owner: Faction, trained = false) {
     const automation = localTech(b, owner).automation
-    // Predict scheduled reviews only. Emergencies still run synchronously.
-    if (
-      regionalBooks &&
-      !reviews &&
-      (onDuty(b, w.day + 30, cycle) || w.day + 30 - b.founded < 360)
-    )
-      regionalBooks.current.jobs.due.add(b)
-    if (!reviews) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-    if (reviews ? reviews.has(b) : reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
-    else renewShifts(b, automation, w.companies)
+    if (!trained) regionalBooks?.current.jobs.due.add(b)
+    if (!trained) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
+    settleEmployment(b, automation, w.companies, w.day, needsEmergencyReview(b, w.day))
   }
   let equipmentLimits: Map<Base, number> | undefined
   if (districts && engine?.world) {
@@ -682,9 +675,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     // order, after all shared workplaces have posted this month's payroll.
     const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
     const sitesInOrder = areas.flat()
-    const reviews = trainingMonth(engine.world, w, sitesInOrder, cycle)
+    trainingMonth(engine.world, w, sitesInOrder, cycle)
     for (const [i, sites] of areas.entries())
-      for (const b of sites) prepareJobs(b, owners[i], reviews)
+      for (const b of sites) prepareJobs(b, owners[i], true)
     payWorkplaces(engine.world, w, areas)
     equipmentLimits = productionFinance(engine.world, w, sitesInOrder)
   }

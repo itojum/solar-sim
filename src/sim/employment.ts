@@ -80,6 +80,7 @@ export function dismiss(b: Base, x: Business) {
   const count = x.workers ?? 0
   x.dismissed = (x.dismissed ?? 0) + count
   x.workers = x.openings = x.specialists = x.jobs = 0
+  x.laborPlan = undefined
   x.exitRemainder = x.strike = x.quitRemainder = 0
   if (b.labor && count) {
     b.labor.employed = Math.max(0, b.labor.employed - count)

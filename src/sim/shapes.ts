@@ -412,6 +412,7 @@ export function layOutBusiness(x?: Business): Business {
     departures: x?.departures,
     dismissed: x?.dismissed,
     mobilityFraction: x?.mobilityFraction,
+    laborPlan: x?.laborPlan,
     exitRemainder: x?.exitRemainder,
     quitRemainder: x?.quitRemainder,
     quits: x?.quits,

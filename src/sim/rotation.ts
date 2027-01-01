@@ -18,7 +18,12 @@ export function onDuty(b: Base, day: number, cycle: number) {
 // A new or distressed community cannot wait for the next scheduled review.
 export function reviewNow(b: Base, day: number, cycle: number) {
   return (
-    onDuty(b, day, cycle) ||
+    onDuty(b, day, cycle) || needsEmergencyReview(b, day)
+  )
+}
+
+export function needsEmergencyReview(b: Base, day: number) {
+  return (
     day - b.founded < 360 ||
     !!b.blockade ||
     b.damage >= 0.25 ||

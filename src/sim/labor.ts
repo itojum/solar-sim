@@ -2,6 +2,7 @@ import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
 import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
+import { preparePlan, type LaborReview } from './laborPlan'
 import { engine } from '../wasm/engine'
 import {
   quoteRow,
@@ -539,7 +540,18 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
   l.incomeTax = payroll * (b.incomeRate ?? incomeRate)
 }
 
-export function recruit(b: Base, automation: number, companies?: World['companies']) {
+export function settleEmployment(
+  b: Base, automation: number, companies: World['companies'] | undefined,
+  day: number, distressed: boolean,
+) {
+  if (b.labor?.settledDay === day) return
+  const emergency = distressed && !b.labor?.distressed
+  recruit(b, automation, companies, { day, emergency })
+  b.labor!.settledDay = day
+  b.labor!.distressed = distressed
+}
+
+export function recruit(b: Base, automation: number, companies?: World['companies'], review?: LaborReview) {
   releasePlots(b)
   const force = workforce(b),
     books = (b.businesses ??= {})
@@ -579,7 +591,7 @@ export function recruit(b: Base, automation: number, companies?: World['companie
       engine.world, b, automation, trained, occupied, alternatives, essentials, benchmark,
     )
     prepareOffers(
-      b, books, automation, force, hours, reference, premium, companies, manual,
+      b, books, automation, force, hours, reference, premium, companies, manual, review,
     )
     return
   }
@@ -626,6 +638,8 @@ export function recruit(b: Base, automation: number, companies?: World['companie
     reference,
     premium,
     companies,
+    undefined,
+    review,
   )
   if (!offers) return
   const { bids, credentialed, retained } = offers
@@ -712,6 +726,7 @@ function prepareOffers(
   premium: number,
   companies?: World['companies'],
   manual?: Set<Business>,
+  review?: LaborReview,
 ) {
   const prev = b.labor
   const method = (automation: number) =>
@@ -738,6 +753,7 @@ function prepareOffers(
       if (!active.has(name)) inactive.push(shop)
   }
   for (const x of inactive) {
+    x.laborPlan = undefined
     x.departures = x.workers ?? 0
     x.hired = x.disbursed = 0
     x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
@@ -766,6 +782,7 @@ function prepareOffers(
       x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
       if (x.manualShift) level = 1
     }
+    preparePlan(x, review)
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
@@ -907,6 +924,7 @@ function prepareOffers(
     const oldWage = x.wage ?? 0
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
+    if (x.laborPlan?.hourly) x.wage = x.laborPlan.hourly * x.hours
     if (school && x.state === '休止') x.state = '稼働'
     const visits = service ? serviceWork(b, serviceName, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
@@ -916,6 +934,9 @@ function prepareOffers(
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(x, prior, oldWage, contracted, sales)
+    const budget = x.laborPlan
+    if (budget && budget.remaining < 0)
+      budget.remaining = Math.max(0, x.openings - prior + Math.ceil(prior * 0.012))
     const quits = serviceDispute(x, prior, plot)
     const arrears = serviceHiringDelay(plot, x)
     const protectedStaff = protectedJobs && x.state !== '閉鎖'
@@ -935,14 +956,14 @@ function prepareOffers(
         ? 0
         : Math.max(level - 1, 20 * operatorShare(name, level))
     // Retirement and voluntary mobility accumulate even in a two-person firm.
-    const exits = prior * 0.012 + (x.exitRemainder ?? 0)
+    const exits = prior * 0.004 + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
     x.exitRemainder = exits - Math.floor(exits)
     let retained = protectedStaff
       ? Math.min(prior - natural - quits, Math.round(prior * scale))
       : Math.min(
           x.openings,
-          Math.max(0, Math.floor(prior * 0.95 * scale) - quits),
+          Math.max(0, Math.floor(prior * scale) - quits - natural),
         )
     if (x.state !== '閉鎖') x.dismissed = 0
     if (
@@ -954,7 +975,7 @@ function prepareOffers(
       retained -= x.dismissed
     }
     // Applicants discount missed pay. Technical staffing needs are unchanged.
-    const vacant = Math.max(0, x.openings - retained)
+    const vacant = Math.min(budget?.remaining ?? Infinity, Math.max(0, x.openings - retained))
     const willing = Math.floor((vacant * Math.max(0, 3 - arrears)) / 3)
     x.trainedLimit = undefined
     x.departures = prior - retained
@@ -978,6 +999,10 @@ function prepareOffers(
       reputation: 0,
       share: 0,
     })
+    if (budget && !budget.hourly && x.hours && x.wage) {
+      budget.hourly = x.wage / x.hours
+      budget.wageDay = review!.day
+    }
     bid.office = office
     bid.shareService = shareService
     bid.shiftWage = shiftWage
@@ -998,7 +1023,7 @@ function prepareOffers(
     if (qualification || shareRequired) credentialed.push(bid)
   }
   if (live && rows)
-    return settleMarket(live, b, rows, active, reference, automation)
+    return settleMarket(live, b, rows, active, reference, automation, review?.day)
   bids.length = count
   return { bids, credentialed, retained: kept }
 }
@@ -1189,6 +1214,7 @@ function settleOffers(
     shareService,
   } of bids) {
     x.hired = x.workers! - retained
+    if (x.laborPlan) x.laborPlan.remaining -= x.hired
     x.specialists = Math.ceil(
       Math.min(x.workers!, x.trainedLimit ?? Infinity) * shareRequired,
     )
