@@ -161,7 +161,7 @@ async function measure(bundle) {
         globalThis.__benchScans = scanCounts()
         globalThis.__benchClosing = closingProfile()
       } : undefined })
-    const closings = globalThis.__benchClosing?.result(timing.economy.length)
+    const phaseTimes = globalThis.__benchClosing?.result(timing.economy.length)
     if (scans) globalThis.__benchClosing = undefined
     const production = engine && {
       calls: engine.production.runs - before,
@@ -182,7 +182,7 @@ async function measure(bundle) {
       peakRssKiB: process.resourceUsage().maxRSS,
       ...timing,
       offset,
-      closings,
+      closings: phaseTimes,
       overlap: overlap?.result(world.day),
       scans: scans ? globalThis.__benchScans : undefined,
       bases: Object.keys(world.bases).length,
