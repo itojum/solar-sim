@@ -1160,3 +1160,24 @@ it('reuses a price ladder after the buyers, grades and market size change', () =
     expect(JSON.stringify(w)).toBe(JSON.stringify(cold))
   }
 })
+
+it('screens fixed prices each month but quotes them again when due for renewal', () => {
+  for (const price of [1, 10000]) {
+    const { w, source, local } = setup()
+    const a = placeOrder(w, source, local, item, 80, price)!
+    const prior = a.delivered
+    w.day += 30
+    const renewal = structuredClone(w)
+    const terms = Object.values(renewal.agreements!)[0]
+    terms.reprice = true
+    groundMarket(w, dueAgreements(w, products.length), new Map(), new Map())
+    expect(a.delivered).toBe(prior)
+    expect(a.unitPrice).toBe(price)
+    // An existing agreement is not credited with supplemental spot sales.
+    expect(local.plant!.stock[item]).toBeGreaterThan(0)
+    groundMarket(renewal, dueAgreements(renewal, products.length), new Map(), new Map())
+    expect(terms.delivered).toBeGreaterThan(prior)
+    expect(terms.unitPrice).not.toBe(price)
+    expect(terms.renewals).toBe(1)
+  }
+})
