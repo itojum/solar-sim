@@ -137,6 +137,7 @@ export type Business = {
   hired?: number
   dismissed?: number
   mobilityFraction?: number
+  laborPlan?: { hiringDay: number; remaining: number; wageDay: number; hourly: number }
   exitRemainder?: number
   quitRemainder?: number
   quits?: number
@@ -267,6 +268,8 @@ export type Base = {
   enterpriseStock?: EnterpriseStock
   supplyOrders?: number[]
   labor?: {
+    settledDay?: number
+    emergencyReasons?: number
     switches?: number
     searching?: number
     growers?: number

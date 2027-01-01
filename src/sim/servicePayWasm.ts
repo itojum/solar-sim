@@ -210,7 +210,7 @@ export function sharedMarket(
   const sites = [{ shops }]
   const start = review ? 2 : 3
   const end =
-    start + rows.length + result + (review ? 10 + 36 * ((result - 8) / 18) : 0)
+    start + rows.length + result + (review ? 10 + 38 * ((result - 8) / 20) : 0)
   const d = live.ledger(202, end + size(sites), (d) => {
     d[0] = end
     d[1] = +review

@@ -17,13 +17,17 @@ export function onDuty(b: Base, day: number, cycle: number) {
 
 // A new or distressed community cannot wait for the next scheduled review.
 export function reviewNow(b: Base, day: number, cycle: number) {
+  return onDuty(b, day, cycle) || emergencyReasons(b, day) !== 0
+}
+
+// Saved flags. A new blockade or disaster can start during another emergency.
+export function emergencyReasons(b: Base, day: number) {
   return (
-    onDuty(b, day, cycle) ||
-    day - b.founded < 360 ||
-    !!b.blockade ||
-    b.damage >= 0.25 ||
-    (b.kind === 'colony' && b.status !== 'stable') ||
-    lifeReserves(b) < 0.22 ||
-    (b.cycles?.oxygenCoverage ?? 1) < 0.95
+    (day - b.founded < 360 ? 1 : 0) |
+    (b.blockade ? 2 : 0) |
+    (b.damage >= 0.25 ? 4 : 0) |
+    (b.kind === 'colony' && b.status !== 'stable' ? 8 : 0) |
+    (lifeReserves(b) < 0.22 ? 16 : 0) |
+    ((b.cycles?.oxygenCoverage ?? 1) < 0.95 ? 32 : 0)
   )
 }

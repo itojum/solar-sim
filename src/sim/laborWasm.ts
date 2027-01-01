@@ -1,3 +1,4 @@
+import { finishPlan } from './laborPlan'
 import { efficiencyGrade } from '../data/efficiency'
 import { automationRate, staffingRatio } from './automation'
 import { basicItems } from './basicCatalog'
@@ -161,10 +162,11 @@ export function settleMarket(
   active: Set<string>,
   reference: number,
   automation: number,
+  day?: number,
 ) {
   // Keep the entire market in one call, even when its offers exceed the
   // standard input view. The variable ledger includes Zig's sorting space.
-  const resultWords = 8 + 18 * active.size
+  const resultWords = 8 + 20 * active.size
   const extras = shared.get(rows)
   const out = extras
     ? sharedMarket(
@@ -180,7 +182,7 @@ export function settleMarket(
       : live
           .ledger(
             86,
-            rows.length + resultWords + 10 + 36 * active.size,
+            rows.length + resultWords + 10 + 38 * active.size,
             (data) => data.set(rows),
           )
           .subarray(rows.length, rows.length + resultWords)
@@ -192,12 +194,16 @@ export function settleMarket(
     x.openings = out[j++]
     if (x.robots) x.robots.share = out[j]
     j++
+    const offer = out[j++]
+    const quota = out[j++]
+    const hours = x.hours!
     applyShift(x, out, i, true)
     if (x.state !== '閉鎖') x.dismissed = out[i + 8]
     x.exitRemainder = out[i + 9]
     x.trainedLimit = out[i + 10] < 0 ? undefined : out[i + 10]
     x.departures = out[i + 11]
     x.hired = out[i + 12]
+    if (day !== undefined) finishPlan(x, day, offer, hours, quota)
     if (out[i + 13] >= 0) x.mobilityFraction = out[i + 13]
     if (out[i + 14] >= 0) x.serviceOffer = out[i + 14]
     i += 15
@@ -305,6 +311,8 @@ export function quoteRow(
     ),
     x.hours!,
     dynamic ? automation : -1,
+    x.laborPlan?.remaining ?? Infinity,
+    x.laborPlan?.hourly ?? 0,
     service ? 1 : office ? 2 : school ? (name === '研究所' ? 3 : 4) : 0,
     x.state === '閉鎖' ? 2 : x.state === '休止' ? 1 : 0,
     x.rate,
@@ -344,7 +352,10 @@ export function quoteRow(
     Number(contracted),
     x.clientCost ?? 0,
     x.subsidy ?? 0,
-    Number(!school && !x.newHire && sales !== undefined),
+    // Bits 0 and 1 select the sales and industrial expansion limits.
+    x.newHire || school
+      ? 0
+      : Number(sales !== undefined) | (industrial && x.laborPlan ? 2 : 0),
   )
 }
 

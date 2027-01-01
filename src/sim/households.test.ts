@@ -192,12 +192,16 @@ it('moves idle deposits and bank shares without letting empty groups place order
 it('keeps unoccupied station groups out of consumption after a reload', () => {
   const w = createWorld(0)
   for (let i = 0; i < 210; i++) step(w)
+  const station = Object.values(w.bases).find((b) => b.kind === 'station')!
+  // Give the station an empty job-seeker group regardless of the hiring cycle.
+  const labor = station.labor!
+  labor.force = labor.employed
+  labor.unemployed = labor.unemployment = 0
   const copy = JSON.parse(JSON.stringify(w))
   for (let i = 0; i < 30; i++) {
     step(w)
     step(copy)
   }
-  const station = Object.values(w.bases).find((b) => b.kind === 'station')!
   const groups = station.households!.groups
   expect(JSON.stringify(copy.bases[station.id].households.groups)).toBe(
     JSON.stringify(groups),

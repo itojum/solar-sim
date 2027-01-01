@@ -87,6 +87,8 @@ const Offer = extern struct {
     share_service: f64,
     hours: f64,
     service_automation: f64,
+    quota: f64,
+    hourly: f64,
 };
 
 const Contract = extern struct {
@@ -316,7 +318,11 @@ fn transfer(bids: []*Bid) f64 {
         const threshold = b.row.wage * 1.08;
         if (dest <= i or bids[dest].row.wage <= threshold) break;
         const redundant = @max(0, b.retained - b.row.openings) / b.retained;
-        const mobile = b.retained * (0.008 + 0.032 * redundant) * (1 - 0.03 * b.row.reputation) + @max(0, b.row.mobility);
+        const rate = if (std.math.isFinite(b.row.quota))
+            (0.024 + 0.096 * redundant) / 12
+        else
+            0.008 + 0.032 * redundant;
+        const mobile = b.retained * rate * (1 - 0.03 * b.row.reputation) + @max(0, b.row.mobility);
         var seekers = @floor(mobile);
         b.result.mobility = mobile - seekers;
         while (seekers > 0 and dest > i) {
@@ -357,13 +363,14 @@ fn settle(x: []const f64, out: []f64, scratch: []f64) usize {
         const result: *Contract = @ptrCast(contract);
         const prior = r.prior;
         const quits = result.quits;
-        const exits = prior * 0.012 + r.exit_remainder;
+        const planned = std.math.isFinite(r.quota);
+        const exits = prior * (if (planned) @as(f64, 0.004) else 0.012) + r.exit_remainder;
         const natural = @min(prior - quits, @floor(exits));
         const protected = r.protected != 0;
         var retained = if (protected)
             @min(prior - natural - quits, @round(prior * market.scale))
         else
-            @min(r.openings, @max(0, @floor(prior * 0.95 * market.scale) - quits));
+            @min(r.openings, @max(0, @floor(prior * (if (planned) @as(f64, 1) else 0.95) * market.scale) - quits - (if (planned) natural else 0)));
         const dismissed = if (protected and (r.losses >= 3 or r.delay >= 3) and retained > r.openings)
             @ceil((retained - r.openings) / 4)
         else
@@ -389,7 +396,7 @@ fn settle(x: []const f64, out: []f64, scratch: []f64) usize {
             .row = r,
             .result = result,
             .retained = retained,
-            .left = @floor(@max(0, r.openings - retained) * @max(0, 3 - r.delay) / 3),
+            .left = @floor(@min(r.quota, @max(0, r.openings - retained)) * @max(0, 3 - r.delay) / 3),
             .weight = r.wage * r.wage * (1 + 0.02 * r.reputation),
         };
         slot.* = &buffer[i];
@@ -461,7 +468,7 @@ test "renew applies disputes before capping grant-funded pay" {
 
 test "stable hiring and qualification rationing" {
     const header = [_]f64{ 9, 4, 0, 0, 0.65, 0, 0.1, 40, 1, 0 };
-    const row = [_]f64{ 0, 0, 0, 0, 0, 0, 10, 1, 10, 0.5, 0, 0.5, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, 40, -1 };
+    const row = [_]f64{ 0, 0, 0, 0, 0, 0, 10, 1, 10, 0.5, 0, 0.5, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, 40, -1, 10, 0 };
     var data = header ++ row ++ row;
     var result: [38]f64 = undefined;
     var scratch: [2 * sort_words]f64 = undefined;
@@ -558,8 +565,14 @@ fn quotePay(h: *const Conditions, w: *const Workplace, r: *Offer) f64 {
         const alternative = 1.25 * h.payroll / m.employed;
         target += shortage * gap * @max(0, @min(affordable, alternative) - target);
     }
-    const speed = if (target > r.wage) 0.28 + 0.25 * bidding else 0.21;
+    var speed = if (target > r.wage) 0.28 + 0.25 * bidding else 0.21;
+    if (std.math.isFinite(r.quota) and r.hourly == 0 and target > r.wage and
+        r.prior > 0 and shortage > 0 and w.profit > 0 and w.earnings > 0 and w.arrears == 0)
+    {
+        speed *= 2 - speed;
+    }
     r.wage = if (m.force == 0) 0 else if (r.wage != 0) r.wage + speed * (target - r.wage) else target;
+    if (r.hourly > 0) r.wage = r.hourly * r.hours;
     if (w.wage_budget >= 0) r.wage = @min(r.wage, w.wage_budget);
     return target;
 }
@@ -597,19 +610,26 @@ fn planPositions(h: *const Conditions, w: *const Workplace, r: *Offer) f64 {
 
 fn limitGrowth(h: *const Conditions, w: *const Workplace, r: *Offer) void {
     const old = w.offer.wage;
-    if (w.limit_growth == 0 or r.prior <= 0 or old <= 0 or r.wage == 0 or r.openings <= 0) return;
-    const payroll = r.prior * old;
+    const limits: u8 = @intFromFloat(w.limit_growth);
+    if (limits == 0 or r.prior <= 0 or r.wage == 0 or r.openings <= 0) return;
     const free = @max(0, w.reserves - w.arrears - w.customer_funds - w.merchant_due - w.advanced);
-    const available = if (w.contracted != 0) w.sales * (1 - h.supplies) - w.client_cost else w.sales;
-    const cushion = if (w.contracted != 0) @max(0, free - payroll) else free;
-    const budget = @max(payroll, @max(0, available) + w.subsidy + cushion / 3);
-    if (r.wage > old) r.wage = @min(r.wage, budget / r.prior);
-    if (r.openings > r.prior) r.openings = @min(r.openings, @max(r.prior, @floor(budget / r.wage)));
+    if (limits & 1 != 0 and old > 0) {
+        const payroll = r.prior * old;
+        const available = if (w.contracted != 0) w.sales * (1 - h.supplies) - w.client_cost else w.sales;
+        const cushion = if (w.contracted != 0) @max(0, free - payroll) else free;
+        const budget = @max(payroll, @max(0, available) + w.subsidy + cushion / 3);
+        if (r.wage > old) r.wage = @min(r.wage, budget / r.prior);
+        if (r.openings > r.prior) r.openings = @min(r.openings, @max(r.prior, @floor(budget / r.wage)));
+    }
+    if (limits & 2 != 0 and r.openings > r.prior and r.wage > 0) {
+        const headroom = @max(0, @min(w.profit, w.earnings) + free / 3);
+        r.openings = @min(r.openings, r.prior + @floor(headroom / r.wage));
+    }
 }
 
 const quote_header = @sizeOf(Conditions) / @sizeOf(f64);
 const quote_width = @sizeOf(Workplace) / @sizeOf(f64);
-const quote_output = output_width + 3;
+const quote_output = output_width + 5;
 const work_width = input_width + sort_words;
 
 fn auction(x: []const f64, out: []f64, work: []f64) usize {
@@ -628,7 +648,8 @@ fn auction(x: []const f64, out: []f64, work: []f64) usize {
         const robots = planPositions(h, w, r);
         limitGrowth(h, w, r);
         if (r.shift_wage >= 0) r.shift_wage = @min(target, r.wage);
-        positions[i * 3 ..][0..3].* = .{ r.jobs, r.openings, robots };
+        if (r.quota < 0) r.quota = @max(0, r.openings - r.prior + @ceil(r.prior * 0.012));
+        positions[i * 5 ..][0..5].* = .{ r.jobs, r.openings, robots, r.wage, r.quota };
     }
     if (settle(offers, out, work[offers.len..]) == 0) return 0;
     return 8 + n * quote_output;

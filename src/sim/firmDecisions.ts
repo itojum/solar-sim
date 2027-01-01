@@ -217,6 +217,7 @@ export class FirmDecisions {
       departures: undefined,
       dismissed: undefined,
       mobilityFraction: undefined,
+      laborPlan: undefined,
       exitRemainder: undefined,
       quitRemainder: undefined,
       quits: undefined,
