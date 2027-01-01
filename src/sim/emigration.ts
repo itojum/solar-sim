@@ -1,4 +1,6 @@
 import { rankHosts, remoteSettlements, type Host } from './migrationCandidates'
+import { askPrice, bidPrice, open, stock, surplus } from './portQuotes'
+import { products } from './products'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources, START_DAY } from './core'
 import { usableCapacity } from './habitat'
@@ -57,6 +59,17 @@ const maximumWish = yearlyWish * Math.exp(2)
 const voyages = 120
 const service = 10800
 const margin = 1.1
+
+// Only a timetable signal. The market rechecks actual demand, customs,
+// credit, export controls, payload and marginal costs at loading.
+function parcelProspect(port: Base, host: Base) {
+  if (!open(port) || !open(host)) return false
+  for (let i = 5; i < products.length; i++)
+    if (stock(host, i) < host.plant.target[i] &&
+        surplus(port, i) > 0 && askPrice(port, i) < bidPrice(host, i))
+      return true
+  return false
+}
 
 // How many newcomers a town can take in within a year. Vacant jobs allow
 // more, unemployment fewer. Beds are checked separately.
@@ -337,9 +350,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     if (!group?.hosts.length || b.population * maximumWish < smallestParty) continue
     // One domestic departure port per body, shared across all local inquiries.
     const hub = hubs.get(b.bodyId)
-    const port = x.seats < smallestParty && b.kind !== 'station' &&
-      hub && hub.liners!.seats >= smallestParty ? hub : b
-    const operator = port.liners!
+    const alternative = b.kind !== 'station' && hub && hub !== b &&
+      hub.liners!.seats >= smallestParty ? hub : undefined
     const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
@@ -366,7 +378,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       const wishing = b.population * wish - competing
       const willing = Math.min(wishing, h.intake)
       if (!(willing >= smallestParty)) continue
-      if (operator.seats >= smallestParty) offers.push({ h, wishing, willing })
+      if (x.seats >= smallestParty || alternative) offers.push({ h, wishing, willing })
       else {
         // No voyage can leave this port. Record the same maxima without
         // building a list of all destinations and walking it again.
@@ -382,7 +394,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
           Math.min(b.willing, b.h.free) - Math.min(a.willing, a.h.free) ||
           b.willing - a.willing,
       )
-    const sharedSeats = port === b ? 0 : operator.seats
+    let sharedSeats = 0
     let tries = 0,
       sailed = false
     for (const { h, wishing, willing } of offers) {
@@ -391,12 +403,17 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       const party = Math.floor(Math.min(willing, h.free))
       if (party < smallestParty) continue
       short = Math.max(short, party)
-      if (sailed || tries >= 3 || operator.seats < smallestParty) continue
+      if (sailed || tries >= 3) continue
       if ((x.closed[h.b.bodyId] ?? 0) > w.day) continue
       tries++
       // Leave at least one day for the feeder and let the next monthly
       // market book parcels before departure. Retain the 60-day outer limit.
-      const start = port === b ? w : { day: w.day + 30 - (w.day - START_DAY) % 30 }
+      const localCargo = x.seats >= smallestParty && parcelProspect(b, h.b)
+      const port = alternative && (x.seats < smallestParty ||
+        (!localCargo && parcelProspect(alternative, h.b))) ? alternative : b
+      const operator = port.liners!
+      const start = port === b && !localCargo ? w :
+        { day: w.day + 30 - (w.day - START_DAY) % 30 }
       const route = transfer(start, port.bodyId, h.b.bodyId, f)
       if (!route || route.depart - w.day > bookingDays) {
         x.closed[h.b.bodyId] = route ? route.depart - 45 : w.day + 180
@@ -412,6 +429,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         const ship = sail(w, f, b, x, h.b, route, Math.min(left, largest), pool, port)
         if (!ship) break
         const n = ship.passengers
+        if (port !== b) sharedSeats += n
         sailed = true
         pool -= n
         left -= n

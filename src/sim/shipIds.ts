@@ -143,6 +143,7 @@ export function shipGroups(w: World) {
     if (exporter !== s.ownerId) append(g.sponsored, exporter, id)
     if (s.travel) {
       g.travelers.push(id)
+      if (s.parcels?.length) append(g.bound, s.targetId, id)
       continue
     }
     const dest = s.targetId,

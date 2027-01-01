@@ -184,6 +184,7 @@ export type Waiting = {
 }
 type Offer = {
   pilot?: Contract['pilot']
+  linerOnly?: boolean
   // Next direct departure to inspect for the remainder of this order.
   convoy?: {
     next: number
@@ -485,7 +486,7 @@ function clearMarket(
     }
     // The short-haul comparison has stricter price and arrival conditions.
     // Only a booking there rules out a later ordinary export.
-    if (offer.maxLanded === undefined) attempted.add(key)
+    if (!offer.linerOnly && offer.maxLanded === undefined) attempted.add(key)
     const pending = incoming.get(to.id)?.[item] ?? 0
     let budget = credit(w, from) - (locked.get(from.ownerId) ?? 0)
     if (!(budget > 0)) return false
@@ -503,9 +504,8 @@ function clearMarket(
     const firstPass = !offer.convoy?.next
     const result =
       (item >= 5 && !offer.convoy && joinVoyage(w, offer, pending, budget, liners.get(route), true)) ||
-      joinVoyage(w, offer, pending, budget, loading.get(route)) ||
-      (firstPass &&
-        shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))
+      (!offer.linerOnly && (joinVoyage(w, offer, pending, budget, loading.get(route)) ||
+        (firstPass && shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))))
     if (result && 'filled' in result) {
       const waiting = quays.get(route)
       const cargo = { offer, line, ...result }
@@ -514,12 +514,12 @@ function clearMarket(
       return true
     }
     if (!result) {
-      if (!offer.convoy && !from.parked?.length)
+      if (!offer.linerOnly && !offer.convoy && !from.parked?.length)
         asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
     if (w.slots) loadSlot(w, key, result, from, to, item)
-    if (offer.maxLanded !== undefined) attempted.add(key)
+    if (offer.linerOnly || offer.maxLanded !== undefined) attempted.add(key)
     if (result.prepaid && offer.maxLanded === undefined)
       lock(to.ownerId, result.prepaid - prior)
     lock(from.ownerId, result.cost)
@@ -599,6 +599,27 @@ function clearMarket(
     }
   }
   if (wasm?.world) orders.refresh(ports)
+  // A scheduled liner gives these two ports a direct quote even when
+  // neither would be shortlisted for a new flight. Never launch on failure.
+  for (const ships of liners.values()) {
+    const first = ships[0]
+    const from = w.bases[first.originId!], to = w.bases[first.targetId!]
+    if (!open(from) || !open(to) || !canExport(w, from) ||
+        !available(from) || !available(to) || ships.every(s => s.parcels?.length)) continue
+    const demand = orders.at(to)
+    const supply = orders.at(from)
+    for (const item of convoyItems) {
+      const quantity = demand.wanted(item, incoming.get(to.id)?.[item] ?? 0)
+      if (!(quantity > 0) || !(supply.ask(item) < demand.bid(item))) continue
+      const key = lineKey(from, to, item)
+      if (w.lines?.[key] || agreementForKey(w, key) || attempted.has(key) ||
+          !(shippingStock(w, from, item, supply) > 0) ||
+          !(matchGrade(from, to, item, demand.bid(item)) >
+            supply.ask(item) * (1 + tariff(w, from.ownerId, to.ownerId, item)))) continue
+      if (send({ from, to, item, quantity, score: 0, linerOnly: true })) break
+    }
+  }
+  if (liners.size && wasm?.world) orders.refresh(ports)
   const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
     !quays.size &&
