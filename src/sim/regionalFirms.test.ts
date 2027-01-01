@@ -435,7 +435,7 @@ it('prevents cash account writes from replacing operating decisions by firm ID',
   })
 })
 
-it('shares current capacity ratios only across firms with all sites active', () => {
+it('shares current capacity ratios across firms with all sites active', () => {
   const { a, b, name, aShop, bShop, open, market } = pair()
   a.businesses!.食品工場 = { ...aShop, rate: 0.5 }
   b.businesses!.食品工場 = { ...bShop }
@@ -454,6 +454,38 @@ it('shares current capacity ratios only across firms with all sites active', () 
       expect(market.businesses!.食品工場.rate).toBe(1 - ratio / 2)
     }
   })
+})
+
+it('normalizes each ordered subset once and rebuilds it after a closure', () => {
+  const { a, b, aShop, market, name } = pair()
+  const c = structuredClone(b)
+  c.id = 'third'
+  a.industry = 1
+  b.industry = 3
+  c.industry = 7
+  delete c.businesses![name]
+  for (const site of [a, b]) site.businesses!.食品工場 = { ...aShop }
+  for (const site of [a, c]) site.businesses!.銅鉱山 = { ...aShop }
+  const open = () => prepareRegionalFirms(market, [a, b, c])
+  const weights = (key: string) => firmBranches(market, key)!.map(x => x.weight)
+  open()
+  const register = branchRegister(market)!
+  const entry = (key: string) => register.firms[register.order.indexOf(key)]
+  expect(entry('食品工場').weights).toBe(firmBranches(market, name))
+  expect(entry('銅鉱山').weights).toBeUndefined()
+  expect(weights('食品工場')).toEqual([0.25, 0.75])
+  expect(weights('銅鉱山')).toEqual([0.125, 0.875])
+  b.industry = 0
+  open()
+  expect(branchRegister(market)).toBe(register)
+  expect(weights('食品工場')).toEqual([1, 0])
+  b.businesses![name].state = '閉鎖'
+  a.industry = b.industry = 0
+  open()
+  expect(branchRegister(market)).not.toBe(register)
+  expect(weights(name)).toEqual([1])
+  expect(weights('食品工場')).toEqual([0.5, 0.5])
+  expect(weights('銅鉱山')).toEqual([0, 1])
 })
 
 it('prices replacement robots from the firm row and installs them only at real sites', () => {
