@@ -15,7 +15,9 @@ it('keeps lot weights when a running workshop changes modes', () => {
   expect(modeCapacity(p)).toBe((7 + slow) / 10)
   expect(productionShare(p, a)).toBe(slow / (7 + slow))
   expect(powerRatio(p)).toBe(1 - (0.15 * slow) / (7 + slow))
+  expect(powerShare(p, a)).toBe(0.85 / powerRatio(p))
   a.method = '標準'
+  expect(powerShare(p, a)).toBe(1)
   expect(modeCapacity(p)).toBe(1.025)
   expect(powerRatio(p)).toBe(1)
   a.stopped = true
