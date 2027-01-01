@@ -139,14 +139,15 @@ test('monthly phase diagnostics use non-overlapping intervals and reject missing
 test('counts the actual employment path including fallback and equipment quotes', () => {
   const plugin = benchPlugin(false, true)
   const source = plugin.transform(`
-    function recruit() {
-      const essentials = basket(b)
+    function recruit(review) {
+      const logTools = 0, occupied = 1
+      const alternatives = Math.exp((0.5 * logTools) / Math.max(1, occupied))
     }
     function renew(fallback) {
       if (fallback) return recruit()
       reconcileWorkforce(b, force)
     }
-    recruit()
+    recruit({ region: { market: {} } })
     renew(true)
     renew(false)
   `, '/src/sim/labor.ts')
@@ -155,9 +156,40 @@ test('counts the actual employment path including fallback and equipment quotes'
   `, '/src/sim/methods.ts')
   const counts = scanCounts()
   const noop = () => {}
-  new Function('globalThis', 'basket', 'b', 'reconcileWorkforce', 'force', 'methodGroups', 'name',
-    source + quotes)({ __benchScans: counts }, noop, {}, noop, 10, noop, '医療')
+  new Function('globalThis', 'b', 'reconcileWorkforce', 'force', 'methodGroups', 'name',
+    source + quotes)({ __benchScans: counts }, {}, noop, 10, noop, '医療')
   assert.equal(counts.hiringReviews, 2)
+  assert.equal(counts.regionalOffers, 1)
+  assert.equal(counts.regionalPrices, 1)
   assert.equal(counts.renewedShifts, 1)
   assert.equal(counts.equipmentQuotes, 1)
+})
+
+test('detail intervals accumulate across regions, include skipped markets as zero and reset monthly', () => {
+  let time = 0
+  const p = closingProfile(() => time)
+  p.mark('production')
+  assert.throws(() => p.detail('commerceFleet'), /区間/)
+  for (const key of ['district', 'employment', 'funding', 'employment', 'funding', 'firms']) {
+    time++
+    p.detail(key)
+  }
+  time++
+  for (const k of ['services', 'households', 'institutions', 'commerce']) p.mark(k)
+  time += 3
+  p.detail('commerceGround')
+  time += 4
+  p.detail('commerceFleet')
+  time++
+  for (const k of ['exports', 'accounts', 'finance', 'people', 'policy', 'end']) p.mark(k)
+  for (const k of ['production', 'services', 'households', 'institutions', 'commerce',
+    'exports', 'accounts', 'finance', 'people', 'policy', 'end']) p.mark(k)
+  const { metrics: m } = p.result(2)
+  assert.deepEqual(m.employment, { sum: 2, median: 1, max: 2 })
+  assert.equal(m.production.sum, 7)
+  assert.equal(m.commerce.sum, 8)
+  assert.equal(m.commerceGround.sum, 4)
+  assert.equal(m.commerceBids.sum, 0)
+  assert.equal(m.total.sum, 15)
+  assert.throws(() => closingPlugin().transform('', '/src/sim/commerce.ts'), /境界/)
 })

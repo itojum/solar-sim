@@ -26,8 +26,11 @@ const probes = {
   // Count the completed choice of path, so a renewal falling back to
   // recruitment is counted as a full review only.
   labor: {
-    hiringReviews: 'const essentials = basket(b)\n',
+    hiringReviews: 'const alternatives = Math.exp((0.5 * logTools) / Math.max(1, occupied))\n',
     renewedShifts: 'reconcileWorkforce(b, force)\n',
+  },
+  regionalFirms: {
+    firmGroups: 'const cursor = group ? books!.start(list, group) : -1\n',
   },
   methods: { equipmentQuotes: 'const groups = methodGroups(name)\n' },
   trade: { resourcePorts: 'for (const b of destinations) {' },
@@ -60,9 +63,16 @@ const legacy = {
   hostOffers: 'for (const h of hosts) {',
 }
 
+// These counts use the same observation point as their denominator.
+// Older revisions have no regional wage review and report zero.
+const subsets = {
+  hiringReviews: { regionalOffers: 'review?.region', regionalPrices: 'review?.region?.market' },
+  firmGroups: { sharedWeights: 'commonWeights' },
+}
+
 export function scanCounts() {
   return Object.fromEntries(Object.values(probes).flatMap(group =>
-    Object.keys(group).map(key => [key, 0])))
+    Object.keys(group).flatMap(key => [key, ...Object.keys(subsets[key] ?? {})].map(name => [name, 0]))))
 }
 
 // Patch both revisions only in the diagnostic build. Missing probes must
@@ -85,7 +95,10 @@ export function benchPlugin(resume, scans) {
           ? [legacy[key]] : markers
         for (const marker of targets) {
           if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
-          source = source.replace(marker, marker + ' globalThis.__benchScans.' + key + '++;')
+          let probe = ' globalThis.__benchScans.' + key + '++;'
+          for (const [name, condition] of Object.entries(subsets[key] ?? {}))
+            probe += ' if (' + condition + ') globalThis.__benchScans.' + name + '++;'
+          source = source.replace(marker, marker + probe)
         }
       }
       return source
@@ -98,6 +111,8 @@ export function benchPlugin(resume, scans) {
 
 export function scanReport(seed, trial, [a, b]) {
   const labels = {
+    regionalOffers: '地域の賃金上乗せ率を適用', regionalPrices: '地域の物価を適用',
+    firmGroups: '地域の企業集約', sharedWeights: '設備比率を再利用した企業',
     hiringReviews: '採用の詳細審査', renewedShifts: '雇用契約の簡易更新', equipmentQuotes: '設備更新の見積もり',
     resourcePorts: '資源交易の相手港', productDirect: '製品の直送候補', productOffers: '製品の売り手候補',
     localTargets: '天体内移住先', hostSearch: '天体間移住の受入港調査', hostOffers: '出発港別の移住先',
