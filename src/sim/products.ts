@@ -489,7 +489,7 @@ export function siteRestriction(
   if (b.kind === 'city' && b.bodyId === 'earth') {
     if (
       b.cityFocus !== products[i].name &&
-      regionalGaps[(region ?? regionOf(b.id)) % 5].includes(i)
+      regionalGaps[(region ?? regionOf(b)) % 5].includes(i)
     )
       return i < firstFactory
         ? '域内に採算の取れる鉱床なし'
@@ -615,11 +615,14 @@ export type ProductionLine = {
   gear: Equipment | undefined
   recipe: [number, number][]
 }
-const active: ProductionLine[] = generations[1].map(({ recipe }) => ({
-  shop: undefined,
-  gear: undefined,
-  recipe,
-}))
+function productionLines() {
+  return generations[1].map<ProductionLine>(({ recipe }) => ({
+    shop: undefined,
+    gear: undefined,
+    recipe,
+  }))
+}
+const active = productionLines()
 const glassRecipes = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
   compileMethod(glassSubstrate, level, 24),
 )
@@ -660,14 +663,18 @@ export function batchQuote(b: Base, i: number, quantity: number) {
   }
   return { recipe, quantity, inputs }
 }
-const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
-function requirements(orders: Float64Array, lines: number[] = catalogue) {
+const productIds = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
+function requirements(
+  orders: Float64Array,
+  lines: number[] = productIds,
+  catalog = active,
+) {
   for (let j = lines.length - 1; j >= 0; j--) {
     const i = lines[j]
     if (orders[i] === 0) continue
     // Buy an unavailable component as a finished import. The seller,
     // not this port, is responsible for its upstream ingredients.
-    const recipe = active[i].recipe
+    const recipe = catalog[i].recipe
     for (let k = 0; k < recipe.length; k++)
       orders[recipe[k][0]] += orders[i] * recipe[k][1]
   }
@@ -684,6 +691,11 @@ export const normal = requirements(
 // Scratch space is completely overwritten on each synchronous invocation.
 // Only the supplied Plant and Base carry state between months or saves.
 const installedLines = new Uint8Array(products.length)
+// Preserve installation order for pilot orders and cash limits. Each
+// factory makes exactly one product (factories.ts). Closed firms, by
+// contrast, can restart even after removal and are visited in product order.
+const installedOrder: number[] = []
+const closed: number[] = []
 const running: number[] = []
 const allocation = createAllocation()
 const replacements = replacementDesk()
@@ -693,7 +705,9 @@ const orders = new Float64Array(40),
   enabled = new Uint8Array(40),
   rates = new Float64Array(40),
   supply = new Float64Array(5)
-function regionOf(id: string) {
+function regionOf(b: Base) {
+  if (b.bodyId !== 'earth') return 0
+  const id = b.id
   let code = 0
   for (let i = 0; i < id.length; i++)
     code = (31 * code + id.charCodeAt(i)) >>> 0
@@ -759,7 +773,7 @@ export function regionalCapacity(d: District, f: Faction) {
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j]
     const lines = operatingUnits(b, f) * (1 - b.damage)
-    const region = regionOf(b.id)
+    const region = regionOf(b)
     const earth = b.bodyId === 'earth' && b.kind !== 'station'
     const local = localTech(b, f)
     for (const name of b.factories ?? []) {
@@ -906,11 +920,16 @@ function forecast(
   f: Faction,
   lines: number,
   init: boolean,
+  region: number,
   district?: District,
   reconstruction = 0,
-  desk = replacements,
+  book?: Book,
   equipmentLimit?: number,
 ) {
+  // The batch retains these exact rows until settlement. The synchronous
+  // path alone shares one scratch catalog across markets.
+  const catalog = book?.lines ?? active
+  const desk = book?.desk ?? replacements
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
@@ -922,17 +941,25 @@ function forecast(
   // Rebuild from installed sites, then screen in recipe order. A new
   // technology or a reopened business can change eligibility each month.
   installedLines.fill(0)
-  for (const name of b.factories ?? [])
-    for (const i of factoryItems(name)) installedLines[i] = 1
+  installedOrder.length = 0
+  for (const name of b.factories ?? []) {
+    const i = factoryItems(name)[0]
+    if (i >= firstPlant) {
+      installedLines[i] = 1
+      installedOrder.push(i)
+    }
+  }
+  closed.length = 0
   running.length = 0
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
-    const line = active[i]
+    const line = catalog[i]
     line.shop = b.businesses?.[name]
-    const prepare =
-      installedLines[i] || line.shop?.state === '閉鎖' || p.prospects?.[i]
+    const restart = line.shop?.state === '閉鎖'
+    if (restart && i >= firstFactory) closed.push(i)
+    const prepare = installedLines[i] || restart || p.prospects?.[i]
     line.gear = prepare ? b.equipment?.[name] : undefined
     rates[i] = 0
     if (district) {
@@ -941,7 +968,7 @@ function forecast(
     } else
       enabled[i] =
         installedLines[i] &&
-        !siteRestriction(b, f, i, line.gear?.levels ?? localTech(b, f)) &&
+        !siteRestriction(b, f, i, line.gear?.levels ?? localTech(b, f), region) &&
         !operatingRestriction(b, i, name, rates, line)
           ? 1
           : 0
@@ -1033,34 +1060,29 @@ function forecast(
   // A mothballed plant with a prospective margin can bid for inputs
   // for one test batch. Without this bid an imported ingredient could
   // never return once the last local user has stopped production.
-  for (const name of b.factories ?? []) {
-    if (b.businesses?.[name]?.state !== '休止') continue
-    const p = b.plant!
-    for (const i of factoryItems(name)) {
-      if (
-        i < firstFactory ||
-        !orders[i] ||
-        p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
-        siteRestriction(b, f, i)
-      )
-        continue
-      for (const [j, n] of active[i].recipe) wanted[j] += orders[i] * n * 0.35
-    }
+  for (const i of installedOrder) {
+    if (
+      i < firstFactory ||
+      catalog[i].shop?.state !== '休止' ||
+      !orders[i] ||
+      p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
+      siteRestriction(b, f, i, undefined, region)
+    )
+      continue
+    for (const [j, n] of catalog[i].recipe) wanted[j] += orders[i] * n * 0.35
   }
   // Conditional quotes for missing inputs of a viable restart. Only plan
   // a pilot lot. No inventory moves until the normal trading desk buys it.
-  if (!init && b.businesses)
-    for (let i = 15; i < 40; i++) {
+  if (!init)
+    for (const i of closed) {
       if (!orders[i] || enabled[i] || p.stock[i] >= orders[i]) continue
-      const shop = active[i].shop
       if (
-        shop?.state !== '閉鎖' ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
-        siteRestriction(b, f, i)
+        siteRestriction(b, f, i, undefined, region)
       )
         continue
       const pilot = Math.min(orders[i] - p.stock[i], normal[i] * lines) * 0.15
-      for (const [j, n] of active[i].recipe) wanted[j] += n * pilot
+      for (const [j, n] of catalog[i].recipe) wanted[j] += n * pilot
     }
   // Pool pilot lots by ingredient at this port. A larger prospective
   // margin can carry more inventory, up to half a month's export volume.
@@ -1071,14 +1093,14 @@ function forecast(
       const i = Number(key)
       if (installedLines[i]) continue
       const { price, volume } = p.prospects[i]
-      const cost = costBreakdown(b, f, i, active[i]).total
+      const cost = costBreakdown(b, f, i, catalog[i]).total
       if (!(price > cost)) continue
       const pilot = volume * clamp(1 - cost / price, 0.5, 0.15)
       exportPilot[i] = pilot
-      for (const [j, n] of active[i].recipe) if (j >= 5) wanted[j] += n * pilot
+      for (const [j, n] of catalog[i].recipe) if (j >= 5) wanted[j] += n * pilot
     }
   }
-  requirements(wanted, running)
+  requirements(wanted, running, catalog)
   if (!init && b.kind === 'colony') localPilots(b, f, district)
   commitments.fill(0)
   const inquiries = init ? undefined : p.inquiries
@@ -1087,7 +1109,7 @@ function forecast(
       commitments[i] =
         Math.max(0, b.supplyOrders?.[i] ?? 0) + (inquiries?.[i] ?? 0)
     // Finished-goods contracts also require inputs from every local stage.
-    requirements(commitments, running)
+    requirements(commitments, running, catalog)
   }
 }
 
@@ -1102,20 +1124,18 @@ function offers(b: Base, p: Plant, opening: boolean) {
   }
 }
 // A factory orders only the inputs it can pay for out of cash in hand and
-// this month's sales. All its lines are cut back in the same proportion.
-function limitPurchases(b: Base, p: Plant) {
-  for (const name of b.factories ?? []) {
-    const x = b.businesses?.[name]
-    const firmRevenue = branchFacts.revenue(x)
-    if (!x || firmRevenue === undefined) continue
-    const items = factoryItems(name)
+// this month's sales. Use the same firm and recipe as in the forecast.
+function limitPurchases(p: Plant) {
+  for (const i of installedOrder) {
+    const { shop, recipe } = active[i]
+    const firmRevenue = branchFacts.revenue(shop)
+    if (!shop || firmRevenue === undefined) continue
+    const quantity = allocation.quantity[i]
     let cost = 0
-    for (const i of items)
-      for (const [r, n] of active[i].recipe)
-        cost += allocation.quantity[i] * n * p.price[r]
-    const cash = Math.max(0, x.reserves) + firmRevenue
-    if (cost > cash)
-      for (const i of items) allocation.quantity[i] *= cash / cost
+    if (quantity !== 0)
+      for (const [r, n] of recipe) cost += quantity * n * p.price[r]
+    const cash = Math.max(0, shop.reserves) + firmRevenue
+    if (cost > cash) allocation.quantity[i] *= cash / cost
   }
 }
 
@@ -1175,7 +1195,7 @@ export function manufacture(
   }
   const lines =
     b.industry ?? (b.unmanned ? 100 : Math.max(0.02, b.population / 1000))
-  const region = regionOf(b.id)
+  const region = regionOf(b)
   const customers = b.unmanned ? 0 : (b.population + (b.visitors ?? 0)) / 1000
   const h = init ? undefined : b.households
   const targetGoods = h?.aspirations?.factor ?? 1
@@ -1204,7 +1224,7 @@ export function manufacture(
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   const priorGlass = !!p.glassBoards
   const batch = !init && engine ? prepareMarket(b) : undefined
-  forecast(b, f, lines, init, district, reconstruction, batch?.desk, equipmentLimit)
+  forecast(b, f, lines, init, region, district, reconstruction, batch, equipmentLimit)
   const estimates = (p.forecast ??= numericRow(products.length))
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && engine) {
@@ -1215,7 +1235,7 @@ export function manufacture(
     }
     const block = monthly.area(batchIndex ?? 0)
     prepareDemand(block.demand, b, p, lines, batch.desk)
-    const opening = prepareProduction(monthly, block, batch, b, f, p, district, priorGlass, batchIndex)
+    const opening = prepareProduction(monthly, block, batch, b, f, p, district, priorGlass, region, batchIndex)
     const market = block.clearing
     if (market) {
       market.values.set([
@@ -1394,7 +1414,7 @@ export function manufacture(
     p.halted![i] = paused || (plan > 0 && throughput <= 0)
   }
   if (init) return
-  limitPurchases(b, p)
+  limitPurchases(p)
   // An idle kiln may draw for repairs from the local reserve. No other
   // industry can spend this power. Keep a quarter of the target intact.
   let repairPower = 0
@@ -1504,11 +1524,7 @@ function marketBook() {
     dockLosses: [] as number[],
     publicBid: new Float64Array(40),
     retailOrders: new Float64Array(40),
-    lines: active.map<ProductionLine>(({ recipe }) => ({
-      recipe,
-      gear: undefined,
-      shop: undefined,
-    })),
+    lines: productionLines(),
   }
 }
 type Book = ReturnType<typeof marketBook>
@@ -1542,6 +1558,7 @@ function prepareProduction(
   p: Plant,
   district: District | undefined,
   priorGlass: boolean,
+  region: number,
   batchIndex?: number,
 ) {
   const c = block.production
@@ -1571,7 +1588,6 @@ function prepareProduction(
   const capacity =
     operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
   const storage = storageDecay(b, f)
-  const region = regionOf(b.id)
   const index = f.priceTerms?.index ?? 1
   const losses = (p.spoiled ??= numericRow(40))
   losses.fill(0, 5)
@@ -1608,13 +1624,9 @@ function prepareProduction(
     }
   }
   for (let i = 0; i < 5; i++) c.floor[i] = 0.025 * b.reserves[resources[i]]
-  prepareCosts(block.costs, b, f, active, running, !market)
+  prepareCosts(block.costs, b, f, book.lines, running, !market)
   for (let i = 5; i < 40; i++) {
-    const line = active[i]
-    const saved = book.lines[i]
-    saved.recipe = line.recipe
-    saved.gear = line.gear
-    saved.shop = line.shop
+    const line = book.lines[i]
     block.prices.base[i] = products[i].price * index
     if (market) market.netback[i] = p.netback?.[i] ?? 0
     c.exFreight[i] = p.price[i] - (p.freight?.[i] ?? 0)

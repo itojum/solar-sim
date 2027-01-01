@@ -5,6 +5,7 @@ import { it, expect, vi } from 'vitest'
 import * as resale from './resale'
 import { createWorld, resources, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
+import { PortOrders } from './orderBook'
 import { found } from './economy'
 import { advanceTravel } from './travel'
 import { arrivals, launch, transfer, resupply } from './logistics'
@@ -690,4 +691,43 @@ it('carries a bounded product lot on an emigrant ship and settles it once indepe
   const delivered = q.stock[21]
   advanceTravel(w, [ship.id])
   expect(q.stock[21]).toBe(delivered)
+})
+
+it('skips only local surface runs on repeated space inquiries', async ({ onTestFinished }) => {
+  const { w, a, b, p, order } = setup()
+  order(21)
+  const { open } = await import('./portQuotes')
+  const { newRing } = await import('./frontier')
+  const ground = await import('./ground')
+  for (const id of ['b2', 'b3', 'b4', 'b5', 'b6', 'b7']) {
+    const seller = w.bases[id]
+    delete seller.blockade
+    seller.ownerId = a.ownerId
+    seller.plant = structuredClone(p)
+    seller.parked = structuredClone(a.parked)
+  }
+  w.bases.b3.bodyId = w.bases.b4.bodyId = 'moon'
+  w.bases.b7.ring = newRing(1000, a.ownerId, 1)
+  const ask = vi.spyOn(PortOrders.prototype, 'ask')
+  const market = vi.spyOn(ground, 'groundMarket')
+  onTestFinished(() => {
+    ask.mockRestore()
+    market.mockRestore()
+  })
+  market.mockImplementation((...args) => {
+    const trySpace = args[5]!
+    for (const buyer of [b, w.bases.b3, b, w.bases.b3, w.bases.b7]) {
+      if (!open(buyer)) throw Error('closed buyer')
+      ask.mockClear()
+      // A zero price ceiling keeps all offers available for the next inquiry.
+      expect(trySpace(buyer, 21, 1, 0)).toBe(0)
+      const ids = ask.mock.contexts.map((row) => (row as PortOrders).port.id)
+      expect(ids).toEqual(buyer === b ? ['b3', 'b4', 'b7']
+        : buyer.ring ? ['b0', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7']
+          : ['b0', 'b2', 'b5', 'b6', 'b7'])
+    }
+    return new Map()
+  })
+  commerce(w)
+  expect(market).toHaveBeenCalledOnce()
 })

@@ -135,3 +135,29 @@ test('monthly phase diagnostics use non-overlapping intervals and reject missing
   assert.throws(() => profile.mark('commerce'), /順序/)
   assert.throws(() => closingPlugin().transform('', '/src/sim/index.ts'), /境界/)
 })
+
+test('counts the actual employment path including fallback and equipment quotes', () => {
+  const plugin = benchPlugin(false, true)
+  const source = plugin.transform(`
+    function recruit() {
+      const essentials = basket(b)
+    }
+    function renew(fallback) {
+      if (fallback) return recruit()
+      reconcileWorkforce(b, force)
+    }
+    recruit()
+    renew(true)
+    renew(false)
+  `, '/src/sim/labor.ts')
+  const quotes = plugin.transform(`
+    const groups = methodGroups(name)
+  `, '/src/sim/methods.ts')
+  const counts = scanCounts()
+  const noop = () => {}
+  new Function('globalThis', 'basket', 'b', 'reconcileWorkforce', 'force', 'methodGroups', 'name',
+    source + quotes)({ __benchScans: counts }, noop, {}, noop, 10, noop, '医療')
+  assert.equal(counts.hiringReviews, 2)
+  assert.equal(counts.renewedShifts, 1)
+  assert.equal(counts.equipmentQuotes, 1)
+})
