@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { benchPlugin, readSave, restore, scanCounts } from './bench-save.mjs'
 import { measureMonthly } from './monthly-bench.mjs'
+import { departureOverlap, overlapReport } from './bench-overlap.mjs'
 
 test('plain and compressed saves load independently and changes are rejected', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'bench-save-'))
@@ -28,6 +29,7 @@ test('plain and compressed saves load independently and changes are rejected', a
 test('mid-month resume excludes warmup and samples only actual closings', async () => {
   const world = { day: 6, factions: {}, bases: {} }
   let visits = 0
+  const observed = []
   const slots = []
   const sim = {
     START_DAY: 0,
@@ -43,9 +45,10 @@ test('mid-month resume excludes warmup and samples only actual closings', async 
     step(w) { w.day++; visits++ },
   }
   const timing = await measureMonthly(sim, '', world, 83, 'sync', null, null,
-    { warmDays: 41, offset: 17, reset() { visits = 0 } })
+    { warmDays: 41, offset: 17, afterDay(w) { observed.push(w.day) }, reset() { visits = 0 } })
   assert.equal(world.day, 130)
   assert.equal(visits, 83)
+  assert.deepEqual(observed, Array.from({ length: 83 }, (_, i) => i + 48))
   assert.equal(timing.economy.length, 3)
   assert.equal(slots[41], 17)
 })
@@ -61,4 +64,36 @@ test('probes count actual visits including early break and reject stale markers'
   assert.throws(() => plugin.transform('', id), /特定/)
   assert.throws(() => plugin.transform(source + source, id), /特定/)
   assert.throws(() => plugin.buildEnd(), /走査対象/)
+})
+
+test('overlap uses directed ports, inclusive waits and counts each civilian party once', () => {
+  const tracker = departureOverlap()
+  const leg = (depart, passengers = 0, targetId = 'B') => ({
+    route: { from: 'earth', to: 'mars', depart }, originId: 'A', targetId,
+    ...(passengers ? { travel: 'migration', passengers } : { trade: true }),
+  })
+  tracker.observe({ day: 1.5, ships: [
+    leg(1.5, 10), leg(1, 30, 'C'), leg(1, 60, 'D'), leg(1), leg(1.5),
+    { ...leg(1, 20), evacuation: true }, { ...leg(1, 20), travel: 'tour' },
+    { ...leg(1, 20), originId: undefined }, { ...leg(1), originId: 'D', targetId: 'A' },
+    { ...leg(1, 70), route: { from: 'earth', to: 'earth', depart: 1 } },
+    leg(0.5, 20), leg(0.5, 0, 'D'), leg(2, 0, 'D'),
+  ] })
+  tracker.observe({ day: 8.5, ships: [leg(8.5, 0, 'C'), leg(1.5, 10)] })
+  tracker.observe({ day: 32.5, ships: [leg(32.5, 0, 'D')] })
+  const { tradeLegs, windows } = tracker.result(61.5)
+  assert.equal(tradeLegs, 5)
+  assert.deepEqual(windows.map(r => [r.waitDays, r.legs, r.matchedLegs, r.passengers, r.matchedPassengers]),
+    [[0, 3, 1, 100, 10], [7, 3, 2, 100, 40], [30, 3, 2, 100, 40], [60, 3, 3, 100, 100]])
+})
+
+test('overlap excludes incomplete windows even with an early match', () => {
+  const tracker = departureOverlap()
+  const leg = { route: { from: 'a', to: 'b', depart: 4 }, originId: 'A', targetId: 'B' }
+  tracker.observe({ day: 4, ships: [{ ...leg, trade: true }, { ...leg, travel: 'migration', passengers: 12 }] })
+  const overlap = tracker.result(10)
+  assert.deepEqual(overlap.windows.map(r => r.legs), [1, 0, 0, 0])
+  const report = overlapReport(0, 1, [{ overlap }, { overlap }])
+  assert.match(report, /12\/12（100.00%）/)
+  assert.match(report, /対象なし/)
 })

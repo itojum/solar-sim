@@ -74,7 +74,7 @@ async function connect(sim, bundle, counts) {
 // Both sides yield at identical day boundaries. The synchronous CLI loop
 // would otherwise prevent delivery of every worker reply until the run ends.
 export async function measureMonthly(sim, bundle, world, days, mode, observe, continueWith,
-  { offset = 0, warmDays = 0, reset } = {}) {
+  { offset = 0, warmDays = 0, reset, afterDay } = {}) {
   const counts = {
     verified: 0,
     sent: 0,
@@ -140,6 +140,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
       const startClosing = before && observe.monthEnd && performance.now()
       if (controller) controller.advance(slot, slot === 29 ? close : runDay)
       else runDay()
+      afterDay?.(world)
       if (before) {
         if (observe.monthEnd) observe.monthEnd(performance.now() - startClosing)
         const cost = process.cpuUsage(before)
