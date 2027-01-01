@@ -191,6 +191,20 @@ it('moves residents to safe spare rooms without requiring vacancies or double-bo
   expect(b.demography!.incoming).toBe(7)
 })
 
+it('checks emergency shelter beyond the ordinary search limit', () => {
+  const { w, a, b } = shortage()
+  for (let i = 0; i < 18; i++) {
+    const host = structuredClone(b)
+    host.id = 'extra' + i
+    host.capacity = host.population + 2
+    w.bases[host.id] = host
+  }
+  // Lower attractiveness but more shelter than any of the first 18 towns.
+  b.unrest = 40
+  migrate(w)
+  expect(a.demography!.groundMove).toMatchObject({ to: b.id, people: 16 })
+})
+
 it('keeps a safe route open for small populations but respects hostile borders and insufficient supplies', () => {
   const { w, a, b } = shortage()
   a.population = 80
