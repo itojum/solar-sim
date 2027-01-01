@@ -44,7 +44,7 @@ it('raises offers more for profitable employers in shortage and respects safety 
   x.revenue = 100
   x.profit = 50
   b.labor!.unemployment = 0
-  b.labor!.vacancyRate = 0.3
+  b.labor!.staffingGapRate = 0.3
   const other = structuredClone(b)
   other.businesses!.浄水施設.profit = -50
   recruit(b, 1)
@@ -53,7 +53,7 @@ it('raises offers more for profitable employers in shortage and respects safety 
   expect(x.hours).toBe(44)
   accounts(b).safety = true
   b.labor!.unemployment = 0
-  b.labor!.vacancyRate = 0.3
+  b.labor!.staffingGapRate = 0.3
   recruit(b, 1)
   expect(x.hours).toBe(42)
   b.labor!.unemployment = 0.25

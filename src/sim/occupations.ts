@@ -1,7 +1,8 @@
 import { clearRow } from './numericRows'
 import { operatingSites } from './workplaces'
 import { specialistShare } from './employment'
-import type { Base, World } from './types'
+import { earningsTrend, profit } from './branchFacts'
+import type { Base, Business, World } from './types'
 
 export const occupations = [
   '自給農民',
@@ -43,6 +44,8 @@ const vector = () => Array<number>(occupations.length).fill(0)
 export type OccupationBook = {
   employed: number[]
   vacancies: number[]
+  staffingGap: number
+  positions: number
   seeking: number[]
   wages: number[]
   education: number[]
@@ -60,6 +63,8 @@ function emptyBook(): OccupationBook {
   return {
     employed: vector(),
     vacancies: vector(),
+    staffingGap: 0,
+    positions: 0,
     seeking: vector(),
     wages: vector(),
     mismatch: vector(),
@@ -218,8 +223,27 @@ export function workplace(b: Base, name: string) {
   return out
 }
 
+// Estimate posts that can stay open on recurring income after this close.
+// Temporary hiring out of reserves does not imply a permanent vacancy.
+export function fundedVacancies(name: string, x: Business, gap: number) {
+  if (!gap || !x.wage || x.wage <= 0 || x.arrears || x.state === '閉鎖' || x.state === '休止')
+    return 0
+  const slots = Math.min(gap, x.laborPlan?.remaining ?? gap)
+  if (!slots || name === '研究所' || name === '大学') return slots
+  const trend = earningsTrend(x)
+  // The opening calibration clears cash flows but retains the earnings trend.
+  const latest = x.openingSales && !x.laborPlan ? (trend ?? 0) : profit(x)
+  const surplus = Math.min(latest, trend ?? latest)
+  if (!(surplus > 0)) return 0
+  return Math.min(slots, Math.floor(surplus / x.wage))
+}
+
+export function vacancyRate(filled: number, open: number) {
+  return filled + open ? open / (filled + open) : 0
+}
+
 // Reconcile the occupation ledger only at a close, never in the daily loop.
-export function closeOccupations(b: Base) {
+export function closeOccupations(b: Base, vacanciesOnly = false) {
   const l = b.labor,
     shops = b.businesses
   if (!l || !shops || b.unmanned || b.status === 'abandoned') {
@@ -232,22 +256,32 @@ export function closeOccupations(b: Base) {
     o.secondary = 0.65
     o.primary = 0.3
   }
-  const previous = o.employed.slice()
-  clearRow(o.employed)
+  const previous = vacanciesOnly ? undefined : o.employed.slice()
+  if (previous) {
+    clearRow(o.employed)
+    clearRow(o.wages)
+    clearRow(o.mismatch)
+    o.education = generalEducation(b)
+  }
   clearRow(o.vacancies)
-  clearRow(o.wages)
-  clearRow(o.mismatch)
-  o.education = generalEducation(b)
+  o.staffingGap = o.positions = 0
+  let filled = 0, vacant = 0
   for (const { name, shop: x, gear } of operatingSites(b)) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
-    const open = Math.max(0, (x.openings ?? 0) - n)
-    if (!n && !open) continue
+    const positions = x.openings ?? 0
+    const gap = Math.max(0, positions - n)
+    o.positions += positions
+    o.staffingGap += gap
+    filled += n
+    const open = gap ? fundedVacancies(name, x, gap) : 0
+    vacant += open
+    if ((!n || vacanciesOnly) && !open) continue
     const role = mainRole(name)
     const level = x.manualShift
       ? 1
       : (gear?.levels.automation ?? l.automation ?? 1)
-    if (n)
+    if (n && !vacanciesOnly)
       distribute(
         level,
         name,
@@ -267,9 +301,11 @@ export function closeOccupations(b: Base) {
         Math.ceil(specialistShare(name, b) * open),
         o.vacancies,
       )
-    if (x.trainedLimit != null)
+    if (!vacanciesOnly && x.trainedLimit != null)
       o.mismatch[role] += Math.max(0, n - x.trainedLimit)
   }
+  l.vacancyRate = vacancyRate(filled, vacant)
+  if (!previous) return
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.
   // Private contracts still compete for the same qualified people.

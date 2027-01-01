@@ -25,7 +25,7 @@ function fixture() {
       incomeTax: 8000000,
     }
     base.labor.unemployment = base === a ? 0.35 : 0
-    base.labor.vacancyRate = base === b ? 0.12 : 0
+    base.labor.staffingGapRate = base === b ? 0.12 : 0
     base.unrest = base === a ? 85 : 0
   }
   return { w, a, b }
@@ -71,7 +71,7 @@ it('prefers higher real wages and vacancies but rejects blockaded hosts', () => 
   const { w, a, b } = fixture()
   const start = appeal(a, 0.2)
   a.labor!.payroll *= 2
-  a.labor!.vacancyRate = 0.1
+  a.labor!.staffingGapRate = 0.1
   expect(appeal(a, 0.2)).toBeGreaterThan(start)
   b.blockade = 'f0'
   migrate(w)
@@ -122,7 +122,7 @@ function peerCountries() {
   const { w, a, b } = fixture()
   a.unrest = 0
   a.labor!.unemployment = 0
-  a.labor!.vacancyRate = 0
+  a.labor!.staffingGapRate = 0
   a.labor!.payroll = (a.labor!.contractedWorkers ?? a.labor!.employed) * 0.15
   a.labor!.incomeTax = a.labor!.payroll * 0.2
   a.basicCoverage = 1
@@ -162,7 +162,7 @@ function shortage() {
   a.stock.water = 0
   // No open positions, but the host can provide safe accommodation.
   b.labor!.unemployment = 0.45
-  b.labor!.vacancyRate = 0
+  b.labor!.staffingGapRate = 0
   b.basicCoverage = 1
   b.stock.water = b.reserves.water
   b.stock.food = b.reserves.food

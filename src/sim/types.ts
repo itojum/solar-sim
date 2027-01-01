@@ -285,6 +285,9 @@ export type Base = {
     automation: number
     unemployed: number
     unemployment: number
+    // Production, training and migration use the physical shortfall.
+    staffingGapRate?: number
+    // Unfilled posts supported by recurring payroll at the latest close.
     vacancyRate?: number
   }
   businesses?: Record<string, Business>

@@ -613,7 +613,7 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   // mismatch. Use the portion of slack not covered by open positions.
   // Offers cannot all be matched this month. Use a saturating transition
   // rate so that a severe recession still triggers broad work sharing.
-  const vacanciesNow = prev?.vacancyRate ?? 0
+  const vacanciesNow = prev?.staffingGapRate ?? 0
   const matchable = (0.03 * vacanciesNow) / (0.05 + vacanciesNow)
   const slack = limits(
     ((prev?.unemployment ?? 0) - 0.04 - matchable) / 0.18,
@@ -1268,7 +1268,7 @@ function settleOffers(
   b.labor = {
     switches,
     searching,
-    vacancyRate: openings ? missing / openings : 0,
+    staffingGapRate: openings ? missing / openings : 0,
     contractedWorkers: employed,
     paidWorkers: employed,
     force,

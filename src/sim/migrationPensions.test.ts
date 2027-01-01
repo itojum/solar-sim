@@ -17,10 +17,10 @@ it('keeps legacy pension keys lazy and ordered during ground migration', ({
     if (site !== a && site !== b && site.kind === 'city') site.blockade = 'f3'
   w.relations[relationKey(a.ownerId, b.ownerId)] = 70
   a.labor!.unemployment = 0.35
-  a.labor!.vacancyRate = 0
+  a.labor!.staffingGapRate = 0
   a.unrest = 85
   b.labor!.unemployment = 0
-  b.labor!.vacancyRate = 0.12
+  b.labor!.staffingGapRate = 0.12
   b.unrest = 0
   census(a)
   census(b)

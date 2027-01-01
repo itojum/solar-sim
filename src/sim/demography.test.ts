@@ -196,7 +196,7 @@ it('uses local medicine and penalizes radiation, damage and poor nutrition', () 
 
 it('expands senior labour supply gradually only as healthy life and hiring opportunities allow', () => {
   const city = createWorld(2026).bases.b0
-  const assess = (healthyLife: number, vacancyRate: number) => {
+  const assess = (healthyLife: number, staffingGapRate: number) => {
     const b = structuredClone(city)
     b.labor = {
       force: 1000,
@@ -207,7 +207,7 @@ it('expands senior labour supply gradually only as healthy life and hiring oppor
       unemployment: 0,
       incomeTax: 0,
       automation: 1,
-      vacancyRate,
+      staffingGapRate,
     }
     const d = census(b)
     d.healthyLife = healthyLife

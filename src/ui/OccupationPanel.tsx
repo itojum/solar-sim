@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { occupations, schooling, type OccupationBook } from '../sim/occupations'
+import { occupations, schooling, vacancyRate, type OccupationBook } from '../sim/occupations'
 import type { Base } from '../sim/types'
 import type { Sample } from '../worker/types'
 import { headcount, creditAmount, percentPoints } from './credits'
@@ -33,10 +33,20 @@ export function OccupationPanel({
     gap: sum('mismatch', i),
   }))
   const total = jobs.reduce((n, r) => n + r.n, 0)
+  const filled = total - jobs[0].n // Subsistence farmers have no employer.
+  const vacant = jobs.reduce((n, r) => n + r.open, 0)
+  const positions = books.reduce((n, o) => n + o.positions, 0)
+  const gap = books.reduce((n, o) => n + o.staffingGap, 0)
   return (
     <Part name="職業・教育">
       <div className="householdPanel">
         <strong>職業別の雇用　直近決算</strong>
+        <div>
+          欠員率 <b>{percentPoints(filled + vacant ? 100 * vacancyRate(filled, vacant) : null)}</b>
+          （欠員 {headcount(vacant)}）　操業上の不足率{' '}
+          <b>{percentPoints(positions ? (100 * gap) / positions : null)}</b>
+          （不足 {headcount(gap)}）
+        </div>
         <div className="houseScroll">
           <table>
             <thead>
@@ -66,7 +76,8 @@ export function OccupationPanel({
           </table>
         </div>
         <Note>
-          施設ごとの職務構成から人数を推定。欠員は募集枠の不足人数、資格不足は在籍者のうち技術要件で稼働できない人数です。前職別の求職者は職種ごとの純減から推定し、初職希望者などは含みません。公務員と軍人は公費で賄う業務への兼務分を振り分けています。
+          欠員は採用残枠のうち、直近の利益と利益傾向から月給を継続して賄えると見込む人数です。滞納中の職場を除き、大学・研究所は予算内の枠を使います。欠員率の分母は自給農民を除く就業者と欠員の合計です。
+          操業上の不足率は、各職場で必要人数に届かない人数の合計を必要人数の合計で割った値です。欠員を含むため両者は足しません。資格不足は在籍者のうち技術要件で稼働できない人数です。前職別の求職者は職種ごとの純減から推定し、初職希望者などは含みません。公務員と軍人は公費で賄う業務への兼務分を振り分けています。
         </Note>
         <strong>労働力人口の教育区分</strong>
         <div className="houseScroll">

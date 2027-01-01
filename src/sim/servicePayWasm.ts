@@ -49,7 +49,7 @@ function write(
         b?.incomeRate ?? incomeRate,
         (b && w?.factions[b.ownerId]?.budget?.finance?.inflation) ?? 0.02,
         labor?.unemployment ?? 0.05,
-        labor?.vacancyRate ?? 0,
+        labor?.staffingGapRate ?? 0,
         b?.welfare ?? 0.8,
         mode,
       ],

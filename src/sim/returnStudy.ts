@@ -53,7 +53,7 @@ export function withdrawal(w: World, b: Base, study: ReturnStudy) {
     b.stock.water <= 0 || b.stock.food + (b.plant?.stock[31] ?? 0) <= 0
   const power = b.stock.energy <= 0
   const damage = b.damage >= 0.62
-  const staffing = !!b.labor?.force && (b.labor.vacancyRate ?? 0) > 0.15
+  const staffing = !!b.labor?.force && (b.labor.staffingGapRate ?? 0) > 0.15
   if (power) r.power++
   if (supplies) r.supplies++
   if (damage) r.damage++

@@ -118,7 +118,7 @@ it('posts payroll taxes once per owner and records historical employment', () =>
 
 it('shares local automation gains more strongly when workers can switch jobs', () => {
   const city = createWorld(2026).bases.b0
-  const offer = (level: number, unemployment: number, vacancyRate: number) => {
+  const offer = (level: number, unemployment: number, staffingGapRate: number) => {
     const b = structuredClone(city)
     // Only water treatment uses the upgraded equipment. Observe an unrelated
     // employer to exclude the plant's own productivity and staffing changes.
@@ -126,7 +126,7 @@ it('shares local automation gains more strongly when workers can switch jobs', (
     b.businesses!.浄水施設.workers = 100
     b.equipment!.浄水施設.levels.automation = level
     b.labor!.unemployment = unemployment
-    b.labor!.vacancyRate = vacancyRate
+    b.labor!.staffingGapRate = staffingGapRate
     const job = b.businesses!.農場
     job.wage = 0
     recruit(b, 1)

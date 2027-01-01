@@ -56,7 +56,7 @@ it('keeps the ranked queue across purchases, credit, new investors and commissio
   const { w, b } = setup()
   b.externalCapital = 170
   b.labor!.unemployment = 0.01
-  b.labor!.vacancyRate = 0.08
+  b.labor!.staffingGapRate = 0.08
   expect(compare(w)).toBe(3)
   expect(b.factoryProjects).toEqual([])
   expect(b.factories![0]).toBe(kiln)

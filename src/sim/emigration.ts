@@ -68,7 +68,7 @@ export function yearlyIntake(
   const l = b.labor
   return (
     b.population *
-    (0.01 + Math.min(0.08, 0.5 * (l?.vacancyRate ?? 0)) + 0.02 * invitation) *
+    (0.01 + Math.min(0.08, 0.5 * (l?.staffingGapRate ?? 0)) + 0.02 * invitation) *
     clamp(1 - 4 * (l?.unemployment ?? 0), 1)
   )
 }

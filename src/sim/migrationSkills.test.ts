@@ -17,10 +17,10 @@ it('reallocates specialists and opens an academy with the incoming qualification
   census(a).trend = [1]
   census(b)
   a.labor!.unemployment = 0.35
-  a.labor!.vacancyRate = 0
+  a.labor!.staffingGapRate = 0
   a.unrest = 85
   b.labor!.unemployment = 0
-  b.labor!.vacancyRate = 0.12
+  b.labor!.staffingGapRate = 0.12
   b.unrest = 0
   b.academy = undefined
   const academy = a.academy!

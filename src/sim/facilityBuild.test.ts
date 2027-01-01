@@ -35,7 +35,7 @@ function site(target: number) {
       force: 1000,
       reference: 0.3,
       unemployment: 0.005,
-      vacancyRate: 0.04,
+      staffingGapRate: 0.04,
     },
     infrastructure: { coverage: 0.82 },
     externalCapital: 100,

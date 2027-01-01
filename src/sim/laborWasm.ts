@@ -211,7 +211,7 @@ export function settleMarket(
   b.labor = {
     switches: out[0],
     searching: out[1],
-    vacancyRate: out[2],
+    staffingGapRate: out[2],
     contractedWorkers: out[3],
     paidWorkers: out[3],
     force: rows[0],
@@ -422,7 +422,7 @@ export function reservation(
     b.households?.spillover ?? 0,
     l?.force ?? 0,
     l?.unemployment ?? 0,
-    l?.vacancyRate ?? 0,
+    l?.staffingGapRate ?? 0,
     Number(!!b.institutions?.safety),
     Number(!!b.institutions?.autonomy),
     efficiencyGrade(automation),

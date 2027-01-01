@@ -49,7 +49,7 @@ function setup() {
   for (const g of host.households.groups) g.savings = 0
   host.labor = {
     ...structuredClone(home.labor!),
-    vacancyRate: 0.2,
+    staffingGapRate: 0.2,
     unemployment: 0,
   }
   host.businesses = {

@@ -708,6 +708,13 @@ export function layOutWorld(w: World) {
     relay<SavedService>(b.serviceMarket, restoreService)
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)
+    // Legacy saves called the production shortfall vacancyRate. Preserve
+    // that signal without replaying jobseeker flows or changing payroll.
+    if (b.labor && b.labor.staffingGapRate == null && b.labor.vacancyRate != null) {
+      b.labor.staffingGapRate = b.labor.vacancyRate
+      delete b.labor.vacancyRate
+    }
     if (!b.occupations && b.labor) closeOccupations(b)
+    else if (b.occupations && b.occupations.positions == null) closeOccupations(b, true)
   }
 }

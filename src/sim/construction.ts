@@ -5,7 +5,7 @@ import type { Base } from './types'
 export function tightness(l: Base['labor']) {
   if (!l?.force) return 0
   const scarcity = Math.max(0, 1 - l.unemployment / 0.02)
-  return scarcity * (0.3 + 0.7 * Math.min(1, (l.vacancyRate ?? 0) / 0.15))
+  return scarcity * (0.3 + 0.7 * Math.min(1, (l.staffingGapRate ?? 0) / 0.15))
 }
 
 // Imported engineering and equipment expand local contracting capacity.

@@ -15,7 +15,7 @@ it('raises wage offers under sustained hiring pressure and slows a fully staffed
   b.infrastructure!.coverage = 1
   recruit(b, 1)
   b.labor!.unemployment = 0
-  b.labor!.vacancyRate = 0.18
+  b.labor!.staffingGapRate = 0.18
   const slack = structuredClone(b)
   slack.labor!.unemployment = 0.08
   expect(workRate(b)).toBeCloseTo(0.6)
@@ -32,7 +32,7 @@ it('spends materials only for actual progress, including the last partial instal
   const b = found(w, f, 'colony', 'mars', '整備港', 10000)
   recruit(b, 1)
   b.labor!.unemployment = 0
-  b.labor!.vacancyRate = 0.15
+  b.labor!.staffingGapRate = 0.15
   const quote = nextInvestment(b, f)!
   supplySite(b)
   const shelf = 2000

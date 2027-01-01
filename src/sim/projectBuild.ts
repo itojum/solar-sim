@@ -94,7 +94,7 @@ export function projectBuild(w: World, sites: Base[]) {
       +!!b.construction,
       l?.force ?? 0,
       l?.unemployment ?? 0,
-      l?.vacancyRate ?? 0,
+      l?.staffingGapRate ?? 0,
       l?.reference ?? 0.15,
       b.externalCapital ?? 0,
       b.infrastructure?.coverage ?? 1,

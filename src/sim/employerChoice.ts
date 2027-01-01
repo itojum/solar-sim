@@ -8,7 +8,7 @@ const unit = (x: number) => Math.min(1, Math.max(0, x))
 export function applicantMix(w: World, b: Base, x: Business) {
   const inflation = w.factions[b.ownerId]?.budget?.finance?.inflation ?? 0.02
   const stress = unit(((b.labor?.unemployment ?? 0.05) - 0.05) / 0.15)
-  const expansion = unit(((b.labor?.vacancyRate ?? 0) - 0.05) / 0.15)
+  const expansion = unit(((b.labor?.staffingGapRate ?? 0) - 0.05) / 0.15)
   const comfort = unit(((b.welfare ?? 0.8) - 0.8) / 0.2)
   return [
     35 + 15 * unit((inflation - 0.02) / 0.1) + 5 * expansion,

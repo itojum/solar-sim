@@ -73,7 +73,7 @@ export function census(b: Base): Demography {
 function reviewParticipation(b: Base, d: Demography) {
   const l = b.labor
   const shortage = l?.force
-    ? clamp(((l.vacancyRate ?? 0) - l.unemployment) / 0.16, 1)
+    ? clamp(((l.staffingGapRate ?? 0) - l.unemployment) / 0.16, 1)
     : 0
   // Change admission and retirement decisions more slowly than monthly bids.
   const pressure = d.laborPressure ?? 0
@@ -339,7 +339,7 @@ export function closeDemography(sites: Base[], study?: AutonomyStudy) {
       d.prosperity ?? -1,
       d.stress,
       d.strain ?? d.stress,
-      l?.force ? (l.vacancyRate ?? 0) : 0,
+      l?.force ? (l.staffingGapRate ?? 0) : 0,
       l?.force ? l.unemployment : 0,
       d.laborPressure ?? 0,
       d.healthyLife ?? 65,

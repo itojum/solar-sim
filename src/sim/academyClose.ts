@@ -71,7 +71,7 @@ export function academyClose(w: World, sites: Base[]) {
       l?.paidWorkers ?? l?.employed ?? 0,
       l?.payroll ?? 0,
       l?.unemployment ?? 0,
-      l?.vacancyRate ?? 0,
+      l?.staffingGapRate ?? 0,
       l?.force ?? 0,
       p.stock[2],
       p.price[2],

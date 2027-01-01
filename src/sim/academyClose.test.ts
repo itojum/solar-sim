@@ -42,7 +42,7 @@ function campus(b: Base) {
     force: 30000,
     payroll: 2500,
     unemployment: 0.1,
-    vacancyRate: 0.07,
+    staffingGapRate: 0.07,
   })
   const p = b.plant!
   b.damage = 0

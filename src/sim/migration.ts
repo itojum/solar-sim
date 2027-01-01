@@ -43,7 +43,7 @@ export function appeal(b: Base, room: number, terms = opportunities(b)) {
     30 * (b.housing?.burden ?? 0) +
     terms.wages +
     12 * clamp(room * 4, 1) +
-    25 * clamp((l?.vacancyRate ?? 0) * 6, 1) -
+    25 * clamp((l?.staffingGapRate ?? 0) * 6, 1) -
     44 * (l?.unemployment ?? 0) -
     0.34 * b.unrest -
     12 * (households?.poverty ?? 0) -
@@ -69,7 +69,7 @@ function profile(w: World, b: Base) {
     0,
     Math.floor(housing - b.population - (b.visitors ?? 0)),
   )
-  const vacancy = b.labor?.vacancyRate ?? 0
+  const vacancy = b.labor?.staffingGapRate ?? 0
   const unemp = b.labor?.unemployment ?? 0
   const distress = clamp(
     Math.max(
@@ -124,8 +124,8 @@ function reason(source: Site, target: Site, hiring: number) {
   const living = target.terms.living - source.terms.living
   const jobs =
     25 *
-      (clamp((target.b.labor?.vacancyRate ?? 0) * 6, 1) -
-        clamp((source.b.labor?.vacancyRate ?? 0) * 6, 1)) +
+      (clamp((target.b.labor?.staffingGapRate ?? 0) * 6, 1) -
+        clamp((source.b.labor?.staffingGapRate ?? 0) * 6, 1)) +
     44 *
       ((source.b.labor?.unemployment ?? 0) -
         (target.b.labor?.unemployment ?? 0))
@@ -137,7 +137,7 @@ function reason(source: Site, target: Site, hiring: number) {
     (target.b.labor?.unemployment ?? 0) + 0.03
   )
     return '雇用環境の差'
-  return (target.b.labor?.vacancyRate ?? 0) > 0.04
+  return (target.b.labor?.staffingGapRate ?? 0) > 0.04
     ? '求人の多さ'
     : '生活・居住条件の差'
 }
@@ -398,7 +398,7 @@ function migrateLedger(
         row[i++] = b.population
         row[i++] = usableCapacity(b, w.factions[b.ownerId])
         row[i++] = b.visitors ?? 0
-        row[i++] = b.labor?.vacancyRate ?? 0
+        row[i++] = b.labor?.staffingGapRate ?? 0
         row[i++] = b.labor?.unemployment ?? 0
         row[i++] = b.unrest
         row[i++] = b.households?.hardship ?? 0

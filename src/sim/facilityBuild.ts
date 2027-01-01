@@ -31,7 +31,7 @@ export function facilityBuild(
     Number(!!b.factoryProjects?.some((project) => project.name === kiln)),
     labor?.force ?? 0,
     labor?.unemployment ?? 0,
-    labor?.vacancyRate ?? 0,
+    labor?.staffingGapRate ?? 0,
     labor?.reference ?? 0.15,
     b.externalCapital ?? 0,
     b.infrastructure?.coverage ?? 1,

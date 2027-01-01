@@ -71,3 +71,59 @@ it('loses schooling through unserved entering cohorts, not on the whole workforc
   schoolYear(b)
   expect(o.secondary).toBe(before)
 })
+
+it('counts only sustainable vacancies within the remaining hiring plan', () => {
+  const b = createWorld(2026).bases.b0
+  const x = b.businesses!.農場
+  b.businesses = { 農場: x }
+  Object.assign(x, {
+    state: '稼働', workers: 90, openings: 150, wage: 10,
+    reserves: 100000, profit: 150, earningsTrend: 109, arrears: 0,
+    laborPlan: { remaining: 30, hourly: 0.25, wageDay: 0, hiringDay: 0 },
+  })
+  const count = () => {
+    closeOccupations(b)
+    return sum(b.occupations!.vacancies)
+  }
+  expect(count()).toBe(10)
+  expect(b.labor!.vacancyRate).toBe(0.1)
+  expect(b.occupations!.staffingGap).toBe(60)
+  expect(b.occupations!.positions).toBe(150)
+  x.profit = 50
+  expect(count()).toBe(5)
+  x.laborPlan!.remaining = 3
+  expect(count()).toBe(3)
+  x.arrears = 1
+  expect(count()).toBe(0)
+  x.arrears = 0
+  x.profit = -1
+  expect(count()).toBe(0)
+  expect(x.openings).toBe(150)
+  expect(x.reserves).toBe(100000)
+  expect(x.laborPlan!.remaining).toBe(3)
+})
+
+it('migrates the old staffing signal without repeating jobseeker flows', () => {
+  const w = createWorld(0)
+  for (let i = 0; i < 30; i++) step(w)
+  const restored = JSON.parse(JSON.stringify(w)) as typeof w
+  const b = restored.bases.b0
+  const l = b.labor!
+  l.vacancyRate = l.staffingGapRate
+  delete l.staffingGapRate
+  const o = b.occupations!
+  Reflect.deleteProperty(o, 'positions')
+  Reflect.deleteProperty(o, 'staffingGap')
+  o.vacancies.fill(0)
+  layOutWorld(restored)
+  expect(restored.bases.b0.labor).toEqual(w.bases.b0.labor)
+  expect(restored.bases.b0.occupations).toEqual(w.bases.b0.occupations)
+  for (let i = 0; i < 30; i++) {
+    step(w)
+    step(restored)
+  }
+  for (const f of Object.values(w.factions)) {
+    expect(restored.factions[f.id].accounts?.gdp).toBe(f.accounts?.gdp)
+    expect(restored.factions[f.id].accounts?.real).toBe(f.accounts?.real)
+  }
+})

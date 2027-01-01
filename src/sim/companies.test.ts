@@ -575,7 +575,7 @@ it('changes relative applicant counts with local conditions and excludes arrears
   const normal = applicantMix(w, b, x)
   expect(normal.slice(1)).toEqual([25, 15, 10, 15])
   b.labor.unemployment = 0.2
-  b.labor.vacancyRate = 0.2
+  b.labor.staffingGapRate = 0.2
   b.welfare = 1
   x.hours = 44
   x.arrears = 1

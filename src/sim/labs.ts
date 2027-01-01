@@ -234,7 +234,7 @@ export function apprenticeships(b: Base) {
   if (!a || !l || !b.stock.energy || !l.employed || !l.payroll) return
   const active =
     Math.min(l.employed, l.paidWorkers ?? l.employed) * (1 - b.damage)
-  const gaps = Math.min(l.unemployment, l.vacancyRate ?? 0)
+  const gaps = Math.min(l.unemployment, l.staffingGapRate ?? 0)
   const intensity = ((1 + 4 * gaps) * active) / Math.max(1, l.force)
   const mentors = Math.min(a.engineers, active)
   const technicians = Math.min(a.skilled + mentors, active)
