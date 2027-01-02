@@ -1,3 +1,4 @@
+import { census } from './bench-census.mjs'
 import { closingPlugin, closingProfile, closingReport } from './bench-closings.mjs'
 import { departureOverlap, overlapReport } from './bench-overlap.mjs'
 import { benchPlugin, readSave, restore, scanCounts, scanReport } from './bench-save.mjs'
@@ -132,9 +133,14 @@ async function measure(bundle) {
       },
     }
     const overlap = scans ? departureOverlap() : undefined
+    const timeline = !input && !scans && days >= 3652 ? [census(world, startDay)] : undefined
+    const afterDay = timeline ? w => {
+      const elapsed = w.day - startDay
+      if (elapsed === days || elapsed % 3600 === 0) timeline.push(census(w, startDay))
+    } : overlap?.observe
     const timing = await measureMonthly(sim, bundle, world, days, route, observe,
       (controller) => { lateStep = progression(world, controller, days) },
-      { offset, warmDays, afterDay: overlap?.observe, reset: scans ? () => {
+      { offset, warmDays, afterDay, reset: scans ? () => {
         globalThis.__benchScans = scanCounts()
         globalThis.__benchClosing = closingProfile()
       } : undefined })
@@ -142,7 +148,7 @@ async function measure(bundle) {
     if (scans) globalThis.__benchClosing = undefined
     const snapshotWorld = saved()
     process.send({
-      samples,
+      samples, timeline,
       outcomes: outcomes ? companyOutcomes(world, startDay) : undefined,
       peakRssKiB: process.resourceUsage().maxRSS,
       single: sim.single,
