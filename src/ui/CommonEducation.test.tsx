@@ -15,6 +15,10 @@ it('25か国に限り対象国の共通教育の開始・停止を選べる', ()
   expect(render()).not.toContain('共通教育')
   w.scenario = 'countries'
   expect(render()).toContain('共通教育を開始')
+  expect(render()).toContain('自律導入を拒否')
+  w.educationOptOut = { f: true }
+  expect(render()).toContain('国の判断に戻す')
+  delete w.educationOptOut
   w.commonEducation = { f: { started: 0 } }
   expect(render()).toContain('共通教育を停止')
   expect(render()).toContain('共通教育を実施中')

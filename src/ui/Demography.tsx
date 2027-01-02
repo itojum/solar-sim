@@ -294,6 +294,7 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
       </p>
       {w.scenario === 'countries' && (
         <CultureTree
+          derived={w.culturalEvolution?.nodes}
           sites={bases.flatMap((b) =>
             b.status !== 'abandoned' && b.cultures ? [b.cultures.people] : [],
           )}

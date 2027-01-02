@@ -11,6 +11,7 @@
 - [締めた期の取引表を連続した配列で読む](trade-rows.md)
 - [地球25か国を既定の開始条件にする](earth-default.md)
 - [遠征による外交事件、地域の関心と通商優遇の停止](earth-incidents.md)
+- [共通教育の自律導入と植民地での文化の成立](earth-evolution.md)
 - [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
 
 - [日次進行と決算の計測範囲](earth-day-profile.md)

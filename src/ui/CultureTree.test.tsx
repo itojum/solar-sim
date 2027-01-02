@@ -22,3 +22,26 @@ it('居住者を一度だけ数え、文化ごとに直接所属と子文化を�
 it('空の台帳では系譜を非表示にする', () => {
   expect(renderToStaticMarkup(<CultureTree sites={[{}]} />)).toBe('')
 })
+
+it('新しく成立した文化とその親を表示する', () => {
+  const html = renderToStaticMarkup(
+    <CultureTree
+      sites={[{ 'local-0': 10 }]}
+      derived={[
+        {
+          id: 'local-0',
+          name: '丘陵系',
+          reason: 'branch',
+          parent: 'american',
+          distance: 5,
+          origin: 'b',
+          day: 10,
+          sources: { american: 1000 },
+        },
+      ]}
+    />,
+  )
+  expect(html).toContain('丘陵系')
+  expect(html).toContain('親まで5')
+  expect(html).toContain('アメリカ')
+})
