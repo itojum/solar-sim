@@ -1,6 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { goodsJobs } from './goodsPayWasm'
 import { invalidateWorkplaces } from './workplaces'
 import { clearGoodsClaims } from './servicePlots'
 import { settleGoods } from './goodsPayroll'
@@ -207,22 +205,6 @@ export function settleBusiness(
     x.reason = decisionReason(action, x.reason)
     x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
   }
-  if (pending && engine?.world)
-    goodsJobs.set(finish, {
-      b,
-      x,
-      name,
-      collected: sales?.collected,
-      factory: {
-        overhead: unit,
-        opportunity,
-        protectedOrder,
-        wanted,
-        yard: !sales,
-        hearing,
-        quote,
-      },
-    })
   if (pending) pending.push(finish)
   else finish()
   return x

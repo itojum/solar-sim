@@ -169,44 +169,12 @@ it('finances construction and payroll from private capital without a treasury su
   )
 })
 
-it('matches Wasm thermal bids, metered service and withdrawal over monthly closings', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const w = ready()
-  const reference = structuredClone(w)
-  function operate(world: World) {
-    planColonies(world)
-    for (let i = 0; i < 12; i++) month(world)
-    world.bases.b0.businesses!.太陽光パネル群.state = '閉鎖'
-    for (let i = 0; i < 10; i++) month(world)
-  }
-  operate(reference)
-  const wasm = testEngine()
-  setEngine(wasm)
-  onTestFinished(() => setEngine(undefined))
-  operate(w)
-  expect(wasm.world!.counts[89]).toBeGreaterThan(0)
-  expect(wasm.world!.counts[90]).toBeGreaterThan(0)
-  expect(w.orbitalDepots).toEqual(reference.orbitalDepots)
-  expect(w.bases.b0.orbitalLink).toEqual(reference.bases.b0.orbitalLink)
-  expect(w.bases.b0.stock).toEqual(reference.bases.b0.stock)
-  expect(w.bases.b0.businesses).toEqual(reference.bases.b0.businesses)
-})
-
-it('matches Wasm private and mixed subscriptions including tied firms and public fallback', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('settles private and mixed subscriptions including tied firms and public fallback', async () => {
   const probe = ready()
   probe.companies = { co0: investor(probe, 'co0') }
   planColonies(probe)
   const total = probe.companies.co0.invested
   expect(total).toBeGreaterThan(0)
-  const wasm = testEngine()
-  onTestFinished(() => setEngine(undefined))
   for (const mode of ['mixed', 'private', 'disabled', 'short', 'closed']) {
     const w = ready(),
       p = w.bases.b0
@@ -225,9 +193,7 @@ it('matches Wasm private and mixed subscriptions including tied firms and public
     if (mode === 'disabled') w.orbitCompanies = false
     const reference = structuredClone(w)
     planColonies(reference)
-    setEngine(wasm)
     planColonies(w)
-    setEngine(undefined)
     expect(w.orbitalDepots).toEqual(reference.orbitalDepots)
     expect(w.factions[p.ownerId].budget).toEqual(
       reference.factions[p.ownerId].budget,
@@ -245,6 +211,4 @@ it('matches Wasm private and mixed subscriptions including tied firms and public
       })
     if (mode === 'short') expect(w.orbitalDepots).toBeUndefined()
   }
-  expect(wasm.world!.counts[205]).toBe(5)
-  expect(wasm.world!.counts[206]).toBe(5)
 })

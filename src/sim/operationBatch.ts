@@ -61,14 +61,15 @@ export function resumeBatch(b: Base, day: number, plan: OperationBatch) {
     day - g.lastDistance >= 30 ||
     Math.abs(b.energyDelta - plan.light) > b.normalEnergy * 0.08 ||
     Math.abs(b.foodDelta - plan.food) > b.normalFood * 0.08 ||
-    g.nuclear < reactorFuel(b, g) ||
     s.water < g.feed + 0.04 * b.reserves.water ||
     s.fuel < g.fuel + 0.1 * b.reserves.fuel
   )
     return false
+  const rods = reactorFuel(b, g)
+  if (g.nuclear < rods) return false
   s.water -= g.feed
   s.fuel -= g.fuel
-  g.nuclear -= reactorFuel(b, g)
+  g.nuclear -= rods
   const c = b.cycles
   if (c) {
     s.energy -= c.powerInput

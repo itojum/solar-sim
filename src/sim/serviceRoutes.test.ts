@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import * as orbit from '../orbit/kepler'
 import { createWorld } from './index'
-import { remoteRate, serviceRoutes, withServiceRoutes } from './serviceRoutes'
+import { remoteRate, withServiceRoutes } from './serviceRoutes'
 
 it('shares body positions and two-way delays for one clearing only', ({ onTestFinished }) => {
   const w = createWorld(2026)
@@ -22,8 +22,6 @@ it('shares body positions and two-way delays for one clearing only', ({ onTestFi
     expect(remoteRate(earth, mars, day)).toBe(earthMars)
     expect(remoteRate(mars, second, day)).toBe(earthMars)
     expect(remoteRate(moon, mars, day)).toBe(moonMars)
-    // The Wasm table also needs the Moon-Earth link, but no new body.
-    serviceRoutes([moon, mars, second], w)
     expect(lookup).toHaveBeenCalledTimes(3)
     expect(remoteRate(earth, mars, day + 30)).toBe(later)
     expect(lookup).toHaveBeenCalledTimes(5)

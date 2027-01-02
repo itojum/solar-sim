@@ -65,13 +65,12 @@ export function produceGrade(
   i: number,
   made: number,
   line?: ProductionLine,
-  held = p.stock[i],
 ) {
   if (i < 15) return
   const q = grade(b, i, line) * (i === 24 && p.glassBoards ? substrateGrade : 1)
   if (q !== 1 || p.outputGrade)
     (p.outputGrade ??= Array(p.stock.length).fill(1))[i] = q
-  blend(p, i, held, made, q)
+  blend(p, i, p.stock[i], made, q)
 }
 
 // Capture before trade so today's purchases cannot revalue yesterday's inputs.

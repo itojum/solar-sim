@@ -8,6 +8,7 @@ import {
   careers,
   claimBooks,
   earnYears,
+  postCareer,
   pensionClaim,
   settlePensions,
   boardPension,
@@ -112,4 +113,27 @@ it('credits the earmarked transfer only once when a household opens', () => {
   const h = openResidents(b)!
   expect(h.groups.reduce((s, g) => s + g.benefits, 0)).toBeCloseTo(expected, 4)
   expect(openResidents(b)!.groups.reduce((s, g) => s + g.benefits, 0)).toBe(0)
+})
+
+it('credits work locally in the same order as a single-payer pension transfer', () => {
+  const b = coldWorld(2026).bases.b0
+  const d = b.demography!
+  for (const share of [0, 1e-13, 0.2, 0.9, 1]) {
+    d.pensionOrigins = { f2: 0.7, old: 1e-15, f1: 0.3 }
+    for (let i = 0; i < 2; i++) {
+      const expected: Record<string, number> = { ...d.pensionOrigins }
+      if (share && expected[b.ownerId] !== 1) {
+        for (const key in expected) expected[key] *= 1 - share
+        expected[b.ownerId] = (expected[b.ownerId] ?? 0) + share
+        let sum = 0
+        for (const key in expected) {
+          if (expected[key] < 1e-12) delete expected[key]
+          else sum += expected[key]
+        }
+        for (const key in expected) expected[key] /= sum
+      }
+      postCareer(b, d, share)
+      expect(JSON.stringify(d.pensionOrigins)).toBe(JSON.stringify(expected))
+    }
+  }
 })

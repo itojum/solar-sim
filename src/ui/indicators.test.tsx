@@ -8,7 +8,7 @@ import { Accounts } from './Accounts'
 import { WorldStats } from './WorldStats'
 
 function ledger(average = true): Save {
-  const world = createWorld(63),
+  const world = createWorld(17),
     series: Sample[] = []
   world.accountsDay = START_DAY + 24 * 30
   world.day = world.accountsDay + 24

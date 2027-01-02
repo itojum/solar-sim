@@ -1,5 +1,4 @@
 import { loanBalance, setLoanBalance } from './loanLedger'
-import type { prepareRepayments } from './creditWasm'
 import type { World, Base, Business } from './types'
 import type { Bank } from './credit'
 import type { Lot, Workshop } from './plots'
@@ -46,7 +45,6 @@ export function serviceOperator(
   w: World,
   bank: Bank,
   loan: Loan,
-  payments?: ReturnType<typeof prepareRepayments>,
 ) {
   const id = loan.operator!
   const b = w.bases[loan.base],
@@ -59,31 +57,16 @@ export function serviceOperator(
     return
   }
   const f = w.companies?.[id.owner]
-  if (payments) {
-    const e = l.employer ?? (!l.owner && p.lots.length === 1 ? x : undefined)
-    const r = payments.facility(
-      loan,
-      e && !e.arrears && !e.wageClaim ? e.reserves - (e.payroll ?? 0) : 0,
-      unencumbered(x, p),
-    )
-    if (e && !e.arrears && !e.wageClaim) postCash(x, -r[1], l)
-    if (f) f.interest = (f.interest ?? 0) + r[2]
-    bank.cash += r[1]
-    setLoanBalance(loan, r[0])
-    loan.overdue = r[4]
-    loan.missed = r[5]
-  } else {
-    const interest = (loanBalance(loan) * loan.rate * 90) / YEAR
-    const due = Math.min(loanBalance(loan), loan.principal / 4 + (loan.overdue ?? 0))
-    const paid = collect(x, p, l, due + interest)
-    const charge = Math.min(paid, interest)
-    const principal = Math.min(due, paid - charge)
-    if (f) f.interest = (f.interest ?? 0) + charge
-    bank.cash += paid
-    setLoanBalance(loan, loanBalance(loan) - principal)
-    loan.overdue = Math.max(0, due - principal)
-    loan.missed = paid + 1e-9 < due + interest ? loan.missed + 1 : 0
-  }
+  const interest = (loanBalance(loan) * loan.rate * 90) / YEAR
+  const due = Math.min(loanBalance(loan), loan.principal / 4 + (loan.overdue ?? 0))
+  const paid = collect(x, p, l, due + interest)
+  const charge = Math.min(paid, interest)
+  const principal = Math.min(due, paid - charge)
+  if (f) f.interest = (f.interest ?? 0) + charge
+  bank.cash += paid
+  setLoanBalance(loan, loanBalance(loan) - principal)
+  loan.overdue = Math.max(0, due - principal)
+  loan.missed = paid + 1e-9 < due + interest ? loan.missed + 1 : 0
   l.operating.balance = loanBalance(loan)
   l.operating.missed = loan.missed
   if (loan.missed >= 4) {

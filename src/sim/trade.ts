@@ -7,6 +7,7 @@ import { fundImport, hold, importRoom } from './importFunds'
 import { released, shipResale, merchantOffer } from './resale'
 import { exportable } from './regionalPolicy'
 import { consign } from './sales'
+import { departureMix } from './origins'
 import { payer, shipGroups, shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
@@ -245,7 +246,7 @@ function quote(
   }
   const { cost } = plan
   if (!canLoad(origin, cargo, cost)) return
-  const projection = tradeQuote(w, origin, route, r, quantity, cost)
+  const projection = tradeQuote(w, origin, route, r, quantity, cost, false)
   projection.cost += plan.crewCr + plan.depotCr
   projection.fuel += plan.depotCr
   projection.wages += plan.crewCr
@@ -270,6 +271,8 @@ function quote(
   // Avoid turning two negative expected margins into a positive geometric mean.
   if (!(projection.net > 0) || locked + projection.cost > credit(w, origin))
     return
+  // Rejected quotations never read the makers of the cargo.
+  projection.origins = departureMix(origin, item)
   const value =
     projection.net /
     (1 + (route.arrive - w.day) / YEAR + 1.8 * (target.institutions?.risk ?? 0))

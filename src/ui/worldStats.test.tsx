@@ -77,7 +77,7 @@ it('calculates growth against a year outside the chart interval and keeps gaps i
   expect(production).toContain('核燃料')
 })
 it('limits the conflict and independence list to the requested years', () => {
-  const world = createWorld(11)
+  const world = createWorld(17)
   world.chronicle.push(
     {
       day: world.day - 800,

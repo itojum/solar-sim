@@ -146,6 +146,12 @@ it('reopens the same ledger and takes balances from the current lots', () => {
   expect(a.plant!.stock[7]).toBe(residentStock)
   b.plant!.stock[7] += 38
   a.merchants = 1200
+  a.supplyOrders = Array(40).fill(0)
+  b.supplyOrders = Array(40).fill(0)
+  a.supplyOrders[15] = 10
+  b.supplyOrders[15] = 3
+  a.plant!.stock[15] = 25
+  b.plant!.stock[15] = 0
   b.damage = 0.2
   a.plant!.consumerBase = 120
   const before = JSON.stringify(w)
@@ -154,6 +160,7 @@ it('reopens the same ledger and takes balances from the current lots', () => {
   expect(next.market.plant).toBe(p)
   expect(next.market.plant!.price).toBe(prices)
   expect(next.market.plant!.plan).toBe(plan)
+  expect(next.market.supplyOrders![15]).toBe(13)
   expect(next).toEqual(openDistrict(sites))
   expect(JSON.stringify(w)).toBe(before)
 })
@@ -202,63 +209,31 @@ it('uses local ore work for each mine and balances shared inputs', () => {
   expect(b.plant!.digging[9]).toBe(2)
 })
 
-it('matches Wasm district distribution of physical lots, basic stores and pilot orders', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('rebuilds only changed factory lists and overwrites empty regional lots', () => {
   const w = coldWorld(2026)
-  const d = openDistrict(surfaceStores(w, 'f0', 'earth'))
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  const sites = [a, b]
+  a.factories = ['製鋼所', 'ガラス工場']
+  b.factories = ['ガラス工場']
+  a.plant!.stock[15] = 0
+  b.plant!.stock[15] = 4
+  a.plant!.unitCost![15] = 7
+  b.plant!.unitCost![15] = 9
+  a.plant!.quality = Array(40).fill(2)
+  b.plant!.quality = Array(40).fill(3)
+  const d = openDistrict(sites, w)
   const p = d.market.plant!
-  p.stock[0] *= 0.1
-  p.unpaid![31] = 123
-  p.inputLots = [1, 2, 3, 15, 2, 7, 15, 7, 9]
-  p.made[15] = p.stock[15] = 24
-  p.plan = p.available = p.forecast = p.made.slice()
-  p.salePrice = Array.from(p.price)
-  d.capacity[15] = 1
-  d.output[0][15] = 0.2
-  d.output[1][15] = 0.8
-  p.pilotOrder = { product: 18, margin: 12, inputs: [[7, 4]] }
-  const reference = structuredClone(d)
-  distributeProduction(reference)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  // Reusing scratch rows must never leak into a short unpaid demand row.
-  e.world!.ledger(122, 560, (rows) => rows.fill(1))
-  distributeProduction(d)
-  expect(e.world!.counts[123]).toBe(1)
-  expect(d.sites.map((b) => b.plant)).toEqual(
-    reference.sites.map((b) => b.plant),
-  )
-  expect(d.sites.map((b) => b.stock)).toEqual(
-    reference.sites.map((b) => b.stock),
-  )
-})
-
-it('opens every connected district in one Wasm call and resets cached quantities', async ({
-  onTestFinished,
-}) => {
-  const { openDistricts } = await import('./regionalProduction')
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const w = coldWorld(2026)
-  const groups = productionAreas(w).filter((s) => s.length > 1)
-  const [a, b] = groups[0]
-  a.plant!.quality = Array(40).fill(1.25)
-  a.plant!.warrant = { owner: a.ownerId, works: 22, arms: 5 }
-  b.plant!.resinDays = 4
-  b.plant!.inquiries = [1, 2, 3]
-  b.plant!.netback = [7, 8, 9]
-  const reference = groups.map((s) => openDistrict(s))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  const first = openDistricts(groups, w)
-  expect([...first.values()]).toEqual(reference)
-  const second = openDistricts(groups, w)
-  expect(second.get(groups[0])).toBe(first.get(groups[0]))
-  expect([...second.values()]).toEqual(reference)
-  expect(e.world!.counts[142]).toBe(2)
+  expect(p.unitCost![15]).toBe(9)
+  expect(p.quality![15]).toBe(3)
+  d.market.factories!.pop()
+  expect(openDistrict(sites, w).market.factories).toEqual(a.factories)
+  b.plant!.stock[15] = 0
+  a.factories[0] = '樹脂工場'
+  const again = openDistrict(sites, w)
+  expect(again.market.factories).toEqual(['樹脂工場', 'ガラス工場'])
+  expect(p.stock[15]).toBe(0)
+  const share = b.population / (a.population + b.population)
+  const weight = a.population / (a.population + b.population) + share
+  expect(p.unitCost![15]).toBe(7 + (9 - 7) * (share / weight))
+  expect(again).toEqual(openDistrict(sites))
 })

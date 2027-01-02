@@ -29,9 +29,10 @@ describe('deterministic history', () => {
     expect(other).toEqual(first)
   })
   it('replays commands across a mid-campaign JSON round trip', () => {
-    const first = createWorld(456)
-    // 開拓の進んだ世界での保存と再開は properties.test.ts で確かめる。
-    advance(first, 1500)
+    const first = createWorld(2026)
+    // 開拓の進んだ世界での保存と再開は properties.test.ts、3年にわたる再開は
+    // longRun.test.ts で確かめる。
+    advance(first, 400)
     const saved: World = JSON.parse(JSON.stringify(first))
     const commands: Command[] = [
       { kind: 'migration', target: 'b0' },
@@ -43,7 +44,7 @@ describe('deterministic history', () => {
     ]
     for (const c of commands) {
       intervene(first, c)
-      advance(first, 120)
+      advance(first, 60)
     }
     for (const c of first.commands) {
       advance(saved, c.day! - saved.day)
