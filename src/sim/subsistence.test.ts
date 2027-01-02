@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
+import { weather } from './weather'
+import { found } from './economy'
 import { YEAR } from './core'
 import { closeAccounts } from './accounts'
 import { closeOccupations } from './occupations'
@@ -165,4 +167,64 @@ it('limits hand collection to unused catchment and local household needs', () =>
   b.kind = 'colony'
   expect(collectedWater(b, 10, 10)).toBe(0)
   expect(b.stock.water).toBe(0)
+})
+
+it('collects only liquid rain after global warming on a Martian surface site', () => {
+  const w = createWorld(168)
+  const b = found(w, w.factions.f0, 'colony', 'mars', '雨水試験', 10000)
+  b.weather.lat = 90
+  b.cooling = 0
+  b.stock.water = 0
+  b.balance.water = -10
+  b.industrialInputs = undefined
+  b.localLimits!.water = 8
+  b.climate = { oxygen: 0.02, nitrogen: 0.08, water: 25000, warming: 0 }
+  weather(b, 344)
+  expect(collectedWater(b, 10, 10)).toBe(0)
+  b.climate.warming = 200
+  weather(b, 344)
+  expect(b.weather.name).toBe('弱い雨')
+  const wet = collectedWater(b, 10, 10)
+  expect(wet).toBeGreaterThan(0)
+  expect(wet).toBeLessThan(3)
+  expect(b.stock.water).toBe(0)
+  b.climate.water = 12000
+  const less = collectedWater(b, 10, 10)
+  expect(less).toBeGreaterThan(0)
+  expect(less).toBeLessThan(wet)
+  b.weather.temp = 50
+  expect(collectedWater(b, 10, 10)).toBe(0)
+  b.weather.temp = 0
+  expect(collectedWater(b, 10, 10)).toBe(0)
+})
+
+it('limits rain-fed plots to wet days and excludes other kinds of rain', () => {
+  const { b, l } = distress()
+  b.kind = 'colony'
+  b.bodyId = 'mars'
+  b.weather.temp = 15
+  b.weather.precipitation = 0.5
+  b.climate = { oxygen: 0.02, nitrogen: 0.08, water: 25000, warming: 200 }
+  b.foodDelta = 0
+  b.balance.water = -10
+  b.industrialInputs = undefined
+  b.localLimits!.water = 8
+  assignPlots(b)
+  expect(l.growers).toBeGreaterThan(0)
+  expect(harvest(b, 10)).toBeGreaterThan(0)
+  b.weather.precipitation = 0
+  expect(harvest(b, 10)).toBe(0)
+  assignPlots(b)
+  expect(l.growers).toBe(0)
+  b.weather.precipitation = 0.5
+  b.kind = 'station'
+  expect(collectedWater(b, 10, 10)).toBe(0)
+  b.kind = 'colony'
+  b.climate = undefined
+  for (const body of ['venus', 'titan', 'europa']) {
+    b.bodyId = body
+    expect(collectedWater(b, 10, 10)).toBe(0)
+    assignPlots(b)
+    expect(l.growers).toBe(0)
+  }
 })
