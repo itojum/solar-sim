@@ -452,7 +452,9 @@ function operatingRestriction(
   if (shop?.state === '休止') return name + 'が休止中'
   const efficiency = laborEfficiency(b, name, line)
   if (!efficiency) return name + 'の操業要員不足'
-  if (i >= firstFactory && (b.damage >= 0.65 || b.stock.energy <= 0))
+  // Surviving machinery already scales capacity by 1 - damage. Only total
+  // destruction or a missing mandatory input stops the line.
+  if (i >= firstFactory && (b.damage >= 1 || b.stock.energy <= 0))
     return '工場の修復・電力供給が必要'
   if (rates)
     rates[i] = !shop
