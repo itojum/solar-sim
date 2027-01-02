@@ -2,12 +2,10 @@ import { START_DAY } from './core'
 import { lifeReserves } from './stability'
 import type { Base } from './types'
 
-// Closings between reviews that only plan ahead or keep a displayed record.
-// Cash, stock and payroll are still settled at every closing.
+// Closings between updates of records that are shown but never read by the
+// simulation. Cash, stock and payroll are still settled at every closing.
 export const reviewMonths = {
-  // Civilian emigrant voyages, outside emergencies.
-  voyages: 2,
-  // The countries that made the goods in store. Shown, never read.
+  // The countries that made the goods in store.
   origins: 3,
 }
 

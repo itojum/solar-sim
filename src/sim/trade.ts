@@ -556,10 +556,9 @@ export function matchExchange(w: World, a: Base) {
 }
 
 export function exchange(w: World, b: Base) {
-  // Stagger spot searches over three periods for cities and four for
-  // colonies. Scheduled sailings still receive a review every period.
+  // Stagger spot searches. Scheduled sailings receive a review every period.
   const period = Math.floor(w.day / 30)
-  if ((period + Number(b.id.slice(1))) % (b.kind === 'city' ? 3 : 4) === 0)
+  if ((period + Number(b.id.slice(1))) % (b.kind === 'city' ? 2 : 3) === 0)
     selectExchange(w, b, true)
 }
 

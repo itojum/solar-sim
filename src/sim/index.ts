@@ -17,7 +17,7 @@ import { reviewContracts } from './companyContracts'
 import { closeCompanies } from './companies'
 import { closeAllPlots } from './closeAllPlots'
 import { baseIndex } from './baseIndex'
-import { reviewCycle, reviewMonths, reviewNow } from './rotation'
+import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
 import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
@@ -348,7 +348,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     expand(w, f, current)
     diplomacy(w, f, current)
     scheduleTravel(w, f, current)
-    emigrate(w, f, current, reviewMonths.voyages)
+    emigrate(w, f, current)
   }
 }
 export { worldProductivity } from './industryProductivity'

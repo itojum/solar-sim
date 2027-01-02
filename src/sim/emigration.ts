@@ -267,10 +267,10 @@ function sail(
 
 // Keep working capital of a quarter of the fleet's value and hand on the
 // rest over a year, to the funds that bought the hulls.
-function distribute(b: Base, x: Line, sailing: number, months: number) {
+function distribute(b: Base, x: Line, sailing: number) {
   let seats = x.seats + sailing
   for (const a of x.away) seats += a.seats
-  const paid = Math.max(0, x.cash - 0.25 * seats * x.berth) * months / 12
+  const paid = Math.max(0, x.cash - 0.25 * seats * x.berth) / 12
   if (!(paid > 0)) return
   x.cash -= paid
   let held = 0
@@ -285,9 +285,7 @@ function distribute(b: Base, x: Line, sailing: number, months: number) {
 }
 
 // Each country freezes admission terms before any of its ports book a voyage.
-// With an interval of several months, only ports on a body with an emergency
-// book in between. Countries that plan on the same day take different months.
-export function emigrate(w: World, f: Faction, homes: Base[], interval = 1) {
+export function emigrate(w: World, f: Faction, homes: Base[]) {
   const ports: Base[] = []
   const hubs = new Map<string, Base>()
   const sending = new Map<string, {
@@ -314,13 +312,6 @@ export function emigrate(w: World, f: Faction, homes: Base[], interval = 1) {
     else sending.set(b.bodyId, { anchor: b, urgent, hosts: [] })
   }
   if (!ports.length) return
-  const serial = Number(f.id.slice(1)) || 0
-  const month = Math.floor((w.day - START_DAY) / 30)
-  const regular = (month + serial + Math.floor(serial / 30)) % interval === 0
-  if (!regular) {
-    pays = false
-    for (const [body, group] of sending) if (!group.urgent) sending.delete(body)
-  }
   const inbound: Record<string, number> = {}
   const sailing: Record<string, number> = {}
   const beds = sending.size || pays ? reservedBeds(w, inbound, sailing) : {}
@@ -363,7 +354,7 @@ export function emigrate(w: World, f: Faction, homes: Base[], interval = 1) {
       x.seats += a.seats
       return false
     })
-    if (regular) distribute(b, x, sailing[b.id] ?? 0, interval)
+    distribute(b, x, sailing[b.id] ?? 0)
     if (b.kind !== 'station' && x.seats >= smallestParty &&
         x.seats > (hubs.get(b.bodyId)?.liners?.seats ?? 0))
       hubs.set(b.bodyId, b)
@@ -371,6 +362,8 @@ export function emigrate(w: World, f: Faction, homes: Base[], interval = 1) {
   if (!sending.size) return
   // Countries already plan on different days. Shift the quarterly boundary
   // for countries sharing that day as well (f0, f30, f60, ...).
+  const serial = Number(f.id.slice(1)) || 0
+  const month = Math.floor((w.day - START_DAY) / 30)
   const quarter = Math.floor((month + (serial + Math.floor(serial / 30)) % 3) / 3)
   const tech = [f.tech.propulsion, f.tech.navigation, f.tech.shipbuilding, f.tech.life].join('/')
   const war = w.wars.some(v => v.attacker === f.id || v.defender === f.id)
