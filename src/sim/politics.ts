@@ -1,3 +1,4 @@
+import { openCampaign, participating } from './warOrders'
 import { agreePeace } from './postwar'
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { baseIndex, invalidateBases } from './baseIndex'
@@ -8,7 +9,7 @@ import { commission, readyDay } from './missionYard'
 import { costForLeg, fundReturn } from './shipCosts'
 import { spendNational } from './national'
 import { dvLimit } from './core'
-import type { Base, Faction, World, Ship } from './types'
+import type { Base, Faction, World, Ship, War } from './types'
 import {
   newFaction,
   roll,
@@ -90,7 +91,7 @@ function canFight(w: World, f: Faction) {
   return (
     !f.mergedInto &&
     f.truce < w.day &&
-    !w.wars.some((x) => x.attacker === f.id || x.defender === f.id)
+    !w.wars.some((x) => participating(x, f.id))
   )
 }
 export function diplomacy(w: World, f: Faction, homes: Base[]) {
@@ -186,7 +187,7 @@ export function declareWar(
   ship.readyDay = ready
   ship.strength = strength
   ship.purpose = cause
-  w.wars.push({
+  const war: War = {
     attacker: f.id,
     defender: defender.id,
     targetId: target.id,
@@ -196,7 +197,9 @@ export function declareWar(
     shipId: ship.id,
     siege: 0,
     cause,
-  })
+  }
+  war.campaign = openCampaign(w, war)
+  w.wars.push(war)
   record(
     w,
     'war',
