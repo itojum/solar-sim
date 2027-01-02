@@ -1,3 +1,5 @@
+import { exportWorld } from './branchLedger'
+import { layOutWorld } from './shapes'
 import { initialCultures } from '../data/cultures'
 import { earthCountries, type EarthArea } from '../data/earthCountries'
 import type { UnionLevel } from '../data/unionClauses'
@@ -599,7 +601,10 @@ export function federate(w: World, u: Union, transferWar?: TransferWar) {
     )
   )
     return false
-  const draft = structuredClone(w)
+  // Worker shops point to a live BranchLedger. Materialize the columns
+  // before cloning so the successor can bind them to its own books.
+  const draft = structuredClone(exportWorld(w))
+  layOutWorld(draft)
   const ledger = draft.unionLedger!
   const origin = ledger.unions.find((x) => x.id === u.id)
   if (
