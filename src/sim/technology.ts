@@ -392,7 +392,7 @@ export function researchCapacity(f: Faction, homes: Base[]) {
     )
       continue
     head += a.force
-    if (!b.stock.energy) continue
+    // The closing already limited these results to the power delivered.
     effective += a.power * (1 + 0.05 * (b.institutions?.ai ?? 0))
     faculty += a.faculty * a.uptime
     spent += a.spent

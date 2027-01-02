@@ -99,20 +99,26 @@ export function externalOffer(
     price < (from.plant?.salePrice?.[item] || from.plant?.price[item] || price)
   )
     return
-  // Outstanding claims are nonnegative. Stop once they consume the
-  // sales limit, keeping ledger order for all positive quotes.
-  const capacity = (to.office?.last?.sales ?? 0) * 0.25
-  if (!(capacity > 0)) return
   const collateral = available(from) * 0.2
   if (!(collateral > 0)) return
+  const limit = Math.min(collateral, salesCredit(w, to))
+  if (limit > 0) return { kind: 'credit', limit }
+}
+
+// Deferred payment the buyer's own sales can still carry, before asking
+// any particular supplier. Outstanding claims are nonnegative. Stop once
+// they consume the limit, keeping ledger order for all positive quotes.
+export function salesCredit(w: World, to: Base) {
+  const capacity = (to.office?.last?.sales ?? 0) * 0.25
+  if (!(capacity > 0)) return 0
   let outstanding = 0
+  const owed = w.external?.debts[to.id]
   if (owed)
     for (const d of owed) {
       outstanding += d.balance
-      if (outstanding >= capacity) return
+      if (outstanding >= capacity) return 0
     }
-  const limit = Math.min(collateral, capacity - outstanding)
-  if (limit > 0) return { kind: 'credit', limit }
+  return capacity - outstanding
 }
 
 // Commit only after the buyer's ordinary cash and bank tranche succeeds.

@@ -1,5 +1,6 @@
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { record } from './core'
+import { packTrade } from './tradeRows'
 import type { TradePeriod } from './dutyPolicy'
 import type { World, Faction, Base } from './types'
 
@@ -93,11 +94,11 @@ function supplierTotals(suppliers: Suppliers) {
   const known = purchases.get(suppliers)
   if (known) return known
   const sums: Purchase[] = []
-  for (const id in suppliers) {
+  const { partners, ends, values } = packTrade(suppliers)
+  for (let j = 0, k = 0; j < partners.length; j++) {
     let value = 0
-    const goods = suppliers[id]
-    for (const item in goods) value += goods[item]
-    sums.push({ id, value })
+    for (; k < ends[j]; k++) value += values[k]
+    sums.push({ id: partners[j], value })
   }
   purchases.set(suppliers, sums)
   return sums

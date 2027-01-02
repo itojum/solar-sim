@@ -13,7 +13,7 @@ import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
 import { numericRow } from './numericRows'
-import { externalOffer, financeDelivery } from './externalCredit'
+import { externalOffer, financeDelivery, salesCredit } from './externalCredit'
 import { exportLimit } from './exportFunds'
 import {
   approvedRoom,
@@ -56,7 +56,7 @@ import { canExport } from './stability'
 import { processRecipe, products, retention } from './products'
 import { loadOwners, landOwners, workshop } from './ownerStock'
 import { consign } from './sales'
-import { routeTariff } from './tariff'
+import { routeTariff, tariffRates } from './tariff'
 import type { World } from './types'
 
 export type GroundFlow = {
@@ -248,6 +248,8 @@ export type Request = LotRow & {
   start: number
   end: number
   next: number
+  // Funding revision at which every remaining quote is unaffordable.
+  idleAt: number
 }
 type Quote = PriceRow & {
   grade?: number
@@ -272,7 +274,7 @@ const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Marginal value of the ingredient in a working line. Production cost already
 // includes the ingredient, other inputs, energy, labour and conversion.
-function handlingCapacity(b: Port) {
+export function handlingCapacity(b: Port) {
   const service = Math.min(
     1,
     Math.max(0, (1 - b.damage) * (b.maintenancePaid ?? 1)),
@@ -285,16 +287,17 @@ function handlingCapacity(b: Port) {
   const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
   const capacity =
     Math.min(service, handling) * Math.max(1, volume, b.population)
-  // Urban crews can meet trucks away from a destroyed terminal.
-  // Remote settlements still require a surviving quay. One worker
-  // handles at most one mass unit over a closing.
-  const manualRoom =
-    b.population >= 80 && !b.blockade &&
-    (b.kind === 'city'
-      ? service < 0.05
-      : service === 0 && b.damage < 0.95)
-      ? Math.min(0.05 * b.population, b.labor?.force ?? b.population)
-      : 0
+  // Crews make up what the terminal falls short of a 5% service, so
+  // total receipts never drop as the terminal deteriorates. Urban crews can
+  // meet trucks away from a destroyed terminal. Remote settlements need the
+  // surviving part of their quay. One worker handles at most one mass unit
+  // over a closing.
+  const manualRoom = b.blockade
+    ? 0
+    : Math.min(
+        Math.max(0, 0.05 - service) * b.population * (b.kind === 'city' ? 1 : 1 - b.damage),
+        b.labor?.force ?? b.population,
+      )
   return { service, capacity, manualRoom }
 }
 
@@ -340,6 +343,7 @@ function quote(
   terms?: Agreement,
   ordinaryOnly = false,
   groups?: ReturnType<typeof groupInputs>,
+  customs?: number,
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -373,7 +377,7 @@ function quote(
       !(terms.unitPrice > floor && terms.unitPrice <= bid))
   )
     return
-  const duty = from.ownerId === to.ownerId ? 0 : routeTariff(w, from, to, i)
+  const duty = customs ?? routeTariff(w, from, to, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   const gross = 1 + duty
   price = agreedPrice(terms, floor, bid / gross)
@@ -407,6 +411,19 @@ type Region = {
   inventory: number
   shared: boolean[]
   inputNeeds?: Float64Array
+  index: number
+  // Tariff rows by exporting region. Every lot of a region has one owner,
+  // so all pairs of sites between two regions share a single rate.
+  customs: (number[] | undefined)[]
+}
+
+function customsDuty(w: World, from: Region, to: Region, item: number) {
+  const seller = from.sites[0].b.ownerId, buyer = to.sites[0].b.ownerId
+  if (seller === buyer) return 0
+  // 戦域の通行制限は国ペアのキャッシュに含めない。
+  if (w.wars.length) return routeTariff(w, from.sites[0].b, to.sites[0].b, item)
+  const rates = (to.customs[from.index] ??= tariffRates(w, seller, buyer))
+  return rates?.[item] ?? routeTariff(w, from.sites[0].b, to.sites[0].b, item)
 }
 
 // The regional stock target already includes every site's share. Applying
@@ -627,6 +644,70 @@ function canBid(head: Request, item: number) {
   return false
 }
 
+// True when no remaining seller could be paid, whatever it offers.
+// Invoices never exceed the bid, so cash covering the whole order at its
+// bid leaves no shortfall for supplemental credit. Without any cash or
+// budget, only the buyer's own credit standing can still fund a lot.
+// Funds change only with a settlement that bumps the funding revision.
+export function unfunded(w: World, head: Request, item: number) {
+  const { revision } = head.depot.funding
+  if (head.idleAt === revision) return true
+  for (let o: Request | undefined = head; o; o = o.nextLot) {
+    const { columns, id, depot } = o
+    const left = columns.left[id]
+    if (!(left > 0)) continue
+    // A closed desk still receives proposals for its entry margin.
+    if (depot.closed) return false
+    if (!depot.eligible) continue
+    const budget = columns.budget[id], held = depot.b.merchants ?? 0
+    if (budget > 0 && held > 0) return false
+    const full = left * o.bid * (1 + 1e-9)
+    if (!(budget > 0) && held >= full) continue
+    if (columns.fundsAt[id] !== revision) {
+      columns.cash[id] = approvedRoom(w, depot.b)
+      columns.fundsAt[id] = revision
+    }
+    const cash = columns.cash[id]
+    if (Math.min(cash, budget) > 0) return false
+    if (!(budget > 0) && cash >= full) continue
+    if (o.resale || held < 0) continue
+    if (item === 3) return false
+    if ((depot.b.businesses?.商社?.arrears ?? 0) > 0) continue
+    if (salesCredit(w, depot.b) > 0) return false
+  }
+  head.idleAt = revision
+  return true
+}
+
+// Spot budgets and credit standing only fall during an auction. Unlike a
+// temporary cash shortage, a later sale by the same port cannot undo this.
+export function excluded(w: World, head: Request, item: number) {
+  for (let o: Request | undefined = head; o; o = o.nextLot) {
+    const { columns, id, depot } = o
+    if (!(columns.left[id] > 0)) continue
+    if (depot.closed) return false
+    if (!depot.eligible) continue
+    if (columns.budget[id] > 0) return false
+    if (o.resale) continue
+    if (item === 3) return false
+    if ((depot.b.businesses?.商社?.arrears ?? 0) > 0) continue
+    if (salesCredit(w, depot.b) > 0) return false
+  }
+  return true
+}
+
+function anyFunded(w: World, orders: Request[], count: number, item: number) {
+  for (let j = 0; j < count; j++)
+    if (orders[j].quantity > 0 && !unfunded(w, orders[j], item)) return true
+  return false
+}
+
+function inspected(head: Supply, phase: Inspection) {
+  for (let lot: Supply | undefined = head; lot; lot = lot.nextLot)
+    if (lot.columns.left[lot.id] > 0 && lot.checked !== phase) return false
+  return true
+}
+
 function checkSupply(
   w: World,
   supply: Supply,
@@ -782,7 +863,9 @@ function allocate(
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
   let active = orders.length
-  while (active) {
+  // Once nobody can pay, no settlement can restore anyone's funds.
+  // The untried quotes would only repeat the same refusals.
+  while (active && anyFunded(w, orders, active, item)) {
     let count = 0
     let next = 0
     for (let j = 0; j < active; j++) {
@@ -808,6 +891,8 @@ function allocate(
       // A clearance may span several origins and destinations. No city
       // inspects the losing countries or rebuilds their price ladders.
       if (!(q.supply.quantity > 0)) continue
+      const idle = unfunded(w, q.order, item)
+      if (idle && inspected(q.supply, phase)) continue
       for (
         let order: Request | undefined = q.order;
         order;
@@ -816,7 +901,7 @@ function allocate(
         if (!(order.columns.left[order.id] > 0)) continue
         // All linked offers have the same country and delivery date.
         // Only a completed sale can change eligibility within this bid.
-        let ready = eligible(order, item, q)
+        let ready = !idle && eligible(order, item, q)
         for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
           if (
             !(lot.columns.left[lot.id] > 0) ||
@@ -870,10 +955,12 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
           start: 0,
           end: 0,
           next: 0,
+          idleAt: -1,
         })
         order.columns.budget[order.id] = share < 1 ? share * left * bid : Infinity
         order.columns.left[order.id] = left
         order.quantity = order.start = order.end = order.next = 0
+        order.idleAt = -1
         order.resale = depot.resale?.get(i)
         order.bid = bid
         order.nextLot = undefined
@@ -979,6 +1066,8 @@ export function groundMarket(
       value: 0,
       inventory: 0,
       shared: [],
+      index: regions.length,
+      customs: [],
     }
     for (const b of members) {
       if (!open(b) || !onSurface(b)) continue
@@ -1196,7 +1285,7 @@ export function groundMarket(
     if (closed) {
       // With no stock, metered use may be zero despite an unpaid
       // maintenance bill or a continuing household deficit.
-      if (manual && to.kind === 'city' && to.damage >= 0.65 && i < 5 && margin > 0 && to.labor?.force) {
+      if (manual && to.kind === 'city' && i < 5 && margin > 0 && to.labor?.force) {
         const r = resources[i]
         const gap = Math.max(0, -30 * to.balance[r], to.maintenance?.[r] ?? 0)
           - to.stock[r] - (i === 3 ? pantry(to) : 0) - (buyer.pending?.[i] ?? 0)
@@ -1485,6 +1574,13 @@ export function groundMarket(
       screenSellers(sellers, orders)
       if (!sellers.length) return
     }
+    if (!shipping) {
+      let kept = 0
+      for (const order of orders)
+        if (!excluded(w, order, i)) orders[kept++] = order
+      orders.length = kept
+      if (!anyFunded(w, orders, kept, i)) return
+    }
     if (sellers.length > 1) rank(sellers, byAsk)
     let count = 0
     for (let j = 0; j < orders.length; j++) {
@@ -1500,7 +1596,11 @@ export function groundMarket(
           seller.use >= order.bid
         )
           continue
-        const q = quote(nextPrice, w, seller, order, i, quotes[count], undefined, false, groups)
+        // The invoice adds duty to at least the cheapest delivered price.
+        // An embargo is an infinite duty. Neither needs freight or grade.
+        const duty = customsDuty(w, seller.depot.region, order.depot.region, i)
+        if (seller.floor >= order.bid / (1 + duty)) continue
+        const q = quote(nextPrice, w, seller, order, i, quotes[count], undefined, false, groups, duty)
         if (q) quotes[count++] = q
       }
       order.end = count
