@@ -134,7 +134,26 @@ export function createCultureTree(cultures: readonly Culture[]) {
     return { total, direct, branches }
   }
 
-  return { profile }
+  // Each path starts with the culture itself and excludes the root.
+  // A directly inhabited parent may already be among the groups.
+  function nearestAncestor(ids: readonly string[], limit: number) {
+    const distances = ids.map((id) => {
+      const ancestors = new Set<string>()
+      let distance = 0
+      for (const node of paths.get(id) ?? []) {
+        if (distance > limit) break
+        ancestors.add(node.id)
+        distance += node.distance
+      }
+      return ancestors
+    })
+    if (!distances.length) return
+    for (const id of distances[0].keys()) {
+      if (distances.every((path) => path.has(id))) return nodes.get(id)
+    }
+  }
+
+  return { profile, nearestAncestor }
 }
 
 // Merge the two sparse sets of branches in O(K). Profiles must come from

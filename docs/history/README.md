@@ -7,6 +7,7 @@
 ## 2027-01-02
 
 - [日次進行と決算の計測範囲](earth-day-profile.md)
+- [共通教育による親文化への移行](earth-parent-culture.md)
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)
 - [地球25か国の連合台帳・条項と域内自由貿易](earth-treaties.md)
 - [地球25か国の文化人口の保存と移動](earth-culture.md)

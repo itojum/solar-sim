@@ -587,6 +587,7 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export const worldLedgers = {
+  commonEducation: undefined,
   utilityControl: undefined,
   aidStudy: undefined,
   autonomyStudy: undefined,

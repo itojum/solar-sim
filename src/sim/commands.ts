@@ -153,6 +153,19 @@ export function intervene(w: World, cmd: Command) {
     applied(b.name + 'で' + result, [b.ownerId, b.id], b.bodyId)
   } else if (f) {
     if (f.mergedInto) return
+    if (kind === 'startCommonEducation' || kind === 'stopCommonEducation') {
+      if (w.scenario !== 'countries') return
+      const start = kind === 'startCommonEducation'
+      if (start === !!w.commonEducation?.[f.id]) return
+      if (start) (w.commonEducation ??= {})[f.id] = { started: w.day }
+      else delete w.commonEducation![f.id]
+      applied(
+        f.name + (start ? 'が共通教育を開始' : 'が共通教育を停止'),
+        [f.id],
+        w.bases[f.capitalId].bodyId,
+      )
+      return
+    }
     if (kind === 'vassalize' || kind === 'liberate' || kind === 'merge') {
       changeSovereignty(w, kind, target, other || f.overlordId || '', 'player')
       return
