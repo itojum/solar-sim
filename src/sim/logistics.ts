@@ -1,3 +1,6 @@
+import { hostileOn } from './warOrders'
+import { recoverStanding } from './standingFleet'
+import { enterTheatre } from './warDiplomacy'
 import { aidRow } from './aidStudy'
 import { nutrientItem } from './nutrients'
 import { region, returnTerms } from './returnStudy'
@@ -717,6 +720,10 @@ export function resupply(w: World, b: Base) {
       const { r, i, room, deficit } = requested[j]
       cargo[r] = 0
       if (r === 'energy' && o.bodyId !== b.bodyId) continue
+      if (w.wars.length && (!w.incidents || advance || deficit <= 0.85 ||
+        !b.population || (r !== 'water' && r !== 'food')) &&
+        (hostileOn(w,o.ownerId,b.ownerId,o.bodyId) ||
+          hostileOn(w,o.ownerId,b.ownerId,b.bodyId))) continue
       const surplus = exportableStock(o, r)
       if (surplus <= 0 || surplusRate(o, r) <= 0) continue
       if (o.ownerId !== exporter) {
@@ -961,9 +968,14 @@ function unload(w: World, s: Ship, route: Route) {
   let inspection: ReturnType<typeof inspectTrade> | undefined
   let delivered = 0,
     mass = 0
+  const restricted = w.wars.length && (
+    hostileOn(w, s.ownerId, b.ownerId, route.from) ||
+    hostileOn(w, s.ownerId, b.ownerId, route.to))
   const flows = (w.flows[route.from + '|' + route.to] ??= empty())
   for (const r of resources) {
     if (!s.cargo[r]) continue
+    if (restricted && !(w.incidents && s.reliefBasis && !s.quote && !s.trade && (r === 'water' || r === 'food') &&
+        shortage(b, r) > 0.85)) continue
     // A new sanction blocks only the affected line of a mixed manifest.
     if (
       s.kind === 'cargo' &&
@@ -1066,7 +1078,15 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
       receiveHull(w, s)
       continue
     }
+    // An in-flight recall still has to finish the outbound trajectory.
+    if (s.recalled) {
+      delete s.recalled
+      delete s.route
+      s.returning=true
+      continue
+    }
     if (s.returning) {
+      recoverStanding(w,s)
       record(
         w,
         'development',
@@ -1083,6 +1103,12 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
       continue
     }
     if (s.kind === 'warship') {
+      const order = enterTheatre(w,s)
+      if(order?.support){
+        delete s.route
+        record(w,'diplomacy',w.factions[s.ownerId].name+'の援軍が戦域に到着',[s.ownerId,s.id],r.to)
+        continue
+      }
       const b = w.bases[s.targetId!]
       b.blockade = s.ownerId
       record(

@@ -11,7 +11,7 @@ import {
   siteRestriction,
   type ProductionLine,
 } from './products'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import type { World } from './types'
 
 // Primary materials, chemicals and industrial components, before final goods.
@@ -188,7 +188,7 @@ export function surveyProcessing(
         const shipping = freight(from.bodyId, port.bodyId, i)
         if (bid / caution - shipping <= cost) continue
         const net =
-          bid / ((1 + tariff(w, from.ownerId, port.ownerId, i)) * caution) -
+          bid / ((1 + routeTariff(w, from, port, i)) * caution) -
           shipping
         if (net <= cost) continue
         const free = capacity - orders

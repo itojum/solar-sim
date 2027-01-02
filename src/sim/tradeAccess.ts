@@ -12,8 +12,9 @@ export function marketAccess(
   if (a === b) return '国内'
   for (const war of w.wars)
     if (
-      (war.attacker === a && war.defender === b) ||
-      (war.attacker === b && war.defender === a)
+      !war.campaign &&
+      ((war.attacker === a && war.defender === b) ||
+        (war.attacker === b && war.defender === a))
     )
       return '全面禁輸'
   if (w.factions[a]?.overlordId === b || w.factions[b]?.overlordId === a)

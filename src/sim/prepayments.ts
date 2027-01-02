@@ -2,7 +2,7 @@ import * as branchFacts from './branchFacts'
 import { workshop } from './ownerStock'
 import { exportLimit } from './exportFunds'
 import { fundImport, hold } from './importFunds'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import { merchantFlow } from './merchantOffice'
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
@@ -271,7 +271,7 @@ export function fundShipment(
   )
     return false
   const bill =
-    c.quantity * c.unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, c.item))
+    c.quantity * c.unitPrice * (1 + routeTariff(w, from, to, c.item))
   const prior = a?.deposit ?? 0
   if (
     !fundImport(w, to, Math.max(0, bill - prior), arrival, () =>

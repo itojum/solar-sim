@@ -106,7 +106,7 @@ import {
   outboundLabor,
 } from './haul'
 import { hulls, linerHold, loadRatio, maxQuantity, productSize } from './freighter'
-import { tariff } from './tariff'
+import { routeTariff, tariff } from './tariff'
 import { bookSale, withDealFeed } from './accounts'
 import { empty, resources, YEAR, START_DAY } from './core'
 import { launch } from './logistics'
@@ -278,7 +278,7 @@ function deliveredBid(
   ask: number,
   bid: number,
   cap: number,
-  gross = 1 + tariff(w, from.ownerId, to.ownerId, i),
+  gross = 1 + routeTariff(w, from, to, i),
 ) {
   if (relativeGrade(from, to, i) < 1) return bid
   if (!Number.isFinite(gross)) return bid
@@ -515,7 +515,7 @@ function clearMarket(
         to.ownerId,
         result.quantity *
           result.unitPrice *
-          (1 + tariff(w, from.ownerId, to.ownerId, item)),
+          (1 + routeTariff(w, from, to, item)),
       )
     expect(to.id, item, result.quantity)
     if (offer.convoy) offer.quantity -= result.quantity
@@ -548,7 +548,7 @@ function clearMarket(
       (lineDemand(to, item) > 0 &&
           bidPrice(to, item) >
             askPrice(from, item) *
-              (1 + tariff(w, from.ownerId, to.ownerId, item))) &&
+              (1 + routeTariff(w, from, to, item))) &&
       canExport(w, from) &&
       shippingStock(w, from, item) > 0 &&
       send(
@@ -581,7 +581,7 @@ function clearMarket(
       if (w.lines?.[key] || agreementForKey(w, key) || attempted.has(key) ||
           !(shippingStock(w, from, item, supply) > 0) ||
           !(matchGrade(from, to, item, demand.bid(item)) >
-            supply.ask(item) * (1 + tariff(w, from.ownerId, to.ownerId, item)))) continue
+            supply.ask(item) * (1 + routeTariff(w, from, to, item)))) continue
       if (send({ from, to, item, quantity, score: 0, linerOnly: true })) break
     }
   }
@@ -722,7 +722,7 @@ function clearMarket(
       if (ask >= maxLanded * grade || available(from) <= 0) continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
       // spot price is midway between the delivered floor and the buyer's bid.
-      const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+      const gross = 1 + routeTariff(w, from, to, i)
       if (
         !grade ||
         (ask * gross + bid * Math.min(1, grade)) / (2 * grade) >= maxLanded
@@ -858,7 +858,7 @@ function clearMarket(
         if (!due) continue
         const key = lineKey(from, to, i)
         if (w.lines?.[key] || attempted.has(key)) continue
-        const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+        const gross = 1 + routeTariff(w, from, to, i)
         const bid =
           cap > localBid
             ? deliveredBid(w, from, to, i, ask, localBid, cap, gross)
@@ -1089,7 +1089,7 @@ function clearMarket(
         const cap = dock ? dockCeiling(w, to, item, pending, local) : local
         const ask = supply.ask(item)
         if (!(ask < cap)) continue
-        const gross = 1 + tariff(w, from.ownerId, to.ownerId, item)
+        const gross = 1 + routeTariff(w, from, to, item)
         const bid =
           cap > local
             ? deliveredBid(w, from, to, item, ask, local, cap, gross)
@@ -1500,7 +1500,7 @@ function shipOrder(
           item,
           order.resale?.bid ?? order.dockBid ?? bidPrice(to, item),
         ) /
-        (1 + tariff(w, from.ownerId, to.ownerId, item))
+        (1 + routeTariff(w, from, to, item))
       const gain =
         want *
         (bid * retention(item, r.arrive - r.depart) - askPrice(from, item))
@@ -1736,7 +1736,7 @@ function makeContract(
     upstreamFreightCr: number
   const bid =
     matchGrade(from, to, item, resale?.bid ?? dockBid ?? bidPrice(to, item)) /
-    (1 + tariff(w, from.ownerId, to.ownerId, item))
+    (1 + routeTariff(w, from, to, item))
   const arrival = quantity * retention(item, days) * (1 - risk)
   if (!(arrival > 0)) return
   const floor = (ask * quantity + expenses) / arrival
@@ -1744,7 +1744,7 @@ function makeContract(
   if (!unitPrice) return
   if (
     maxLanded !== undefined &&
-    unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, item)) >=
+    unitPrice * (1 + routeTariff(w, from, to, item)) >=
       maxLanded * relativeGrade(from, to, item)
   )
     return
@@ -1756,7 +1756,7 @@ function makeContract(
     dockBid,
     resale: resale ? true : undefined,
     importCr: resale
-      ? (unitPrice * quantity * (1 + tariff(w, from.ownerId, to.ownerId, item)))
+      ? (unitPrice * quantity * (1 + routeTariff(w, from, to, item)))
       : undefined,
     origins: departureMix(from, item),
     item,
@@ -1900,7 +1900,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
     // Half of the fee is passed on in the negotiated price.
     const bid =
       matchGrade(from, to, i, dockBid ?? bidPrice(to, i)) /
-      (1 + tariff(w, from.ownerId, to.ownerId, i))
+      (1 + routeTariff(w, from, to, i))
     const fee = Math.max(
       0,
       Math.min(
@@ -1973,7 +1973,7 @@ function settle(
     success &&
     open(to) &&
     to.ownerId === c.buyer &&
-    Number.isFinite(tariff(w, seller, c.buyer, c.item))
+    Number.isFinite(tariff(w, seller, c.buyer, c.item, to.bodyId, from.bodyId))
   ) {
     const days = s.route ? s.route.arrive - (c.loadedDay ?? s.route.depart) : 0
     // A new duty or a cheaper local process during the voyage can remove
@@ -1982,7 +1982,7 @@ function settle(
     if (
       extra > 0 &&
       processedInput(c.item) &&
-      c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)) >=
+      c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item, to.bodyId, from.bodyId)) >=
         to.plant.productionCost![c.item]
     )
       extra = 0
@@ -1993,13 +1993,13 @@ function settle(
     // cannot force it to exceed the approved invoice on arrival.
     const room = c.resale
       ? (c.importCr ?? 0) /
-        (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
+        (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item, to.bodyId, from.bodyId)))
       : Math.max(0, goal + extra - stock(to, c.item))
     const funded =
       c.escrow === undefined
         ? Infinity
         : (c.escrow + (c.prepaid ?? 0)) /
-          (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
+          (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item, to.bodyId, from.bodyId)))
     received = Math.min(c.quantity * retention(c.item, days), room, funded)
   }
   const fixed = !!order.agreement || !!c.prepaid
@@ -2011,7 +2011,7 @@ function settle(
     c.dockBid && open(to) && dockGap(to, c.item) > 0 ? c.dockBid : 0
   const limit =
     Math.max(to.plant?.price[c.item] ?? 0, dockLimit) /
-    (1 + tariff(w, seller, to.ownerId, c.item))
+    (1 + tariff(w, seller, to.ownerId, c.item, to.bodyId))
   const price = fixed || c.resale ? c.unitPrice : Math.min(c.unitPrice, limit)
   if (!c.purchase)
     received = Math.min(received, exportLimit(from, c.item, price))

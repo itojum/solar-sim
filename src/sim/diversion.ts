@@ -101,7 +101,7 @@ export function divert(w: World, s: Ship) {
         !canLoad(port, empty(), cost, 0.55)
       )
         continue
-      const duty = 1 + tariff(w, c.seller ?? s.ownerId, port.ownerId, c.item)
+      const duty = 1 + tariff(w, c.seller ?? s.ownerId, port.ownerId, c.item, port.bodyId, from.bodyId)
       const unit = bidPrice(port, c.item) / duty
       const received = Math.min(
         shortage(port, c.item),
