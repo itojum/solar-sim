@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { coldWorld, createWorld, step } from './index'
-import { empty } from './core'
+import { empty, relationKey } from './core'
 import { restoreIncidents } from './warIncidents'
-import { infamyAt } from './diplomaticIncidents'
+import { earthRegions, interestRegions } from './interestRegions'
+import { applyDiplomaticIncident, infamyAt } from './diplomaticIncidents'
 import { layOutWorld } from './shapes'
 import { openArmament, reviewArmament } from './armament'
 import { organize, aggressionVote } from './counterUnion'
@@ -190,4 +191,101 @@ it('一隻を二重派遣せず、前払い期間は再請求せず、帰還後�
   delete w.ships[s.id]
   expect(h.strength).toBe(8)
   expect(h.mission).toBeUndefined()
+}, 60000)
+
+it('同じ相手への食料依存から共同調達を協議し、軍備を増やさない', () => {
+  const w = fixture()
+  for (const id of ['f1', 'f2']) {
+    const f = w.factions[id]
+    for (const b of Object.values(w.bases))
+      if (b.ownerId === id) b.stock.food = 0
+    f.tradeWindow = Array.from({ length: 12 }, (_, i) => ({
+      day: w.day - 30 * (11 - i),
+      balance: 0,
+      gdp: 1,
+      incoming: [0, 0, 0, 100],
+      used: [0, 0, 0, 100],
+      made: [0, 0, 0, 0],
+      volumes: { f0: { 3: 80 }, f3: { 3: 20 } },
+    }))
+  }
+  advance(w)
+  const r = w.armament!.reviews.f1.f0
+  expect(r.dependence).toBeCloseTo(0.8)
+  expect(r.threat.score).toBeCloseTo(64)
+  expect(w.armament!.counters).toMatchObject([
+    { purpose: '輸入依存', defence: false, target: 'f0' },
+  ])
+  advance(w, 4)
+  expect(w.armament!.reviews.f1.f0.policy.reinforcing).toBe(false)
+  expect(w.armament!.decisions).toEqual({})
+})
+
+it('先制攻撃の被害国と利害国が対象を限定して共同防衛を事前批准する', () => {
+  const w = fixture()
+  for (const id of ['f1', 'f2'])
+    w.bases[w.factions[id].capitalId].bodyId = 'mars'
+  w.incidents!.infamy.f0 = { day: w.day, value: 40 }
+  const report = applyDiplomaticIncident(
+    w.incidents!,
+    w.relations,
+    interestRegions(w),
+    earthRegions,
+    {
+      actionId: 'incident',
+      day: w.day,
+      actor: 'f0',
+      victim: 'f1',
+      regions: ['mars'],
+      guarantors: [],
+      clauses: [],
+      violations: [{ kind: 'ceasefire', agreement: 'old', theatre: 'mars' }],
+    },
+  )!
+  w.incidents!.recent.push({ ...report, votes: [] })
+  w.relations[relationKey('f0', 'f2')] = -20
+  advance(w)
+  const coalition = w.unionLedger!.unions[0]
+  expect(coalition.level).toBe(2)
+  expect(coalition.clauses).toMatchObject([
+    {
+      name: '対象国と戦域を限る共同参戦',
+      targets: ['f0'],
+      ratified: ['f1', 'f2'],
+      scope: { kind: 'body', body: 'mars' },
+    },
+  ])
+  expect(w.armament!.counters[0].since).toBeGreaterThan(report.day)
+  advance(w, 12)
+  expect(w.armament!.counters).toHaveLength(1)
+})
+
+it('前期配備への警戒が3期続くまで待ち、船台が空いた国が自動発注する', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const f = w.factions.f0
+  const port = Object.values(w.bases).find(
+    (p) =>
+      p.ownerId === f.id &&
+      (p.shipOrders?.length ?? 0) < yardCapacity(p, w.day) &&
+      readyDay(w, p, f, 'warship', true),
+  )!
+  f.budget!.balance = f.budget!.reserves = 1e10
+  port.occupations!.employed[forces] = 1000
+  for (const owner of Object.values(w.factions)) {
+    delete owner.tradeWindow
+    if (owner !== f) delete owner.budget
+  }
+  w.armament = openArmament(w.day)
+  arm(w, 'f1', 100)
+  advance(w, 3)
+  expect(w.armament.reviews.f0.f1.policy.high).toBe(2)
+  expect(f.fleet).toBeUndefined()
+  advance(w)
+  expect(w.armament.reviews.f0.f1.policy.high).toBe(3)
+  expect(w.armament.decisions.f0.result).toBe('発注済み')
+  expect(f.fleet!.hulls).toHaveLength(1)
+  expect(w.armament.history.at(-1)!.total.earth.f0).toBeUndefined()
+  reviewArmament(w)
+  expect(f.fleet!.hulls).toHaveLength(1)
 }, 60000)
