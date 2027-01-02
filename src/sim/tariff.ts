@@ -173,6 +173,12 @@ export function tariffAllowed(
   return true
 }
 
+// The live row of one directed pair, filled in by tariff(). A caller may
+// hold it until the auction ends. Outside an auction there is no snapshot.
+export function tariffRates(w: World, seller: string, buyer: string) {
+  return auction?.world === w ? schedule(auction, seller, buyer).rates : undefined
+}
+
 export function routeTariff(w: World, from: Base, to: Base, item: number) {
   return tariff(w, from.ownerId, to.ownerId, item, to.bodyId, from.bodyId)
 }
