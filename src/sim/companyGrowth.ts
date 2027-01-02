@@ -8,6 +8,7 @@ import { valuesOf, reviewManagement } from './companyValues'
 import { refreshCapacity, shareOf, type Lot, type Workshop } from './plots'
 import type { Service } from './services'
 import {
+  investmentExposure,
   companyCredit,
   drawCompany,
   equipmentCredit,
@@ -268,12 +269,18 @@ type Investment =
       service: boolean
     }
 
-function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity[]) {
+function reinvest(
+  w: World,
+  f: Company,
+  suppliers: Company[],
+  sites: Opportunity[],
+  exposure: ReturnType<typeof investmentExposure>,
+) {
   const budget = companyBudget(f)
   const v = valuesOf(w.seed, f)
   const horizon = 96 + 0.48 * v.horizon
   const relatedWeight = 0.55 + 0.004 * v.diversity
-  const limit = budget + companyCredit(w, f) * (1 - v.caution / 100)
+  const limit = budget + companyCredit(w, f, exposure) * (1 - v.caution / 100)
   if (!(limit > 0)) return
   let best = 0
   let winner: Investment | undefined
@@ -345,7 +352,7 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
       const borrowed = Math.max(0, cost - budget)
       if (
         borrowed > 0 &&
-        (borrowed > (0.45 - 0.003 * v.caution) * cost || borrowed > equipmentCredit(w, f, r))
+        (borrowed > (0.45 - 0.003 * v.caution) * cost || borrowed > equipmentCredit(w, f, r, exposure))
       )
         continue
       const yieldRate =
@@ -407,13 +414,13 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
   const { cost, site } = winner
   const { b, name, shop: x, plot: p } = site
   if (winner.kind === 'entry') {
-    if (cost > budget && !drawCompany(w, f, cost - budget)) return
+    if (cost > budget && !drawCompany(w, f, cost - budget, exposure)) return
     buyPlots(w, f, b, name, 1)
     return
   }
   const { branch, lot, units, borrowed, service } = winner
   if (!(b.plant!.stock[material] >= units)) return
-  if (borrowed && !drawEquipment(w, f, branch, borrowed)) return
+  if (borrowed && !drawEquipment(w, f, branch, borrowed, exposure)) return
   takeMaterial(b, units)
   f.cash -= cost - borrowed
   f.invested += cost - borrowed
@@ -468,9 +475,10 @@ export function growCompanies(w: World, live: Company[]) {
     if (!investors.length) return
     const { suppliers, customers } = industryIndex(live)
     const candidates = opportunities(w, investors, customers)
+    const exposure = investmentExposure()
     for (const f of investors) {
       const core = factoryItems(f.specialty)[0]
-      reinvest(w, f, suppliers[core] ?? [], candidates.get(f.specialty)!)
+      reinvest(w, f, suppliers[core] ?? [], candidates.get(f.specialty)!, exposure)
     }
   }
 }

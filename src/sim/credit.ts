@@ -619,22 +619,46 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
 }
 
 // All of one company's loans at a bank share its existing single-firm limit.
-function companyRoom(f: Faction, c: Company) {
+// Only valid for one investment or operating credit round: new loans append, and
+// repayments and ownership changes happen outside the round.
+export function investmentExposure() {
+  const banks = new Map<Bank, { read: number; totals: Map<string, number> }>()
+  return (bank: Bank, owner: string) => {
+    let book = banks.get(bank)
+    if (!book) banks.set(bank, (book = { read: 0, totals: new Map() }))
+    const totals = book.totals
+    while (book.read < bank.book.length) {
+      const l = bank.book[book.read++]
+      const head = l.company, branch = l.branch?.owner, operator = l.operator?.owner
+      if (head !== undefined)
+        totals.set(head, (totals.get(head) ?? 0) + loanBalance(l))
+      if (branch !== undefined && branch !== head)
+        totals.set(branch, (totals.get(branch) ?? 0) + loanBalance(l))
+      if (operator !== undefined && operator !== head && operator !== branch)
+        totals.set(operator, (totals.get(operator) ?? 0) + loanBalance(l))
+    }
+    return totals.get(owner) ?? 0
+  }
+}
+
+type Exposure = ReturnType<typeof investmentExposure>
+
+function companyRoom(f: Faction, c: Company, lookup?: Exposure) {
   const bank = f.bank!
   let exposure = 0
-  for (const l of bank.book)
-    if (
-      l.company === c.id ||
-      l.branch?.owner === c.id ||
-      l.operator?.owner === c.id
-    )
-      exposure += loanBalance(l)
+  if (lookup) exposure = lookup(bank, c.id)
+  else {
+    for (const l of bank.book) {
+      if (l.company === c.id || l.branch?.owner === c.id || l.operator?.owner === c.id)
+        exposure += loanBalance(l)
+    }
+  }
   return Math.max(0, Math.min(lendingRoom(f), 0.25 * bank.equity - exposure))
 }
 
 // Only the outlet's demonstrated cash flow can service a local loan.
 // Charge the vendor directly. The loan never enters headquarters' cash.
-export function equipmentCredit(w: World, c: Company, r: BranchRight) {
+export function equipmentCredit(w: World, c: Company, r: BranchRight, lookup?: Exposure) {
   const b = w.bases[r.base],
     f = w.factions[b.ownerId],
     bank = f?.bank
@@ -653,15 +677,16 @@ export function equipmentCredit(w: World, c: Company, r: BranchRight) {
     r.defaulted
   )
     return 0
-  return Math.min(companyRoom(f, c), 6 * (r.remitted ?? 0))
+  return Math.min(companyRoom(f, c, lookup), 6 * (r.remitted ?? 0))
 }
 export function drawEquipment(
   w: World,
   c: Company,
   r: BranchRight,
   amount: number,
+  lookup?: Exposure,
 ) {
-  if (!(amount > 0 && amount <= equipmentCredit(w, c, r))) return false
+  if (!(amount > 0 && amount <= equipmentCredit(w, c, r, lookup))) return false
   const b = w.bases[r.base],
     f = w.factions[b.ownerId],
     bank = f.bank!
@@ -684,7 +709,7 @@ export function drawEquipment(
 
 // Headquarters borrows in its own country. The bank has no recourse
 // to the workshop's payroll, other operators or customer advances.
-export function companyCredit(w: World, c: import('./companies').Company) {
+export function companyCredit(w: World, c: Company, lookup?: Exposure) {
   const f = w.factions[c.country]
   if (
     !f?.bank ||
@@ -698,16 +723,17 @@ export function companyCredit(w: World, c: import('./companies').Company) {
     return 0
   return Math.max(
     0,
-    Math.min(companyRoom(f, c), c.capital * 0.5, (c.lastIncome ?? 0) * 6),
+    Math.min(companyRoom(f, c, lookup), c.capital * 0.5, (c.lastIncome ?? 0) * 6),
   )
 }
 export function drawCompany(
   w: World,
   c: import('./companies').Company,
   amount: number,
+  lookup?: Exposure,
 ) {
   if (
-    !(amount > 0 && amount <= companyCredit(w, c)) ||
+    !(amount > 0 && amount <= companyCredit(w, c, lookup)) ||
     w.companies?.[c.id] !== c
   )
     return false
@@ -993,6 +1019,7 @@ function splitGoods(b: Base, name: string) {
 // operator. Secured invoices and old debts stay on their original ledgers.
 export function fundOperators(w: World) {
   const live = wasm?.world
+  let lookup: Exposure | undefined
   const shops: OperatingShop[] = []
   const visited = new Set<object>()
   for (const id in w.companies) {
@@ -1038,7 +1065,7 @@ export function fundOperators(w: World) {
         if (!(gap > 1e-9)) continue
         const paid = Math.min(
           gap,
-          (c ? companyRoom(f, c) : firmLimit(f)) * (1 - bank.stress),
+          (c ? companyRoom(f, c, lookup ??= investmentExposure()) : firmLimit(f)) * (1 - bank.stress),
         )
         if (!(paid > 1e-9)) continue
         lend(f, paid)
