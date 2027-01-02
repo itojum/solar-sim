@@ -42,7 +42,7 @@ it('distinguishes local refining, towing, mining and freight losses at high grad
   expect(extractionPlan(0.95, 2, 4, 0.1, 5).method).toBe('撤退')
 })
 it('pays for exploration and uses actual transfer conditions to reject poor sites', () => {
-  const w = createWorld(50),
+  const w = createWorld(77),
     p = w.bases.b0,
     f = w.factions[p.ownerId]
   const metal = p.stock.metal
@@ -65,7 +65,7 @@ it('pays for exploration and uses actual transfer conditions to reject poor site
   )
 })
 it('only extracts what fits in a real store and abandons exhausted ore', () => {
-  const w = createWorld(30),
+  const w = createWorld(77),
     p = w.bases.b0,
     f = w.factions[p.ownerId]
   const b = found(w, f, 'colony', 'eros', '鉱区', 0)

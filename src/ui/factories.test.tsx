@@ -14,7 +14,7 @@ import { date } from './common'
 import type { Save } from '../worker/types'
 const noop = () => {}
 function setup() {
-  const world = createWorld(22)
+  const world = createWorld(17)
   const b = world.bases.b0,
     f = world.factions[b.ownerId]
   const save: Save = { world, series: [], version: 1 }

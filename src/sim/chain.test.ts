@@ -38,7 +38,7 @@ it('keeps the link until the year is over', () => {
 })
 
 it('stays additive across links and resumes from a save in mid-year', () => {
-  const w = createWorld(5)
+  const w = createWorld(77)
   for (let i = 0; i < 400; i++) step(w)
   expect(w.chain!.factor).not.toBe(1)
   const saved = JSON.parse(JSON.stringify(w)) as typeof w

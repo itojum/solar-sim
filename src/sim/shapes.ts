@@ -745,6 +745,19 @@ function refill<T extends object>(blank: T, saved: T): T {
   return Object.assign(blank, saved)
 }
 
+// Ledgers keyed by a name or an ID outgrow V8's fast layout in a new world
+// and become hash tables. JSON.parse instead gives every ledger a layout of
+// its own, and a lookup by a variable key then misses the shared cache.
+// Removing a field that is not the last one turns the object back into a
+// hash table, in place and without reordering the remaining entries.
+function hashLedger(book: object | undefined) {
+  if (!book) return
+  const scratch = book as Record<string, unknown>
+  scratch['#1'] = scratch['#2'] = undefined
+  delete scratch[Object.keys(scratch).at(-2)!]
+  delete scratch[Object.keys(scratch).at(-1)!]
+}
+
 export function layOutWorld(w: World) {
   // Keep the world identity and the enumeration order inside each ledger.
   // Reinsert the optional fields in the same slots as a new world.
@@ -805,5 +818,9 @@ export function layOutWorld(w: World) {
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)
     if (!b.occupations && b.labor) closeOccupations(b)
+    for (const book of [b.businesses, b.plots, b.equipment, b.methodHistory])
+      hashLedger(book)
   }
+  for (const book of [w.bases, w.ships, w.lines, w.resale, w.relations, w.companies])
+    hashLedger(book)
 }

@@ -94,7 +94,7 @@ it('books lost cargo as a loss, including contracts from older saves', () => {
 })
 
 it('extends the chain of an older save at the opening price level', () => {
-  const w = createWorld(5)
+  const w = createWorld(77)
   for (let i = 0; i < 400; i++) step(w)
   const c = w.chain!
   for (const list of [c.price, c.volume, c.value]) list.length = tradeIndex

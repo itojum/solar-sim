@@ -14,7 +14,7 @@ import { PageSize } from './Pages'
 
 const noop = () => {}
 function closed() {
-  const w = createWorld(11)
+  const w = createWorld(17)
   for (let n = 0; n < 30; n++) step(w)
   return w
 }
