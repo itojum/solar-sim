@@ -169,7 +169,7 @@ export function mountSystem(
     const side = preset === 'side'
     const factor = linear
       ? Math.min(width * 0.46, height * (flat ? 0.48 : side ? 1.23 : 0.807)) /
-        39
+        50
       : flat
         ? Math.min(width, height) * 0.545
         : side

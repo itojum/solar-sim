@@ -205,9 +205,9 @@ it('separates item-level ledgers from economic comparisons', () => {
   expect(graph).toContain('名目・実質GDPの推移')
   expect(economic).not.toContain('主権と属国')
   const partners = { page: '貿易・関税', part: '相手国' }
-  expect(render(visit(country, partners))).toContain('貿易のある国')
+  expect(render(visit(country, partners))).toContain('相手国別の取引と協定')
   expect(render(visit(country, { page: '貿易推移' }))).not.toContain(
-    '貿易のある国',
+    '相手国別の取引と協定',
   )
 })
 
@@ -251,7 +251,7 @@ it('provides paired detail and time-series views at every scope', () => {
   }
 })
 
-it('shows settlement coverage for the current calendar year and keeps monthly controls out of trade statistics', () => {
+it('excludes the current calendar year and keeps monthly controls out of trade statistics', () => {
   const w = createWorld(54)
   const opening = w.day
   w.day = w.accountsDay = opening + 420
@@ -278,8 +278,8 @@ it('shows settlement coverage for the current calendar year and keeps monthly co
       openShip={noop}
     />,
   )
-  expect(html).toContain('2027年は')
-  expect(html).toContain('決算2期分（途中集計）')
+  expect(html).toContain('暦年集計（前年まで）')
+  expect(html).not.toContain('途中集計')
   expect(html).toContain('貿易収支の推移（年計 Cr）')
   expect(html).not.toContain('12期移動平均')
 })

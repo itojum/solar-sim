@@ -549,20 +549,22 @@ function App() {
             toggle={() => toggle(!menu)}
           />
           {mode === 'system' && (
-            <div className="lensDock glass">
-              {lenses.map((l) => (
-                <button
-                  key={l}
-                  aria-pressed={lens === l}
-                  onClick={() => switchLens(l)}
-                >
-                  {l}
-                </button>
-              ))}
-              <small data-scale={lens !== '政治' && lens !== '危機'}>
-                {legend[lens]}
-              </small>
-            </div>
+            <>
+              <nav aria-label="観察テーマ" className="lensDock">
+                {lenses.map((l) => (
+                  <button
+                    key={l}
+                    aria-pressed={lens === l}
+                    onClick={() => switchLens(l)}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </nav>
+              {legend[lens] && (
+                <small className="mapLegend">{legend[lens]}</small>
+              )}
+            </>
           )}
           {menu && (
             <div className="menu glass layers">

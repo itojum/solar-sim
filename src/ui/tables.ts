@@ -39,16 +39,7 @@ export function compactTable(table: HTMLTableElement) {
     label.append(box, c.textContent?.trim() || '列' + (i + 1))
     options.append(label)
   })
-  const fold = document.createElement('button')
-  fold.type = 'button'
-  const toggle = (collapsed: boolean) => {
-    table.toggleAttribute('data-folded', collapsed)
-    fold.textContent = collapsed ? '表を開く' : '表を閉じる'
-    fold.setAttribute('aria-expanded', String(!collapsed))
-  }
-  fold.onclick = () => toggle(!table.hasAttribute('data-folded'))
-  toggle(!house)
-  caption.append(fold, options)
+  caption.append(options)
   apply()
   // Page changes may replace the rows without replacing the table.
   new MutationObserver(apply).observe(table, { childList: true, subtree: true })

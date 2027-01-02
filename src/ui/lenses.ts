@@ -8,11 +8,9 @@ import { names } from './common'
 
 export const lenses = ['政治', '経済', '暮らし', '貿易・航路', '危機'] as const
 export type Lens = (typeof lenses)[number]
-export const legend: Record<Lens, string> = {
+export const legend: Partial<Record<Lens, string>> = {
   政治: '居住人口が最多の国の色',
-  経済: '1人当たり名目GDP　低 → 高',
-  暮らし: '生活水準　低 → 高',
-  '貿易・航路': '輸出額　小 → 大 ／ 線幅は積載率',
+  '貿易・航路': '航路の線幅は積載率',
   危機: '赤は不足・封鎖・交戦・急落',
 }
 export function includesEvent(lens: Lens, e: HistoryEvent) {
@@ -201,10 +199,8 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
           ' Cr）'
     }
   const colors: Record<string, string> = {}
-  const levels: Record<string, number> = {}
   for (const [id, sites] of local) {
-    const people = pop[id] ?? 0,
-      a = w.bodyAccounts?.[id]
+    const people = pop[id] ?? 0
     bodies.push({
       id,
       type: 'body',
@@ -223,22 +219,8 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
       colors[id] = w.factions[leader].color
     } else if (lens === '危機') {
       if (danger.has(id)) colors[id] = '#ff7773'
-    } else {
-      const n =
-        lens === '暮らし'
-          ? score(sites)
-          : lens === '経済'
-            ? a && (a.residents ?? people) > 0
-              ? a.gdp / (a.residents ?? people)
-              : undefined
-            : a?.exports
-      if (n != null) levels[id] = n
     }
   }
-  const peak = lens === '暮らし' ? 100 : Math.max(1, ...Object.values(levels))
-  for (const [id, n] of Object.entries(levels))
-    colors[id] =
-      'hsl(' + Math.round(22 + 151 * Math.max(0, n / peak)) + ' 84% 63%)'
   if (lens === '貿易・航路') {
     for (const ship of Object.values(w.ships)) {
       const r = ship.route

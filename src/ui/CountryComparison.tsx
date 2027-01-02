@@ -32,7 +32,6 @@ export function useCountryComparison(world: World, main?: string) {
         closedLabel={full ? '上限に達しました' : '国名で検索'}
         aria-label="比較する国を追加"
         disabled={full}
-        searchLimit={limit}
         onChange={(e) => {
           const id = e.target.value
           if (world.factions[id] && !ids.includes(id) && !full)

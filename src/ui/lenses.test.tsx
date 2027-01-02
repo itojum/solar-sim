@@ -27,6 +27,7 @@ it('compares real output only with an available prior closing and surfaces food 
   expect(crisis.colors[b.bodyId]).toBe('#ff7773')
   for (const lens of lenses) {
     const data = observe(w, old, lens)
+    if (lens !== '政治' && lens !== '危機') expect(data.colors).toEqual({})
     const html = renderToStaticMarkup(
       <Outliner
         w={w}

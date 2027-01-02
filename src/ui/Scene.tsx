@@ -37,9 +37,9 @@ type Props = {
   focused?: boolean
   focus?: (active: boolean) => void
   paused: boolean
+  overlay?: import('../render/system').Overlay
   choose: (id: string, open: boolean) => void
   setMode: (m: Mode) => void
-  overlay?: import('../render/system').Overlay
   layers: Layers
   toggle: () => void
 }
@@ -53,12 +53,12 @@ export function Scene({
   mode,
   focused = false,
   focus,
+  overlay,
   paused,
   choose,
   setMode,
   shipId,
   layers,
-  overlay,
   toggle,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -254,217 +254,207 @@ export function Scene({
         </div>
       )}
       {loading && <div className="loading">描画を準備中…</div>}
-      <details className="cameraDock glass">
-        <summary>視点・表示</summary>
-        <div
-          className="viewControls glass"
-          onClick={(e) => {
-            const dock = e.currentTarget.closest('details')
-            if (dock) dock.open = false
-          }}
+      <div className="viewControls glass">
+        <button
+          className={mode === 'system' ? 'active' : ''}
+          onClick={() => setMode('system')}
         >
+          <Orbit />
+          太陽系
+        </button>
+        <button
+          disabled={!body}
+          className={mode === 'planet' ? 'active' : ''}
+          onClick={() => setMode('planet')}
+        >
+          <Globe2 />
+          惑星
+        </button>
+        <button
+          disabled={!base}
+          className={mode === 'base' ? 'active' : ''}
+          onClick={() => setMode('base')}
+        >
+          <Building2 />
+          拠点
+        </button>
+        {ship && (
           <button
-            className={mode === 'system' ? 'active' : ''}
-            onClick={() => setMode('system')}
+            onClick={() => setMode('fleet')}
+            className={mode === 'fleet' ? 'active' : ''}
           >
-            <Orbit />
-            太陽系
+            <Ship />
+            艦隊
           </button>
-          <button
-            disabled={!body}
-            className={mode === 'planet' ? 'active' : ''}
-            onClick={() => setMode('planet')}
-          >
-            <Globe2 />
-            惑星
-          </button>
-          <button
-            disabled={!base}
-            className={mode === 'base' ? 'active' : ''}
-            onClick={() => setMode('base')}
-          >
-            <Building2 />
-            拠点
-          </button>
-          {ship && (
-            <button
-              onClick={() => setMode('fleet')}
-              className={mode === 'fleet' ? 'active' : ''}
-            >
-              <Ship />
-              艦隊
-            </button>
-          )}
-        </div>
-        {mode === 'system' ? (
-          <>
-            <div className="angles glass">
-              {(['oblique', 'north', 'side'] as const).map((v, i) => (
-                <button
-                  key={v}
-                  className={v === view ? 'active' : ''}
-                  onClick={() => {
-                    setRotateDrag(false)
-                    sys.current?.orient(v)
-                    setView(v)
-                  }}
-                  title={
-                    [
-                      '斜め上から観察',
-                      '黄道北極から見る（右が春分点）',
-                      '黄道面と平行に見る',
-                    ][i]
-                  }
-                >
-                  {['斜め', '上面', '側面'][i]}
-                </button>
-              ))}
+        )}
+      </div>
+      {mode === 'system' ? (
+        <>
+          <div className="angles glass">
+            {(['oblique', 'north', 'side'] as const).map((v, i) => (
               <button
-                className={'freeLook' + (rotateDrag ? ' active' : '')}
-                aria-pressed={rotateDrag}
-                aria-describedby="camera-help"
-                onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse') setHelp(true)
-                }}
-                onPointerLeave={() => setHelp(false)}
-                onFocus={(e) => {
-                  if (e.currentTarget.matches(':focus-visible')) setHelp(true)
-                }}
-                onBlur={() => setHelp(false)}
-                onClick={() => {
-                  setHelp(false)
-                  setRotateDrag(!rotateDrag)
-                }}
-              >
-                <Rotate3D size={16} />
-                回転
-              </button>
-              <div
-                role="tooltip"
-                id="camera-help"
-                className="cameraHelp glass"
-                hidden={!help}
-              >
-                <span>右ドラッグで自由に回転</span>
-                <span>「回転」がオンの間は左ドラッグでも回転</span>
-                <span>
-                  <kbd>F</kbd>天体にフォーカス　<kbd>Esc</kbd>選択解除
-                </span>
-                <span>
-                  <kbd>W</kbd>
-                  <kbd>A</kbd>
-                  <kbd>S</kbd>
-                  <kbd>D</kbd>移動　<kbd>Q</kbd>
-                  <kbd>E</kbd>回転
-                </span>
-                <span>
-                  <kbd>+</kbd>
-                  <kbd>−</kbd>ホイール・ピンチで拡大縮小
-                </span>
-              </div>
-            </div>
-            {real && !ship && (
-              <div className="framing glass">
-                <button
-                  onClick={() => {
-                    focus?.(false)
-                    sys.current?.overview()
-                  }}
-                >
-                  全体
-                </button>
-                <button
-                  onClick={() => {
-                    focus?.(false)
-                    sys.current?.frame(false)
-                  }}
-                >
-                  内惑星
-                </button>
-                <button
-                  hidden={!body}
-                  disabled={!body}
-                  className="followBody"
-                  aria-pressed={focused}
-                  onClick={() =>
-                    focus ? focus(!focused) : sys.current?.frame(true)
-                  }
-                  title={
-                    focused
-                      ? 'フォーカスを解除（Esc）'
-                      : '選択天体を追いながら拡大（F）'
-                  }
-                >
-                  {names[body]}
-                  {focused ? (
-                    <>
-                      を追尾中
-                      <X size={15} />
-                    </>
-                  ) : childrenOf(body).length ? (
-                    '圏を拡大'
-                  ) : (
-                    'を拡大'
-                  )}
-                </button>
-              </div>
-            )}
-            <button
-              className={'distanceButton glass ' + (real ? 'active' : '')}
-              onClick={() => {
-                focus?.(false)
-                sys.current?.distance(!real)
-                setReal(!real)
-              }}
-              title="天体の直径と距離を同じ縮尺で表示。点とラベル内の画像は位置を示す記号です。クリックで実縮尺と圧縮を切替"
-            >
-              {real ? '実縮尺' : '圧縮表示'}
-              <span className="switchTrack" />
-            </button>
-            {ship?.route && (
-              <div className="lineKey glass">
-                <i />
-                通過済み
-                <i />
-                残り航路
-              </div>
-            )}
-            <button className="layerButton glass" onClick={toggle}>
-              <Layers3 />
-              表示設定
-              <ChevronDown size={15} />
-            </button>
-            <div className="zoom">
-              <div className="glass">
-                <button
-                  title="拡大 (+)"
-                  onClick={() => sys.current?.scaleBy(1.25)}
-                >
-                  <Plus />
-                </button>
-                <button
-                  title="縮小 (−)"
-                  onClick={() => sys.current?.scaleBy(0.8)}
-                >
-                  <Minus />
-                </button>
-              </div>
-              <button
-                title="視点をリセット"
-                className="glass"
+                key={v}
+                className={v === view ? 'active' : ''}
                 onClick={() => {
                   setRotateDrag(false)
+                  sys.current?.orient(v)
+                  setView(v)
+                }}
+                title={
+                  [
+                    '斜め上から観察',
+                    '黄道北極から見る（右が春分点）',
+                    '黄道面と平行に見る',
+                  ][i]
+                }
+              >
+                {['斜め', '上面', '側面'][i]}
+              </button>
+            ))}
+            <button
+              className={'freeLook' + (rotateDrag ? ' active' : '')}
+              aria-pressed={rotateDrag}
+              aria-describedby="camera-help"
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setHelp(true)
+              }}
+              onPointerLeave={() => setHelp(false)}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(':focus-visible')) setHelp(true)
+              }}
+              onBlur={() => setHelp(false)}
+              onClick={() => {
+                setHelp(false)
+                setRotateDrag(!rotateDrag)
+              }}
+            >
+              <Rotate3D size={16} />
+              回転
+            </button>
+            <div
+              role="tooltip"
+              id="camera-help"
+              className="cameraHelp glass"
+              hidden={!help}
+            >
+              <span>右ドラッグで自由に回転</span>
+              <span>「回転」がオンの間は左ドラッグでも回転</span>
+              <span>
+                <kbd>F</kbd>天体にフォーカス　<kbd>Esc</kbd>選択解除
+              </span>
+              <span>
+                <kbd>W</kbd>
+                <kbd>A</kbd>
+                <kbd>S</kbd>
+                <kbd>D</kbd>移動　<kbd>Q</kbd>
+                <kbd>E</kbd>回転
+              </span>
+              <span>
+                <kbd>+</kbd>
+                <kbd>−</kbd>ホイール・ピンチで拡大縮小
+              </span>
+            </div>
+          </div>
+          {real && !ship && (
+            <div className="framing glass">
+              <button
+                onClick={() => {
                   focus?.(false)
-                  sys.current?.reset()
+                  sys.current?.overview()
                 }}
               >
-                <LocateFixed />
+                全体
+              </button>
+              <button
+                onClick={() => {
+                  focus?.(false)
+                  sys.current?.frame(false)
+                }}
+              >
+                内惑星
+              </button>
+              <button
+                hidden={!body}
+                disabled={!body}
+                className="followBody"
+                aria-pressed={focused}
+                onClick={() =>
+                  focus ? focus(!focused) : sys.current?.frame(true)
+                }
+                title={
+                  focused
+                    ? 'フォーカスを解除（Esc）'
+                    : '選択天体を追いながら拡大（F）'
+                }
+              >
+                {names[body]}
+                {focused ? (
+                  <>
+                    を追尾中
+                    <X size={15} />
+                  </>
+                ) : childrenOf(body).length ? (
+                  '圏を拡大'
+                ) : (
+                  'を拡大'
+                )}
               </button>
             </div>
-          </>
-        ) : null}
-      </details>
-      {mode !== 'system' && (
+          )}
+          <button
+            className={'distanceButton glass ' + (real ? 'active' : '')}
+            onClick={() => {
+              focus?.(false)
+              sys.current?.distance(!real)
+              setReal(!real)
+            }}
+            title="天体の直径と距離を同じ縮尺で表示。点とラベル内の画像は位置を示す記号です。クリックで実縮尺と圧縮を切替"
+          >
+            {real ? '実縮尺' : '圧縮表示'}
+            <span className="switchTrack" />
+          </button>
+          {ship?.route && (
+            <div className="lineKey glass">
+              <i />
+              通過済み
+              <i />
+              残り航路
+            </div>
+          )}
+          <button className="layerButton glass" onClick={toggle}>
+            <Layers3 />
+            表示設定
+            <ChevronDown size={15} />
+          </button>
+          <div className="zoom">
+            <div className="glass">
+              <button
+                title="拡大 (+)"
+                onClick={() => sys.current?.scaleBy(1.25)}
+              >
+                <Plus />
+              </button>
+              <button
+                title="縮小 (−)"
+                onClick={() => sys.current?.scaleBy(0.8)}
+              >
+                <Minus />
+              </button>
+            </div>
+            <button
+              title="視点をリセット"
+              className="glass"
+              onClick={() => {
+                setRotateDrag(false)
+                focus?.(false)
+                sys.current?.reset()
+              }}
+            >
+              <LocateFixed />
+            </button>
+          </div>
+        </>
+      ) : (
         <>
           <div className="viewInfo glass">
             <b>

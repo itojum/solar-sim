@@ -112,7 +112,7 @@ function history(
         : null)
     append(s.day, residents, s.annual?.complete)
   }
-  if ((!save.annualView && end >= w.day) || !rows.length)
+  if (!save.annualView && (end >= w.day || !rows.length))
     append(w.day, sum(bodyPopulation(w), offEarth))
   return rows.filter((r) => r.day >= start)
 }
@@ -296,9 +296,9 @@ function Graph({
         rate
           ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
           : lines === tradeLines
-            ? '国際貿易額を年別に集計し、2年目から推移を表示します。'
+            ? '国際貿易額を年別に集計し、前年までの記録が2年分そろうと推移を表示します。'
             : lines === economy
-              ? 'GDPを年別に集計し、2年目から推移を表示します。'
+              ? 'GDPを年別に集計し、前年までの記録が2年分そろうと推移を表示します。'
               : lines === prices
                 ? '物価の記録が2回分そろうと推移を表示します。'
                 : '次の記録から人口の変化を表示します。'
@@ -862,20 +862,7 @@ function Rankings(props: View) {
   return (
     <>
       <div className="an-tools">
-        <label>
-          順位の指標
-          <Combo
-            aria-label="順位の指標"
-            value={index}
-            onChange={(e) => pick(Number(e.target.value))}
-          >
-            {labels.map((label, i) => (
-              <option value={i} key={label}>
-                {label}
-              </option>
-            ))}
-          </Combo>
-        </label>
+        <MetricPicker labels={labels} value={index} onChange={pick} />
       </div>
       <div className="wsPair">
         <Leaderboard {...props} scope="nation" index={index} />

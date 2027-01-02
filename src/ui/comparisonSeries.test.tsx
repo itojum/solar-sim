@@ -73,6 +73,8 @@ it('starts the national graph with just the chosen country and preserves measure
     { day, data: { f0: [1] } },
     { day: world.day, data: { f0: [0], f2: [1e9] } },
   ]
+  world.day += 365
+  series.push({ day: world.day, data: { f0: [789] } })
   const noop = () => {}
   const html = renderToStaticMarkup(
     <Analysis
@@ -86,6 +88,7 @@ it('starts the national graph with just the chosen country and preserves measure
     />,
   )
   expect(html).toContain('0人')
+  expect(html).not.toContain('789人')
   expect(html).not.toContain(world.factions.f2.name)
   expect(html).toContain('対数')
   expect(html).toContain('人口の推移')

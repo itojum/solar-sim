@@ -2,8 +2,7 @@
 .watchTop,
 .watchRow,
 .watchSummary,
-.lensDock,
-.lensDock small {
+.lensDock {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -20,14 +19,30 @@
 main > header .timeline {
   gap: 14px;
 }
+.map:has(.lensDock) {
+  display: flex;
+  flex-direction: column;
+}
+.map:has(.lensDock) .scene {
+  flex: 1;
+  min-height: 0;
+}
 .lensDock {
+  order: -1;
+  flex: none;
+  justify-content: center;
+  padding: 4px;
+  background: #091526;
+  border-bottom: 1px solid #263950;
+}
+.mapLegend {
   position: absolute;
-  bottom: 74px;
   left: 22px;
-  padding: 5px;
-  gap: 3px;
-  flex-wrap: wrap;
-  max-width: calc(100% - 100px);
+  top: 116px;
+  color: #c7d8ec;
+  font-size: 13px;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
 }
 .lensDock button,
 .backWatch,
@@ -44,22 +59,6 @@ main > header .timeline {
 .watchRow [aria-pressed='true'] {
   background: #15465e;
   color: #8eeaff;
-}
-.lensDock small {
-  padding-inline: 10px;
-  color: #c7d8ec;
-  font-size: 12px;
-}
-.lensDock small[data-scale='true']:before {
-  content: '';
-  width: 42px;
-  height: 6px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #fa9553, #d9eb60, #5be6dc);
-}
-.map .layers {
-  bottom: 132px;
-  z-index: 5;
 }
 .inspector {
   grid-row: 2/-1;
@@ -182,9 +181,6 @@ main > header .timeline {
   .worldPulse {
     display: none;
   }
-  .lensDock small {
-    flex-basis: 100%;
-  }
 }
 @media (max-width: 990px) {
   .inspector {
@@ -195,16 +191,11 @@ main > header .timeline {
   .watchScroll {
     max-height: 65vh;
   }
-  .lensDock {
-    left: 8px;
-    bottom: 66px;
-  }
   .lensDock button {
     padding: 6px;
   }
 }
 .form details > summary,
-.annualNote summary,
 .tableTools summary {
   cursor: pointer;
   color: #9cdef6;
@@ -245,67 +236,23 @@ main > header .timeline {
 .analysis .analysisContent {
   padding: 8px 16px 0;
 }
-.analysis .contents {
-  display: flex;
+.analysis .periodNow {
+  flex: none;
+  white-space: nowrap;
+}
+.analysis .periodControl {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.analysis .metricPicker {
   flex-wrap: wrap;
-  gap: 3px 14px;
-  margin-bottom: 4px;
-}
-.analysis .contents button {
-  font-size: 13px;
-  color: #b5d1e5;
-  padding: 4px;
-}
-.analysis .contents [aria-current] {
-  color: #74e1fe;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.sectionTitle {
-  display: flex;
-  width: 100%;
-  justify-content: start;
-  padding: 9px 10px;
-  margin: 5px 0;
-  background: #12263b;
-  color: #dbedfa;
-  text-align: left;
-}
-.sectionTitle[aria-expanded='true'] {
-  color: #8ce7ff;
-  font-weight: 600;
-}
-.reportSection {
-  min-width: 0;
-}
-.reportSection .brief {
-  padding: 3px 12px;
-  width: fit-content;
-  gap: 14px;
-  margin-bottom: 6px;
-}
-.reportSection .brief dd {
-  font-size: 15px;
-}
-.analysis .graphBody {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-.graphBody .analysisMain {
-  flex: 1;
-}
-.graphBody .subjectName > span,
-.graphBody .periodControl > span,
-.graphBody .lcHead time:not(.lcPointed) {
-  display: none;
+  max-width: 100%;
 }
 .graphBody .analysisContent {
   padding-top: 4px;
 }
 .analysis .graphBody .lineChart .an-chart {
-  height: max(230px, 65dvh);
+  height: clamp(230px, 100dvh - 410px, 65dvh);
 }
 .analysis .graphBody .lineChart {
   padding: 8px 12px;
@@ -316,28 +263,14 @@ main > header .timeline {
 .graphBody .lcLegend {
   margin: 3px 0;
 }
-.graphBody .plotLegend {
-  padding-bottom: 2px;
-}
-.graphBody .plotLegend span:last-child {
-  display: none;
-}
-.graphBody .annualNote {
-  color: #bbccdf;
-  font-size: 13px;
-}
-.graphBody .annualNote summary {
-  padding-block: 2px;
+.lineChart .plotLegend {
+  justify-content: flex-start;
+  margin: 8px 0 0;
+  padding: 0;
 }
 .graphBody .lcBar {
   min-height: 0;
   margin: 0;
-}
-.graphBody .lcBar > .lcRange:first-child {
-  display: none;
-}
-.graphBody .lcHead h3 em {
-  display: none;
 }
 .smallMultiples {
   display: grid;
@@ -369,13 +302,8 @@ main > header .timeline {
 .detailContent tr :is(td, th) {
   border-inline: 0;
 }
-.detailContent table[data-folded] > :not(caption),
 .detailContent table [data-omitted] {
   display: none !important;
-}
-.detailContent table[data-folded] {
-  min-width: 0;
-  width: 100%;
 }
 .tableTools {
   caption-side: top;
@@ -384,17 +312,11 @@ main > header .timeline {
   color: #bdd1e3;
 }
 .tableTools details,
-.tableTools button,
 .tableTools label {
   display: inline-block;
   vertical-align: top;
   margin-right: 12px;
   font-size: 13px;
-}
-.tableTools button {
-  color: #c3e9ff;
-  background: #173448;
-  padding: 6px 12px;
 }
 .tableTools details {
   max-width: 80%;
@@ -475,108 +397,9 @@ main > header .timeline {
     font-size: 11px;
   }
 }
-.map .cameraDock {
-  position: absolute;
-  bottom: 18px;
-  left: 22px;
-  z-index: 4;
-  padding: 6px;
-  max-width: calc(100% - 40px);
-}
-.map .cameraDock summary {
-  cursor: pointer;
-  padding: 5px 10px;
-  color: #d0e7f8;
-  font-size: 14px;
-}
-.map .cameraDock[open] {
-  display: flex;
-  flex-direction: column;
-  max-height: 85%;
-  overflow: auto;
-  background: #0b1929;
-}
-.map .cameraDock .glass,
-.map .cameraDock .zoom {
-  position: static;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-.map .cameraDock .zoom,
-.cameraDock .zoom div {
-  display: flex;
-}
-.map .cameraDock .zoom button {
-  border: none;
-}
-.map .cameraDock .cameraHelp {
-  max-width: 265px;
-}
-.map .cameraDock .lineKey {
-  display: flex;
-}
-.map .layers {
-  left: min(360px, 52%);
-  bottom: 18px;
-}
-main .analysis .analysisScope,
-main .analysis .analysisScope nav button {
-  min-height: 36px;
-  height: 38px;
-}
-main .analysis .subjectBar {
-  min-height: 40px;
-  padding: 3px 14px;
-}
-main .analysis .subjectName h1 {
-  font-size: 19px;
-}
-main .analysis .analysisContent {
-  padding: 6px 14px 0;
-}
 .analysisContent summary {
   cursor: pointer;
   color: #bbdeee;
-}
-@media (min-width: 1250px) {
-  main .analysis .analysisScope:not(.isDetail) .goToStatistics {
-    display: none;
-  }
-  main .graphBody .subjectBar {
-    position: absolute;
-    right: 0;
-    top: -40px;
-    z-index: 1;
-    background: transparent;
-    border: 0;
-    max-width: calc(100% - 655px);
-    flex-wrap: nowrap;
-  }
-  main .graphBody .subjectName {
-    max-width: 210px;
-  }
-  main .graphBody .subjectName h1 {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  main .graphBody .periodControl {
-    flex-wrap: nowrap;
-  }
-  main .graphBody .periodControl .an-switch button {
-    white-space: nowrap;
-  }
-}
-.graphBody .annualNote:not([open]) {
-  float: right;
-  margin-left: 10px;
-}
-.graphBody .plotLegend {
-  float: right;
-  max-width: 40%;
-}
-.graphBody .lineChart {
-  clear: both;
 }
 .graphBody .lcLegend > div {
   display: flex;
@@ -593,29 +416,22 @@ main .analysis .analysisContent {
   accent-color: #5bd9ff;
 }
 main .analysisContent p.an-note.readNote {
-  font-size: 13px;
   cursor: help;
   margin: 6px 0;
-  line-height: 1.6;
-}
-main .analysisContent p.an-note.readNote:not(:hover, :focus) {
   width: fit-content;
   max-width: 100%;
   font-size: 0;
   line-height: 0;
 }
-main .analysisContent p.an-note.readNote:not(:hover, :focus) > * {
+main .analysisContent p.an-note.readNote > * {
   display: none;
 }
-main .analysisContent p.an-note.readNote:not(:hover, :focus):before {
+main .analysisContent p.an-note.readNote:before {
   content: '補足を読む';
   color: #96c9e0;
   font-size: 13px;
   line-height: 1.6;
   text-decoration: underline dotted;
-}
-main .map .cameraDock:not([open]) .glass {
-  display: none;
 }
 @media (min-width: 991px) {
   main:has(.log .events:empty) {
