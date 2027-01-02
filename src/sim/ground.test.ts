@@ -1244,3 +1244,44 @@ it('rejects a fixed price at the freight floor but accepts the exact domestic bi
     expect(contract.delivered > delivered).toBe(atBid)
   }
 })
+
+it('prefers an affiliated steel supplier only for close industrial bids on both engines', async ({ onTestFinished }) => {
+  const { setEngine } = await import('../wasm/engine')
+  const { testEngine } = await import('../test/wasm')
+  onTestFinished(() => setEngine(undefined))
+  const { w, source, local, foreign } = setup()
+  const p = local.plant!
+  p.stock[item] = 100
+  p.used[item] = p.inputs[item] = 0
+  p.price[item] = 60.1
+  const firm = (id: string, base: string, name: string) => ({
+    id, home: base, country: w.bases[base].ownerId, specialty: name,
+    capital: 10, cash: 10, invested: 10, received: 0, fees: 0, purchases: 0,
+    awards: 0, fulfilled: 0, breaches: 0, history: [],
+    branches: [{base, name, cost: 10, losses: 0}],
+  })
+  w.companies = {
+    parent: firm('parent', local.id, '製鋼所'),
+    child: {...firm('child', foreign.id, '建材工場'), parentCompany: 'parent'},
+  }
+  for (const f of Object.values(w.companies)) {
+    w.bases[f.home].plots = { [f.specialty]: {
+      item: f.id === 'parent' ? 15 : 33,
+      lots: [{ owner: f.id, units: 10, result: 1, made: 0, sales: 0 }],
+    } as import('./plots').Workshop }
+  }
+  for (const engine of [undefined, testEngine()]) {
+    setEngine(engine)
+    const linked = structuredClone(w)
+    const left = structuredClone(w)
+    left.companies!.child.group = null
+    const costly = structuredClone(w)
+    costly.bases[local.id].plant!.price[item] = 65
+    for (const scenario of [linked, left, costly]) clear(scenario)
+    expect(linked.bases[local.id].plant!.stock[item]).toBeCloseTo(30)
+    expect(linked.bases[source.id].plant!.stock[item]).toBe(100)
+    expect(left.bases[local.id].plant!.stock[item]).toBe(100)
+    expect(costly.ground!.flows[local.id].exports[item]).toBe(0)
+    expect(costly.ground!.flows[source.id].exports[item]).toBeCloseTo(70)
+  }
+})

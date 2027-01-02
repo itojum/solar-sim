@@ -931,3 +931,62 @@ it('matches relief, shortage credit and frozen accounts across the eligibility t
   expect(f.lastIncome).toBe(0)
   expect(f.branches[0].losses).toBe(1)
 })
+
+it('keeps a viable company in a group and funds its later buyback from free cash', async () => {
+  const { groupRoot, reviewGroups } = await import('./companyGroups')
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const buyer = { ...structuredClone(f), id: 'co1', cash: 100,
+    branches: [{ base: 'b1', name: '食品工場', losses: 0, cost: 8 }] }
+  w.companies!.co1 = buyer
+  const live = [f, buyer]
+  const total = () => f.cash + buyer.cash
+  const before = total(), book = buyer.invested
+  f.branches[0].losses = 6
+  f.reports = { day: w.day, workers: 10, specialtySales: 100, interest: 0,
+    flows: Array.from({length: 12}, () => [100, 20, 10, 0]) }
+  reviewGroups(w, live, false)
+  reviewSuccession(w, live)
+  expect(f.closed).toBeUndefined()
+  expect(f.branches).toHaveLength(1)
+  expect(f.stake?.holder).toBe(buyer.id)
+  expect(total()).toBeCloseTo(before)
+  expect(groupRoot(w, f)).toBe(buyer)
+  const copy = JSON.parse(JSON.stringify(w))
+  layOutWorld(copy)
+  expect(groupRoot(copy, copy.companies[f.id])).toBe(copy.companies.co1)
+  w.day += 4 * 360
+  f.branches[0].losses = 0
+  f.cash = 100
+  reviewGroups(w, live, true)
+  expect(f.stake).toBeDefined()
+  w.day += 360
+  f.cash = 0
+  reviewGroups(w, live, true)
+  expect(f.stake).toBeDefined()
+  f.cash = 100
+  const cash = total()
+  reviewGroups(w, live, true)
+  expect(total()).toBeCloseTo(cash)
+  expect(buyer.invested).toBeCloseTo(book)
+  expect(f.stake).toBeUndefined()
+  expect(groupRoot(w, f)).toBe(f)
+  expect(f.group).toBeNull()
+})
+
+it('keeps historical ancestry after leaving a legacy spin-off group', async () => {
+  const { groupRoot, reviewGroups } = await import('./companyGroups')
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const child = { ...structuredClone(f), id: 'child', parentCompany: f.id, cash: 100 }
+  w.companies!.child = child
+  child.reports = { day: w.day, workers: 10, specialtySales: 100, interest: 0,
+    flows: Array.from({length: 12}, () => [100, 20, 10, 0]) }
+  expect(groupRoot(w, child)).toBe(f)
+  w.day += 5 * 360
+  reviewGroups(w, [f, child], true)
+  expect(child.parentCompany).toBe(f.id)
+  expect(groupRoot(w, child)).toBe(child)
+  const saved = JSON.parse(JSON.stringify(w))
+  expect(groupRoot(saved, saved.companies.child)).toBe(saved.companies.child)
+})
