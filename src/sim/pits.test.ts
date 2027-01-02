@@ -76,14 +76,19 @@ it('opens a pit for orders from abroad and pays for all of it', () => {
     Object.values(w.factions).reduce(
       (n, y) => n + (y.budget?.finance?.cash ?? 0),
       0,
-    )
+    ) + Object.values(town.businesses!).reduce((n, y) => n + y.reserves, 0)
   const stock = town.plant.stock[material]
   const before = bank.cash + funds()
   surveyExports(w)
   expect(x.pit!.units).toBeGreaterThan(0)
   const bought = stock - town.plant.stock[material]
-  expect(x.pit!.value / (bought * 6.7)).toBeCloseTo(1, 6)
-  expect((before - bank.cash - funds()) / x.pit!.value).toBeCloseTo(1, 4)
+  // Another mine in this town may answer its own orders in the same survey.
+  const paid = Object.values(town.businesses!).reduce(
+    (sum, y) => sum + (y.pit?.value ?? 0),
+    0,
+  )
+  expect(paid / (bought * 6.7)).toBeCloseTo(1, 6)
+  expect((before - bank.cash - funds()) / paid).toBeCloseTo(1, 4)
   expect(bank.book.some((l) => l.pit && l.name === mine)).toBe(true)
   // At most a 24th in a month, recorded exactly once in the common equipment pool.
   expect(plantLines(x)).toBeLessThanOrEqual(1 + 1 / 24 + 1e-9)
