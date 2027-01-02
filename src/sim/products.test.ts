@@ -6,10 +6,11 @@ import { expect, it, vi } from 'vitest'
 import * as finance from './productionFinance'
 import * as production from './products'
 import * as costing from './costing'
-import { factoryFor } from './factories'
+import { factoryFor, factoryItems } from './factories'
 import { grade } from './quality'
 import { initializePlant, productionMonth } from './accounts'
-import { createWorld, resources, step } from './index'
+import { recruit } from './labor'
+import { coldWorld, createWorld, resources, step } from './index'
 import { productionAreas } from './baseIndex'
 import { found } from './economy'
 import { manufacture, products, retention } from './products'
@@ -53,6 +54,38 @@ it('uses the current plant and equipment for costs and quality after switching s
   }
 })
 
+it('refreshes spending limits and restart bids when installed factories change', () => {
+  const w = coldWorld(2026)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  recruit(b, f.tech.automation)
+  b.stock = { ...b.reserves }
+  const p = b.plant!
+  p.stock[28] = 0
+  p.stock[19] = 1e9
+  p.price[28] = p.productionCost![28] * 1.2
+  const shop = b.businesses!.医薬品工場
+  shop.workers = shop.openings = 100
+  shop.revenue = 0
+  function run(state: typeof shop.state, installed: boolean, reserves: number) {
+    const site = structuredClone(b)
+    site.factories = installed ? ['医薬品工場'] : []
+    Object.assign(site.businesses!.医薬品工場, { state, reserves })
+    const plant = site.plant!
+    manufacture(site, f, plant, false)
+    return { made: plant.made[28], inputs: plant.forecast![19] }
+  }
+  const funded = run('稼働', true, 1e9)
+  expect(funded.made).toBeGreaterThan(0)
+  expect(run('稼働', true, 0).made).toBe(0)
+  const missing = run('稼働', false, 0)
+  expect(missing.made).toBe(0)
+  expect(run('閉鎖', false, 0).inputs).toBeGreaterThan(missing.inputs)
+  expect(run('休止', true, 0).inputs).toBeGreaterThan(missing.inputs)
+  expect(run('稼働', false, 0)).toEqual(missing)
+  expect(run('稼働', true, 1e9)).toEqual(funded)
+})
+
 it('keeps the 40 cargo types in dependency order with physical shipment properties', () => {
   expect(products).toHaveLength(40)
   expect(products.slice(0, 5).map((x) => x.name)).toEqual([
@@ -64,6 +97,7 @@ it('keeps the 40 cargo types in dependency order with physical shipment properti
   ])
   expect(new Set(products.map((x) => x.name)).size).toBe(40)
   for (let i = 0; i < 40; i++) {
+    if (i >= 5) expect(factoryItems(factoryFor(i)!)).toEqual([i])
     const x = products[i]
     expect(x.price * x.mass * x.volume).toBeGreaterThan(0)
     expect(x.storage.length).toBeGreaterThan(0)

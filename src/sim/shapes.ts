@@ -269,6 +269,7 @@ export function layOutBase(x: Base): Base {
     visitors: x.visitors,
     tradeAfter: x.tradeAfter,
     unmanned: x.unmanned,
+    economyTier: x.economyTier,
     weather: x.weather,
     damage: NaN,
     climateSeed: x.climateSeed,

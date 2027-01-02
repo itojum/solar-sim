@@ -220,6 +220,7 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  economyTier?: import('./smallEconomy').EconomyTier
   orbitalLink?: import('./orbitalService').OrbitalLink
   operationBatch?: import('./operationBatch').OperationBatch
   // Live view only: frames carry this in place of the whole plant.

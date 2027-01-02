@@ -23,9 +23,16 @@ export function restore(sim, { world, info }) {
 
 // Count actual visits, including the item that triggers an early break.
 const probes = {
+  // Count the completed choice of path, so a renewal falling back to
+  // recruitment is counted as a full review only.
+  labor: {
+    hiringReviews: 'const essentials = basket(b)\n',
+    renewedShifts: 'reconcileWorkforce(b, force)\n',
+  },
+  methods: { equipmentQuotes: 'const groups = methodGroups(name)\n' },
   trade: { resourcePorts: 'for (const b of destinations) {' },
   commerce: {
-    productDirect: 'for (const quote of direct[i]) {',
+    productDirect: 'for (let j = 0; j < suppliers.length; j++) {',
     productOffers: 'for (const quote of shortlist(asks, reviewDay, to.id, selected)) {',
   },
   migration: { localTargets: 'for (const target of destinations) {' },
@@ -44,6 +51,7 @@ const probes = {
 }
 
 const legacy = {
+  productDirect: 'for (const quote of direct[i]) {',
   occupancy: 'for (const base of baseIndex(w).all) {',
   frontierBodies: 'for (const bodyId in bodies) {',
   resourcePorts: 'for (const b of baseIndex(w).all) {',
@@ -90,6 +98,7 @@ export function benchPlugin(resume, scans) {
 
 export function scanReport(seed, trial, [a, b]) {
   const labels = {
+    hiringReviews: '採用の詳細審査', renewedShifts: '雇用契約の簡易更新', equipmentQuotes: '設備更新の見積もり',
     resourcePorts: '資源交易の相手港', productDirect: '製品の直送候補', productOffers: '製品の売り手候補',
     localTargets: '天体内移住先', hostSearch: '天体間移住の受入港調査', hostOffers: '出発港別の移住先',
     asteroidSurvey: '小惑星探査', occupancy: '開拓の占有確認', frontierBodies: '開拓候補天体',

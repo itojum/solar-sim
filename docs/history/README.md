@@ -6,6 +6,8 @@
 
 ## 2027-01-01
 
+- [月次生産の工場検索と転記の削減](production-work.md)
+- [地上市場での製品直送照会](commerce-work.md)
 - [開拓先の探索削減](frontier-review.md)
 - [月次の遠隔サービス市場で供給候補と通信計算を再利用](monthly-work.md)
 - [民間移住船の製品混載と別港乗船](mixed-passages.md)
