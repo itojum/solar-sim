@@ -106,7 +106,7 @@ it('weights renewed terms by local supply and still reprices water shortages', (
   const earth = marketPrices(w, 'earth').water
   const base =
     w.markets!.earth.referenceValue!.water / w.markets!.earth.supply.water
-  f.priceTerms = { index: 1.5 }
+  f.priceTerms = { index: 1.5 * f.priceTerms!.index }
   updateMarkets(w)
   const renewed = marketPrices(w, 'moon').water
   expect(renewed).toBeGreaterThan(initial)

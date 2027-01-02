@@ -97,7 +97,7 @@ it('allows local supply shocks to move CPI in opposite directions at the same cl
   })
   closeAccounts(w)
   expect(changes[0]()).toBeGreaterThan(1)
-  expect(changes[1]()).toBeLessThan(0.8)
+  expect(changes[1]()).toBeLessThan(1)
 })
 
 it('targets 3 percent compounded without revaluing existing balances', () => {
@@ -117,7 +117,17 @@ it('does not treat automation unemployment as a proportionate price collapse', (
   f.accounts!.cpi = 100
   renewPrices(f, 0.14)
   expect(f.priceTerms!.index / opening).toBeCloseTo(
-    Math.exp(((1.7 * Math.log1p(0.03) - 0.01) * 30) / 365.2425),
+    Math.exp(((1.7 * Math.log1p(0.03) * (1 - Math.log2(opening)) - 0.01) * 30) / 365.2425),
     12,
   )
+})
+
+it('stabilizes the quote index over a millennium of flat CPI and unwinds legacy drift', () => {
+  const f = createWorld(168).factions.f0
+  f.accounts!.cpi = 100
+  for (const index of [1, 1e11]) {
+    f.priceTerms = { index, cpi: 100 }
+    for (let i = 0; i < 12175; i++) renewPrices(f, 0.04)
+    expect(f.priceTerms.index).toBeCloseTo(2, 8)
+  }
 })

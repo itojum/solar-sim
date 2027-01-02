@@ -5,6 +5,9 @@ import type { Sample } from './types'
 
 export { calendarYear }
 const period = 30 / YEAR
+// Positions of balances in a fiscal row and of flows in a research row.
+const fiscalStocks = [4, 5, 11, 12]
+const researchFlows = [3, 4, 7, 8, 9]
 
 // Flows belong to the calendar year of settlement. Only annualised monetary
 // amounts need converting back to the amount booked over 30 days.
@@ -74,7 +77,7 @@ function aggregate(rows: Sample[]): Sample {
       const v = row.fiscal[id],
         t = (fiscal[id] ??= [])
       for (let i = 0; i < v.length; i++) {
-        if (i === 4 || i === 5 || i === 11 || i === 12) t[i] = v[i]
+        if (fiscalStocks.includes(i)) t[i] = v[i]
         else t[i] = (t[i] ?? 0) + v[i] * (i >= 8 && i <= 10 ? 1 : period)
       }
     }
@@ -151,4 +154,69 @@ export function annualSeries(series: Sample[]) {
   }
   flush()
   return out
+}
+
+// A calendar year books 12 or 13 whole closings, 360 or 390 days. Compare
+// years by what the same daily rate amounts to over one full year. Stored
+// totals stay as booked, so years compacted earlier are corrected as well.
+// Stocks, prices and the last closing's headcounts are left alone.
+export const yearScale = (s: Sample) =>
+  s.annual?.complete ? 1 / (s.annual.count * period) : 1
+
+const scaled = (v: Record<string, number>, k: number) => {
+  const out: Record<string, number> = {}
+  for (const id in v) out[id] = v[id] * k
+  return out
+}
+// Received history keeps its compacted years between updates. Convert each
+// once, and let it go with the record it came from.
+const converted = new WeakMap<Sample, Sample>()
+export function fullYear(s: Sample): Sample {
+  const k = yearScale(s)
+  if (k === 1) return s
+  let row = converted.get(s)
+  if (!row) converted.set(s, (row = convert(s, k)))
+  return row
+}
+function convert(s: Sample, k: number): Sample {
+  const gdp = (v: Sample['gdp']) =>
+    v && {
+      nation: scaled(v.nation, k),
+      body: scaled(v.body, k),
+      base: scaled(v.base, k),
+    }
+  const rows = <T extends readonly unknown[]>(
+    source: Record<string, T> | undefined,
+    flow: (i: number) => boolean,
+  ) => {
+    if (!source) return
+    const out: Record<string, T> = {}
+    for (const id in source)
+      out[id] = source[id].map((v, i) =>
+        typeof v === 'number' && flow(i) ? v * k : v,
+      ) as unknown as T
+    return out
+  }
+  const research = rows(s.research, (i) => researchFlows.includes(i))
+  for (const id in research) {
+    const v = research[id]
+    if (v[10]) {
+      const [people, elder, ...moves] = v[10]
+      v[10] = [people, elder, ...moves.map((n) => n * k)] as typeof v[10]
+    }
+    if (v[12]) {
+      const [need, ordered, served, insured, periods] = v[12]
+      v[12] = [need * k, ordered * k, served * k, insured, periods && periods * k]
+    }
+  }
+  return {
+    ...s,
+    gdp: gdp(s.gdp),
+    realGdp: gdp(s.realGdp),
+    trade: rows(s.trade, () => true),
+    regions: rows(s.regions, () => true),
+    labor: rows(s.labor, (i) => i >= 2),
+    fiscal: rows(s.fiscal, (i) => !fiscalStocks.includes(i)),
+    research,
+  }
 }
