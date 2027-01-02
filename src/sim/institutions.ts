@@ -94,7 +94,7 @@ export function reportLoss(w: World, s: Ship) {
   }
   delete s.cover
 }
-export function recordDefault(w: World, b: Base, loan: Loan) {
+function recordDefault(w: World, b: Base, loan: Loan) {
   record(
     w,
     'crisis',

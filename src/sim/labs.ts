@@ -82,10 +82,14 @@ function reconcileSpecialists(b: Base, engineers: number) {
   const firms = b.businesses
   if (!firms) return
   let assigned = 0
-  for (const { name, shop } of workplaces(firms))
+  const rows = workplaces(firms)
+  for (let i = 0; i < rows.length; i++) {
+    const { name, shop } = rows[i]
     if (name !== '大学' && name !== '研究所') assigned += shop.specialists ?? 0
+  }
   if (assigned <= engineers) return
-  for (const { name, shop: x } of workplaces(firms)) {
+  for (let i = 0; i < rows.length; i++) {
+    const { name, shop: x } = rows[i]
     if (!x.specialists || name === '大学' || name === '研究所') continue
     const count = Math.round((x.specialists * engineers) / assigned)
     assigned -= x.specialists

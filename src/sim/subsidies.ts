@@ -38,7 +38,7 @@ function ceiling(f: Faction, pool: Pool) {
 
 export type Purpose =
   'public' | 'strategic' | 'frontier' | 'jobs' | 'industry' | 'recovery'
-export const strategic = new Set([
+const strategic = new Set([
   '造船所',
   '半導体工場',
   '電子部品工場',

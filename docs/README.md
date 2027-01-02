@@ -9,7 +9,7 @@
 | 不具合や数値の原因を調べる | [調査記録](investigations/README.md)で再現条件や仮説を確認する |
 | 変更方法を検討する | [設計案](design/README.md)で前提と判断基準を読む |
 | 実装順序を決める | [実装計画](plans/README.md)で段階と依存関係を確認し、[実装履歴](history/README.md)と照合する |
-| 変更を検証する | [CI・長期試験](testing/verification.md) · [Benchの使い方](testing/verification.md#計算時間github-actionsのbench) · [Zig版の検証](testing/zig-wasm.md) |
+| 変更を検証する | [CI・長期試験](testing/verification.md) · [Benchの使い方](testing/verification.md#計算時間github-actionsのbench) |
 | 過去の結果と比較する | [測定記録](results/README.md) · [長期試験の結果](results/measurements.md) · [集計データ](reports/README.md) |
 | 配信する | [Cloudflareの設定](operations/deployment.md) · [素材の利用条件](operations/licensing.md) |
 

@@ -117,7 +117,7 @@ it('migrates five-field historical scores once and starts recording body populat
 })
 
 it('counts completed interbody shipments only and leaves an empty denominator undefined on screen', () => {
-  const w = createWorld(27)
+  const w = createWorld(17)
   expect(systemShares(w, 'earth').out).toBeNull()
   w.flows = {
     'earth|moon': { ...w.bases.b0.stock },

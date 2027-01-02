@@ -46,7 +46,7 @@ it('plans against one month of contracted shipments and the inputs of local stag
 })
 
 it('retains consumption trends, responds to inventory and cannot produce from empty inputs', () => {
-  const w = createWorld(51),
+  const w = createWorld(77),
     high = structuredClone(w),
     fail = structuredClone(w)
   const i = 28
@@ -81,7 +81,7 @@ it('limits monthly supplier price changes, keeps actual freight and same-day rep
   expect(localQuote(10, 100, false)).toBe(12)
   expect(localQuote(10, 100, true)).toBeCloseTo(13.8)
   expect(localQuote(10, 0.01, false)).toBeCloseTo(8.4)
-  const w = createWorld(52)
+  const w = createWorld(77)
   const old = w.markets!.earth.prices.water
   for (const b of Object.values(w.bases)) {
     b.stock.water *= 0.05

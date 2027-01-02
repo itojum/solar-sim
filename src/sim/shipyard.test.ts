@@ -191,6 +191,16 @@ it('requires funds and trade permission, and removes lost vessels from both port
   expect(target.parked).toBeUndefined()
   expect(w.ships[s.id]).toBeUndefined()
 })
+it('rechecks a reopened slip before using the cached supplier order', () => {
+  const { w, a, f } = local()
+  const mine = found(w, f, 'colony', 'moon', '採掘基地', 0)
+  a.blockade = 'closed'
+  expect(requestFreighter(w, mine, medium)).toBe(false)
+  delete a.blockade
+  expect(requestFreighter(w, mine, medium)).toBe(true)
+  expect(a.shipOrders?.[0].targetId).toBe(mine.id)
+})
+
 it('orders from a domestic shipyard and waits through both fabrication and ferrying', () => {
   const { w, a, f } = local()
   const mine = found(w, f, 'colony', 'moon', '採掘基地', 0)
@@ -313,35 +323,4 @@ it('releases a continuously disabled yard after 90 days and allows foreign purch
   expect(Object.values(w.ships)[0]?.originId).toBe(spare.id)
   tick(1)
   expect(yard.recycling?.count).toBe(1)
-})
-
-it('matches a blockade and subsequent delivery in Zig', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, a } = local()
-  delete a.dockParts
-  expect(requestFreighter(w, a, medium)).toBe(true)
-  const ref = structuredClone(w)
-  function run(w: typeof ref) {
-    const b = w.bases.b0
-    b.blockade = 'f2'
-    w.day++
-    advanceYards(w)
-    delete b.blockade
-    const n = b.shipOrders![0].days
-    for (let i = 0; i < n; i++) {
-      w.day++
-      advanceYards(w)
-    }
-    return [b.shipOrders, b.parked]
-  }
-  const expected = run(ref)
-  const e = testEngine()
-  setEngine(e)
-  try {
-    expect(run(w)).toEqual(expected)
-    expect(e.world!.counts[26]).toBeGreaterThan(1)
-  } finally {
-    setEngine(undefined)
-  }
 })

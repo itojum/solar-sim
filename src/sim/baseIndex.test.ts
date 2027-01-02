@@ -11,6 +11,7 @@ it('refreshes ordered membership on founding, independence and restore', () => {
   const before = baseIndex(w)
   const b = found(w, parent, 'colony', 'ganymede', '新港', 3500)
   expect(baseIndex(w)).not.toBe(before)
+  expect(baseIndex(w).byId.get(b.id)).toBe(b)
   expect(baseIndex(w).byBody.get(b.bodyId)).toContain(b)
   expect(baseIndex(w).byOwner.get(parent.id)).toContain(b)
   b.status = 'stable'
@@ -27,6 +28,8 @@ it('refreshes ordered membership on founding, independence and restore', () => {
   expect(baseIndex(w).byOwner.get(b.ownerId)).toEqual([b])
   const copy = structuredClone(w)
   expect(baseIndex(copy).all).toEqual(Object.values(copy.bases))
+  expect(baseIndex(copy).byId.get(b.id)).toBe(copy.bases[b.id])
+  expect(baseIndex(copy).byId.get(b.id)).not.toBe(b)
   expect(baseIndex(copy).byOwner.get(b.ownerId)?.[0]).toBe(copy.bases[b.id])
   for (let i = 0; i < 31; i++) {
     step(w)

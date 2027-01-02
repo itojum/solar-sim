@@ -6,11 +6,36 @@ import { START_DAY } from './core'
 const leaders = 8
 export const marketLimit = 2 * leaders
 
-// Rank once per product. Small markets retain their original tie and
-// summation order. Large ones retain price order even across wraparound,
-// so the auction can still stop at the first unaffordable price.
-// A caller scanning many ports can reuse one private list. The returned
-// view must then be consumed before requesting the next shortlist.
+// The leaders and the rotating tail always form at most two ordered
+// ranges. When a tail wraps, its low indices join the first range.
+// Scan directly so different ports can select from the same ranked book
+// without copying up to sixteen references for every pair of bids.
+export class RankWindow {
+  count = 0
+  private prefix = 0
+  private skip = 0
+
+  select(size: number, day: number, port: string) {
+    if (size <= marketLimit) {
+      this.count = this.prefix = size
+      this.skip = 0
+      return
+    }
+    const month = Math.floor((day - START_DAY) / 30)
+    const rest = size - leaders
+    const phase = month + (Number(port.slice(1)) || 0)
+    const start = ((phase % rest) + rest) % rest
+    this.prefix = leaders + Math.max(0, start + leaders - rest)
+    this.skip = leaders + start - this.prefix
+    this.count = marketLimit
+  }
+
+  index(k: number) {
+    return k < this.prefix ? k : k + this.skip
+  }
+}
+
+// Consumers that need the list itself keep the original array semantics.
 export function shortlist<T>(
   ranked: T[],
   day: number,
@@ -18,17 +43,10 @@ export function shortlist<T>(
   scratch?: T[],
 ) {
   if (ranked.length <= marketLimit) return ranked
-  const month = Math.floor((day - START_DAY) / 30)
-  const rest = ranked.length - leaders
-  const phase = month + (Number(port.slice(1)) || 0)
-  const start = ((phase % rest) + rest) % rest
-  const end = start + leaders
+  const range = new RankWindow()
+  range.select(ranked.length, day, port)
   const result = scratch ?? []
-  let n = 0
-  const first = leaders + Math.max(0, end - rest)
-  for (let i = 0; i < first; i++) result[n++] = ranked[i]
-  for (let i = start; i < Math.min(end, rest); i++)
-    result[n++] = ranked[leaders + i]
-  result.length = n
+  for (let k = 0; k < range.count; k++) result[k] = ranked[range.index(k)]
+  result.length = range.count
   return result
 }

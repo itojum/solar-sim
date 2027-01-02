@@ -1,6 +1,7 @@
+import type { World } from './types'
 import { exportWorld } from './branchLedger'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
-import { collectTradePeriod } from './dutyPolicy'
+import { beginTradePeriod, finishTradePeriod } from './dutyPolicy'
 import { it, expect } from 'vitest'
 import { createWorld } from './index'
 import { bookSale, closeAccounts } from './accounts'
@@ -80,6 +81,10 @@ it('counts deliveries beyond the display log and excludes internal sales, embarg
   expect(f.duties!.adjustment[15]).toBeLessThan(0)
 })
 
+function emptyPeriod(w: World) {
+  finishTradePeriod(w, beginTradePeriod(w)!)
+}
+
 it('rotates only expired columns, replaces the same date and resumes from ordinary arrays', () => {
   const { w, f, month } = fixture()
   const books = new RegionalBooks()
@@ -100,7 +105,7 @@ it('rotates only expired columns, replaces the same date and resumes from ordina
   )
   expect(saved[0].incoming[15]).toBe(1)
   expect(rows.at(-1)!.volumes?.f0[15]).toBe(14)
-  withRegionalBooks(books, () => collectTradePeriod(w))
+  withRegionalBooks(books, () => emptyPeriod(w))
   expect(rows).toHaveLength(12)
   expect(rows[0].incoming[15]).toBe(3)
   expect(rows.at(-1)!.incoming[15]).toBe(0)
@@ -111,8 +116,8 @@ it('rotates only expired columns, replaces the same date and resumes from ordina
     w.day += 30
     snapshot.day = w.day
     withRegionalBooks(books, () => {
-      collectTradePeriod(w)
-      collectTradePeriod(snapshot)
+      emptyPeriod(w)
+      emptyPeriod(snapshot)
     })
   }
   expect(next.tradeWindow![0].made).toBeInstanceOf(Float64Array)
