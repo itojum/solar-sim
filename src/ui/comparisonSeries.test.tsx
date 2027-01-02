@@ -1,7 +1,5 @@
-import { countryLimit } from './countryLimit'
 import { WorldStats } from './WorldStats'
 import { NationalPopulation } from './NationalPopulation'
-import { PageSize } from './Pages'
 import type { Save } from '../worker/types'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -111,30 +109,26 @@ it('reads annual nominal GDP in Cr without substituting production for missing G
   ])
 })
 
-it('does not enumerate all countries even when few remain or the page size is raised', () => {
+it('shows all countries on a short page and starts comparisons with one country', () => {
   const world = createWorld(2026)
   const save: Save = { version: 1, world, series: [] }
   for (const count of [6, 4, 3, 2]) {
     world.factions = Object.fromEntries(
       Object.entries(world.factions).slice(0, count),
     )
-    const limit = Math.min(4, count - 1)
-    expect(countryLimit(world)).toBe(limit)
     const html = renderToStaticMarkup(
-      <PageSize.Provider value={100}>
-        <WorldStats
-          save={save}
-          page="技術・軍事"
-          years={0}
-          goNation={() => {}}
-          goBody={() => {}}
-        />
-      </PageSize.Provider>,
+      <WorldStats
+        save={save}
+        page="技術・軍事"
+        years={0}
+        goNation={() => {}}
+        goBody={() => {}}
+      />,
     )
     expect(
       Object.values(world.factions).filter((f) => html.includes(f.name)),
-    ).toHaveLength(limit)
-    expect(html).toContain('国家の次のページ')
+    ).toHaveLength(count)
+    expect(html).not.toContain('国家の次のページ')
     const chart = renderToStaticMarkup(<NationalPopulation save={save} />)
     expect(chart).toContain('比較する国を追加')
     expect(chart).not.toMatch(/初期国|現存国/)

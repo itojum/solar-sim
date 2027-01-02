@@ -11,12 +11,11 @@ import {
 } from '../worker/history'
 import { Combo } from './Combo'
 import { cityIndex } from '../worker/cityHistory'
-import { Pager, usePages } from './Pages'
+import { Pager, usePages, pageSize as size } from './Pages'
 import { date, events, EventLine, names, planets } from './common'
 import './history.css'
 
 type Jump = { jump: (e: HistoryEvent) => void }
-const size = 12
 
 export function HistoryDialog({
   title,

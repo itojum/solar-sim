@@ -27,7 +27,8 @@ export function facilityLevel(b: Base, name: string) {
   return base + extensions(b.businesses?.[name])
 }
 export const levelText = (level: number) => 'Lv.' + level
-export type SortKey = 'rate' | 'profit' | 'reserves' | 'workers' | 'level'
+export type SortKey =
+  'revenue' | 'rate' | 'profit' | 'reserves' | 'workers' | 'level'
 
 // A closure is a historical record only. It cannot occupy a slot or
 // contribute its final cash balance to current operating totals.

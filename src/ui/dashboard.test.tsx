@@ -217,10 +217,10 @@ it('keeps country pages bounded independently of planet pages', () => {
   expect(planets).toContain('準惑星')
   expect(planets).toContain('海王星')
   const countries = render(visit(start, { page: '国家一覧' }))
-  expect(countries).toContain('国の次のページ')
+  expect(countries).not.toContain('国の次のページ')
   expect(
     Object.values(world.factions).filter((f) => countries.includes(f.name)),
-  ).toHaveLength(4)
+  ).toHaveLength(10)
 })
 
 it('provides paired detail and time-series views at every scope', () => {

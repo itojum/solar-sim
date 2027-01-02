@@ -37,7 +37,6 @@ type Props = {
   focused?: boolean
   focus?: (active: boolean) => void
   paused: boolean
-  overlay?: import('../render/system').Overlay
   choose: (id: string, open: boolean) => void
   setMode: (m: Mode) => void
   layers: Layers
@@ -53,7 +52,6 @@ export function Scene({
   mode,
   focused = false,
   focus,
-  overlay,
   paused,
   choose,
   setMode,
@@ -184,7 +182,7 @@ export function Scene({
   }, [mode])
   useEffect(() => {
     sys.current?.setRotationDrag(rotateDrag)
-    sys.current?.update(w, body, layers, shipId, renderDay, paused, overlay)
+    sys.current?.update(w, body, layers, shipId, renderDay, paused)
     close.current?.update(state)
   })
   // Apply after the renderer receives the new selection and drops any

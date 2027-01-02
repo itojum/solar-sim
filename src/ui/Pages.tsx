@@ -55,9 +55,8 @@ export function usePages<T>(
   rows: readonly T[],
   label: string,
   key: unknown = '',
-  limit = Infinity,
 ) {
-  const size = Math.min(useContext(PageSize), limit)
+  const size = useContext(PageSize)
   const [state, set] = useState({ key, page: 0 })
   const last = Math.max(0, Math.ceil(rows.length / size) - 1)
   const page = state.key === key ? Math.min(state.page, last) : 0

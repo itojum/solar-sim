@@ -422,9 +422,14 @@ function Leaderboard({
   const peak = Math.max(1e-12, ...rows.map((r) => Math.abs(r[field] ?? 0)))
   const ranks = new Map(sorted.map((row, i) => [row.id, i + 1]))
   if (ascending && !short) sorted.reverse()
+  const ranked = usePages(
+    sorted,
+    nation ? '国家順位' : '天体順位',
+    field + ascending,
+  )
   const selected = short
     ? sorted.slice(0, nation ? countryLimit(w) : 5)
-    : sorted
+    : ranked.rows
   const unit =
     index === 0 ? '人' : index === 4 ? '拠点' : index === 5 ? ' / 日' : ' Cr'
   return (
@@ -444,6 +449,7 @@ function Leaderboard({
       {!rows.some((row) => row[field] != null) && (
         <p className="an-note">この指標は初回のGDP集計後に表示します。</p>
       )}
+      {!short && ranked.pager}
       {selected.map((row) => {
         const value = row[field]
         const rank = ranks.get(row.id)!
@@ -1058,7 +1064,7 @@ function Relations({
     [w],
   )
   const records = usePages(rows, '記録', filter)
-  const nations = usePages(factions, '国家', '', countryLimit(w))
+  const nations = usePages(factions, '国家')
   const wars = usePages(w.wars, '戦争')
   const nation = (id: string) =>
     w.factions[id] && (

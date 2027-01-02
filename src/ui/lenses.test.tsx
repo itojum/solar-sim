@@ -24,10 +24,9 @@ it('compares real output only with an available prior closing and surfaces food 
   expect(economy.rows.find((r) => r.id === f.id)?.value).toBe('-50%')
   const crisis = observe(w, old, '危機')
   expect(crisis.alerts.find((r) => r.id === b.id)?.value).toContain('食料')
-  expect(crisis.colors[b.bodyId]).toBe('#ff7773')
+  expect(crisis.alerts).toEqual(economy.alerts)
   for (const lens of lenses) {
     const data = observe(w, old, lens)
-    if (lens !== '政治' && lens !== '危機') expect(data.colors).toEqual({})
     const html = renderToStaticMarkup(
       <Outliner
         w={w}
@@ -52,10 +51,8 @@ it('keeps treaty, economic and conflict news in the relevant views', () => {
     day: 1,
     byPlayer: false,
   }
-  expect(lenses.filter((l) => includesEvent(l, event))).toEqual([
-    '政治',
-    '危機',
-  ])
+  expect(includesEvent('危機', event)).toBe(true)
+  expect(lenses.filter((l) => includesEvent(l, event))).toEqual(['政治'])
   expect(
     includesEvent('経済', {
       ...event,

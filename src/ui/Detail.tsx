@@ -534,7 +534,6 @@ export function Detail({
       : [],
     '外交関係',
     fid,
-    limit,
   )
   const reading = topic?.fid === fid && tab === 2 ? topic.field : undefined
   const selector = (

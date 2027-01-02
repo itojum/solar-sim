@@ -28,7 +28,7 @@ export function compactTable(table: HTMLTableElement) {
     const label = document.createElement('label'),
       box = document.createElement('input')
     box.type = 'checkbox'
-    box.checked = full.has(i)
+    box.checked = full.has(i) || c.hasAttribute('data-default-column')
     box.disabled = i === 0
     if (!box.checked) hidden.add(i)
     box.onchange = () => {

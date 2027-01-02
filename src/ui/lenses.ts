@@ -6,13 +6,8 @@ import { matchesKind, turningPoint } from '../worker/history'
 import { headcount, creditAmount, percentPoints } from './credits'
 import { names } from './common'
 
-export const lenses = ['政治', '経済', '暮らし', '貿易・航路', '危機'] as const
-export type Lens = (typeof lenses)[number]
-export const legend: Partial<Record<Lens, string>> = {
-  政治: '居住人口が最多の国の色',
-  '貿易・航路': '航路の線幅は積載率',
-  危機: '赤は不足・封鎖・交戦・急落',
-}
+export const lenses = ['政治', '経済', '暮らし', '貿易・航路'] as const
+export type Lens = (typeof lenses)[number] | '危機'
 export function includesEvent(lens: Lens, e: HistoryEvent) {
   const topic = turningPoint(e)
   switch (lens) {
@@ -87,25 +82,19 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
     countries: Row[] = [],
     bodies: Row[] = []
   const owned = new Map<string, Base[]>(),
-    local = new Map<string, Base[]>()
-  const danger = new Set<string>()
+    local = new Set<string>()
   const fighting = new Set(w.wars.flatMap((x) => [x.attacker, x.defender]))
   const pop = bodyPopulation(w)
   const heads: Record<string, number> = {}
   for (const b of Object.values(w.bases)) {
     if (b.status === 'abandoned') continue
-    for (const [map, id] of [
-      [owned, b.ownerId],
-      [local, b.bodyId],
-    ] as const) {
-      const a = map.get(id) ?? []
-      a.push(b)
-      map.set(id, a)
-    }
+    const sites = owned.get(b.ownerId) ?? []
+    sites.push(b)
+    owned.set(b.ownerId, sites)
+    local.add(b.bodyId)
     heads[b.ownerId] = (heads[b.ownerId] ?? 0) + b.population
     const issue = shortage(b) || (b.blockade ? '封鎖' : '')
     if (issue) {
-      danger.add(b.bodyId)
       alerts.push({
         id: b.id,
         type: 'base',
@@ -183,8 +172,7 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
       .filter(Boolean)
       .join('・')
     if (issue) {
-      alerts.push({ ...row, value: issue, growth: undefined })
-      for (const b of sites) danger.add(b.bodyId)
+      alerts.push({ ...row, value: issue, sort: people, growth: undefined })
     }
   }
   if (lens === '貿易・航路')
@@ -198,8 +186,7 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
           creditAmount(partner.value * rate) +
           ' Cr）'
     }
-  const colors: Record<string, string> = {}
-  for (const [id, sites] of local) {
+  for (const id of local) {
     const people = pop[id] ?? 0
     bodies.push({
       id,
@@ -209,17 +196,6 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
       sort: people,
       growth: change(people, old?.population?.[id]),
     })
-    if (lens === '政治') {
-      const totals: Record<string, number> = {}
-      for (const b of sites)
-        totals[b.ownerId] = (totals[b.ownerId] ?? 0) + b.population
-      const leader = Object.keys(totals).sort(
-        (a, b) => totals[b] - totals[a],
-      )[0]
-      colors[id] = w.factions[leader].color
-    } else if (lens === '危機') {
-      if (danger.has(id)) colors[id] = '#ff7773'
-    }
   }
   if (lens === '貿易・航路') {
     for (const ship of Object.values(w.ships)) {
@@ -250,5 +226,5 @@ export function observe(w: World, info: Overview | undefined, lens: Lens) {
       Number(b.value.includes('食料')) - Number(a.value.includes('食料')) ||
       a.sort - b.sort,
   )
-  return { rows, countries, bodies, alerts, colors, total, growth, compare }
+  return { rows, countries, bodies, alerts, total, growth, compare }
 }

@@ -2,14 +2,7 @@ import { appendSnapshot, currentRegion, cursor } from './worker/live'
 import { isDetail, start, visit, switchView, type Place } from './ui/navigation'
 import { initialPolicy } from './ui/policy'
 import { Outliner } from './ui/Outliner'
-import {
-  lenses,
-  legend,
-  includesEvent,
-  observe,
-  delta,
-  type Lens,
-} from './ui/lenses'
+import { lenses, includesEvent, observe, delta, type Lens } from './ui/lenses'
 import { headcount } from './ui/credits'
 import type { Overview } from './worker/overview'
 import './ui/observer.css'
@@ -460,7 +453,10 @@ function App() {
           )}
           {!!w.wars.length && <span>戦争 {w.wars.length}</span>}
           {!!data.alerts.length && (
-            <button onClick={() => switchLens('危機')}>
+            <button
+              aria-pressed={watch && lens === '危機'}
+              onClick={() => switchLens('危機')}
+            >
               異常 {data.alerts.length}
             </button>
           )}
@@ -544,27 +540,21 @@ function App() {
               )
               setFid('')
             }}
-            overlay={{ colors: data.colors, trade: lens === '貿易・航路' }}
             layers={layers}
             toggle={() => toggle(!menu)}
           />
           {mode === 'system' && (
-            <>
-              <nav aria-label="観察テーマ" className="lensDock">
-                {lenses.map((l) => (
-                  <button
-                    key={l}
-                    aria-pressed={lens === l}
-                    onClick={() => switchLens(l)}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </nav>
-              {legend[lens] && (
-                <small className="mapLegend">{legend[lens]}</small>
-              )}
-            </>
+            <nav aria-label="観察テーマ" className="lensDock">
+              {lenses.map((l) => (
+                <button
+                  key={l}
+                  aria-pressed={lens === l}
+                  onClick={() => switchLens(l)}
+                >
+                  {l}
+                </button>
+              ))}
+            </nav>
           )}
           {menu && (
             <div className="menu glass layers">
