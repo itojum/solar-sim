@@ -445,7 +445,10 @@ describe('quarterly destination reviews', () => {
       emigrate(world, world.factions[f.id], [world.bases[home.id]])
       expect(travellers(world).length).toBeGreaterThan(0)
     }
-    expect(JSON.stringify(restored)).toBe(JSON.stringify(w))
+    // Fields first set after the reload move to the end of a plain object.
+    expect(JSON.parse(JSON.stringify(restored))).toEqual(
+      JSON.parse(JSON.stringify(w)),
+    )
     expect(x.survey).toBe(first)
     w.day += 30
     emigrate(w, f, [home])

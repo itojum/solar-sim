@@ -222,3 +222,14 @@ it('refreshes the tools and employer behind an unchanged job roster', () => {
     expect(b.businesses).toEqual(fresh.businesses)
   }
 })
+
+it('scales the cost of living band with contract prices', () => {
+  const original = createWorld(168).bases.b0
+  const offer = (priceIndex: number) => {
+    const b = structuredClone(original)
+    b.plant!.price = b.plant!.price.map(p => p * 1000)
+    recruit(b, 1, undefined, { day: 30, emergency: true, priceIndex })
+    return b.labor!.reference!
+  }
+  expect(offer(10)).toBeCloseTo(10 * offer(1), 8)
+})

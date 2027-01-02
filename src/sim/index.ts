@@ -54,7 +54,6 @@ import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, OpeningMode, World } from './types'
 import {
-  openingQuotes,
   populationShares,
   regions,
   type City,
@@ -85,17 +84,19 @@ export {
   relationKey,
 } from './core'
 
-export function createWorld(seed: number, mode: OpeningMode = false) {
+export function createWorld(seed: number, mode: OpeningMode = 'countries') {
   return initialize(seed, false, mode)
 }
 // Cold fixtures exercise first hiring, construction and settlement in isolation.
+// They keep the ten-region geography that random nations also use.
+// Names and technology come from the regions, not from a draw.
 export function coldWorld(seed: number) {
   return initialize(seed, true)
 }
 function initialize(
   seed: number,
   cold: boolean,
-  mode: OpeningMode = false,
+  mode: OpeningMode = 'countries',
 ): World {
   // Build both worlds from the same seed. Rehearsal needs an independent
   // RNG and ledgers with the same field and array layouts as regular play.
@@ -108,8 +109,8 @@ function initialize(
   return w
 }
 function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
-  const useCountries = mode === 'countries'
   const randomNations = mode === true
+  const useCountries = !cold && !randomNations
   const w: World = {
     day: START_DAY,
     seed,
@@ -157,12 +158,7 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
     )
     if (country) f.countryId = country.id
     f.region = region
-    if (!randomNations && !cold)
-      f.priceTerms = {
-        index: country
-          ? countryEquipment[country.id].index
-          : openingQuotes[region],
-      }
+    if (country) f.priceTerms = { index: countryEquipment[country.id].index }
     for (const design of installed) f.tech[design] = 2
     initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
@@ -175,12 +171,9 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
     city: City,
     population: number,
   ) {
-    const region = regions[f.region!]
     const b = found(w, f, 'city', 'earth', city, population)
-    if (!randomNations && !cold) {
-      const [machines, offices, farm] = f.countryId
-        ? countryEquipment[f.countryId].tools
-        : region.tools
+    if (f.countryId) {
+      const [machines, offices, farm] = countryEquipment[f.countryId].tools
       installOpeningTools(b, f, [machines, city.officeTools ?? offices, farm])
     }
     return b

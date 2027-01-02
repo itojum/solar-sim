@@ -131,6 +131,20 @@ it('uses a second source once, in order of delivered price, without buying the s
   expect(w.ground!.flows[local.id].alternate[item]).toBeCloseTo(50)
   expect(q.stock[item]).toBeCloseTo(100)
 })
+it('keeps clearing for a funded buyer after the highest bidder runs out of money', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.merchants = 0
+  foreign.businesses = {}
+  foreign.office = undefined
+  w.factions[foreign.ownerId].bank = undefined
+  clear(w)
+  const { [foreign.id]: poor, [local.id]: rich } = w.ground!.flows
+  expect(poor.ordered[item]).toBeCloseTo(70)
+  expect(poor.unmet[item]).toBe(poor.ordered[item])
+  expect(rich.unmet[item]).toBeCloseTo(0)
+  expect(source.plant!.stock[item]).toBeCloseTo(20)
+})
+
 it('keeps slow deliveries outside both stores and settles once upon receipt across a save', () => {
   const { w, source, local, foreign } = setup()
   local.blockade = 'closed'
@@ -1143,11 +1157,8 @@ it('prefers an affiliated steel supplier only for close industrial bids', async 
   })
   w.companies = {
     parent: firm('parent', local.id, '製鋼所'),
-    child: {
-      ...firm('child', foreign.id, '建材工場'),
-      parentCompany: 'parent',
-      group: { parent: 'parent', since: w.day, equity: false },
-    },
+    child: {...firm('child', foreign.id, '建材工場'), parentCompany: 'parent',
+      group: { parent: 'parent', since: 0, equity: false }},
   }
   for (const f of Object.values(w.companies)) {
     w.bases[f.home].plots = { [f.specialty]: {

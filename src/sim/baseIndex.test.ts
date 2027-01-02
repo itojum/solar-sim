@@ -42,10 +42,10 @@ it('groups the physical shares once, excluding orbit and inactive sites', () => 
   const w = createWorld(2026)
   const raw = JSON.stringify(w)
   const regions = baseIndex(w).byRegion
-  expect(regions.size).toBe(10)
+  expect(regions.size).toBe(25)
   const a = w.bases.b0
   const sites = surfaceStores(w, a.ownerId, a.bodyId)
-  expect(sites).toHaveLength(5)
+  expect(sites).toHaveLength(3)
   expect(onHand(sites, 0)).toBe(sites.reduce((n, b) => n + b.stock.water, 0))
   expect(JSON.stringify(w)).toBe(raw)
   const moon = found(w, w.factions[a.ownerId], 'colony', 'moon', '月', 400)

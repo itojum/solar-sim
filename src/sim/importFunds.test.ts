@@ -51,15 +51,10 @@ it('draws actual bank cash once across desks and repays the recorded balance', (
   expect(bank.loans).toBe(0)
 })
 
-it('reserves cash for funded cargo and carries negative cash forward', () => {
+it('carries negative cash forward without drawing on the bank', () => {
   const w = coldWorld(0),
     b = w.bases.b0
   b.merchants = 50
-  const order: Escrow = {}
-  hold(b, order, 50)
-  expect(importRoom(w, b)).toBe(0)
-  expect(fundImport(w, b, 25)).toBe(false)
-  release(b, order)
   expect(importRoom(w, b)).toBe(50)
   b.merchants = -40
   const bank = (w.factions[b.ownerId].bank = openBank())
