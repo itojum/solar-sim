@@ -2,6 +2,8 @@
 
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
+- [生産・輸送・金融などで能力や選択肢がゼロになる条件](zero-factors.md)
+- [シード168の人口減少・国家消滅と名目GDP](seed168.md)
 - [成立しなかった取引と早めの発注（#507）](lost-trade.md)
 - [企業の余剰利益を賞与・追加配当で還元する案の比較（#508）](profit-sharing.md)
 - [輸出契約への貿易金融の要否（#509）](trade-finance.md)

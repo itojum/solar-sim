@@ -276,3 +276,16 @@ it('moves ordered holdings and redistributes savings from unoccupied groups in t
     )
   }
 })
+
+it.each(['water', 'energy', 'food'] as const)('checks the next month of %s before a move', r => {
+  for (const setup of [fixture, shortage]) {
+    const { w, a, b } = setup()
+    const population = a.population
+    b.balance[r] = -1e12
+    migrate(w)
+    expect(a.population).toBe(population)
+    b.balance[r] = 0
+    migrate(w)
+    expect(a.population).toBeLessThan(population)
+  }
+})

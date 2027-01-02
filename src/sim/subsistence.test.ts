@@ -4,7 +4,7 @@ import { YEAR } from './core'
 import { closeAccounts } from './accounts'
 import { closeOccupations } from './occupations'
 import { reconcileWorkforce, renewShifts } from './labor'
-import { assignPlots, harvest } from './subsistence'
+import { assignPlots, collectedWater, harvest } from './subsistence'
 import { layOutWorld } from './shapes'
 import { rations } from './materialId'
 
@@ -35,7 +35,9 @@ it('reserves only idle land, releases growers before payroll and respects physic
   assignPlots(b)
   expect(l.employed).toBe(l.growers)
   b.stock.water = 0
-  expect(harvest(b, 10)).toBe(0)
+  b.weather.precipitation = 0
+  b.foodDelta = 0
+  expect(harvest(b, 10)).toBeCloseTo(l.growers! * 0.001725 * 0.5)
   renewShifts(b, l.automation)
   expect(l.employed).toBe(0)
   expect(l.paidWorkers).toBe(0)
@@ -141,4 +143,26 @@ it('allows rain-fed work on spare land when all machinery fails', () => {
   expect(harvest(b, 12)).toBeCloseTo(l.growers! * 0.001725)
   b.localLimits!.food = b.normalFood
   expect(harvest(b, 12)).toBe(0)
+})
+
+it('limits hand collection to unused catchment and local household needs', () => {
+  const { b, l } = distress()
+  b.stock.water = 0
+  b.balance.water = -10
+  b.industrialInputs = undefined
+  b.localLimits!.water = 8
+  b.weather.precipitation = 0
+  b.foodDelta = 0
+  assignPlots(b)
+  expect(l.growers).toBeGreaterThan(0)
+  expect(collectedWater(b, 10, 10)).toBe(2)
+  b.weather.precipitation = 1
+  expect(collectedWater(b, 10, 10)).toBe(4)
+  expect(collectedWater(b, 1, 10)).toBe(1)
+  b.balance.water = 0
+  expect(collectedWater(b, 10, 10)).toBe(0)
+  b.balance.water = -10
+  b.kind = 'colony'
+  expect(collectedWater(b, 10, 10)).toBe(0)
+  expect(b.stock.water).toBe(0)
 })
