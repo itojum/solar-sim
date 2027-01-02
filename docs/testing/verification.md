@@ -148,7 +148,7 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 
 結果の表は実行の概要欄とジョブのログに出る。
 
-通常の比較では両版ともブラウザの既定方式（TS・SoA・非同期月次Worker）で進める。両版に `src/worker/monthlyBench.ts` が必要。CLIでも `--mode` で同じ方式を選べる。
+通常の比較では両版ともブラウザの既定方式（TS・SoA・非同期月次Worker）で進める。`src/worker/monthlyBench.ts` のない旧版は `src/sim/index.ts` の日次進行を1スレッドで測り、集計では月次Workerの検査を省く。この場合のCPU時間は、旧版の全計算と新版の全スレッドの合計の比較になる。CLIでも `--mode` で同じ方式を選べる。
 
 | mode | 比較元 → 変更後 | 用途 |
 |---|---|---|

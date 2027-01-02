@@ -24,7 +24,7 @@ function sample(result, memory, worker, days) {
     throw Error('試行データが不完全です')
   if (worker && (!verified || verified !== sent || !ready || !reused))
     throw Error('月次Workerの検証不足')
-  return { ...(result.scans && { scans: result.scans, overlap: result.overlap, closings: result.closings }), cpuUs, progressUs, wallUs, peakRssKiB, memory, worker, verified, sent,
+  return { ...(result.single && { single: true }), ...(result.scans && { scans: result.scans, overlap: result.overlap, closings: result.closings }), cpuUs, progressUs, wallUs, peakRssKiB, memory, worker, verified, sent,
     replies, ready, missed, reused, hash, periods: economy.length,
     monthlyHash: createHash('sha256').update(JSON.stringify(economy)).digest('hex') }
 }
@@ -40,7 +40,7 @@ export function records(rows, settings, env) {
     const plan = schedule(rows, i)
     for (const [index, { row, sides }] of plan.entries()) {
       const [a, b] = row.pairs[i].map((v, side) =>
-        sample(v, memory[side], mode !== 'sync' && (mode !== 'parallel' || side === 1), days))
+        sample(v, memory[side], !v.single && mode !== 'sync' && (mode !== 'parallel' || side === 1), days))
       pairs.push({ round: i + 1, position: index + 1, seed: row.seed,
         order: together ? 'concurrent' : sides[0] ? 'BA' : 'AB',
         warmupDays: together ? 0 : warmup, warmupSeed: together ? null : plan[0].row.seed,

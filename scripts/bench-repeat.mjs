@@ -43,7 +43,7 @@ function check(data) {
           p.warmupSeed !== (together ? null : plan[0].row) ||
           p.warmupDays !== (together ? 0 : warmup)) throw Error('試行順・暖機の不一致')
       for (const [side, v] of [p.a, p.b].entries()) {
-        const worker = mode !== 'sync' && (mode !== 'parallel' || side === 1)
+        const worker = !v.single && mode !== 'sync' && (mode !== 'parallel' || side === 1)
         if (settings.scans && !Object.keys(scanCounts()).every(k =>
           Number.isSafeInteger(v.scans?.[k]) && v.scans[k] >= 0))
           throw Error('候補走査件数が不正')
