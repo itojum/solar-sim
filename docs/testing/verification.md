@@ -68,6 +68,8 @@ Node.js 24.22.3 で `npx vitest run --project=unit src/sim/longRunWarnings.test.
 
 #### 地域市場の記録を調べる
 
+`node scripts/lost-trade.mjs saves/seed2026-200.json.gz 360` は保存から進め、取引が成立しなかった理由、家計の注文と購入、欠品、便の待ち日数と積載率を集計する。[定義と実測値](../investigations/lost-trade.md)。
+
 `node scripts/market-audit.mjs saves/seed2026-{20,100,200}.json.gz` で既存セーブの加工品在庫、地上の受注量と未納量、補助金の上限と内訳を確認する。出力はセーブごとに1行のJSON。休止からの復帰は同じシードの前の入力と比較するので古い順に指定する。[地域市場の検証](../results/regional-verification.md)に各指標の定義と実測値を掲載した。
 
 #### 気になる年を画面で見る
