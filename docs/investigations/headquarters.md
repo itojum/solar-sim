@@ -116,7 +116,7 @@
 
 売上連動の管理費を維持した「再編・撤廃」で、4シード延べ9,074回の審査のうち100件が成立した。不振3〜5期での早期救済78件、6期以上での救済18件、同業の低収益企業との統合4件。買い手候補の国内グループなし1,437回、本社の債務・権利・営業条件などで除外1,614回、支店単位の条件で除外3,199回、価格・回収条件で除外212回、残る買い手条件に合わず2,512回。最初に該当した理由を記録しており、同一企業の再審査を含む。
 
-次は支店単位の不成立を掘り下げる。全社譲渡を妨げる条件が一部の支店に限られる場合に、未払い・担保・輸送中の在庫・雇用の帰属を維持したまま切り離せる事業が何件あるかを先に測る。現時点では部分譲渡の効果は未検証。
+支店単位の不成立が多かったため、続いて全社譲渡が難しいときに一部の事業だけを譲れるかを調べた。結果は末尾の比較に記載する。
 
 ### 再現用の試作
 
@@ -127,3 +127,89 @@
 - 再編・撤廃　[試作](https://github.com/itojum/solar-sim/commit/881689e6faaca3c48025b4be74d01b05cdf6ce59)・[200年比較](https://github.com/itojum/solar-sim/actions/runs/53233172412)
 - 最低額＋再編・上限あり　[試作](https://github.com/itojum/solar-sim/commit/aa2371ab37d310668ae45812aa9cd500fb299d63)・[200年比較](https://github.com/itojum/solar-sim/actions/runs/53233024835)
 - 最低額＋再編・撤廃　[試作](https://github.com/itojum/solar-sim/commit/4c176e882fa9ca0c75237e3cec6ce288381e659a)・[200年比較](https://github.com/itojum/solar-sim/actions/runs/53233013878)
+
+## 支店譲渡・参入審査・企業グループの追加検証
+
+### 結果の読み方
+
+- 不振会社から採算のよい支店まで移すと、622件の譲渡が発生した。譲渡対象を赤字6期以上で輸送中の在庫がない支店に絞ると30件になり、家計消費の減少幅は32.57%から4.58%に縮んだ。輸出はなお21.06%減った。譲渡件数には同じ支店の再譲渡を含み、救済した法人数とは異なる。
+- 人口別の従来枠に達してから追加の売上、黒字期間、給与原資を求めた local は、設立502社、5年生存81.40%、上位残留31.02%。家計消費は0.35%減に収まったが、GDPと輸出が低下した。追加の必要期間を短くした depth は輸出が28.59%減った。
+- 支店譲渡をせず、採算の取れる分社だけ上限を外した spin は、シード0・1・3で経済指標に変化がなく、2026で輸出が約25%減った。既存企業が黒字のとき新規参入も許す sound はGDPが3.26%増えた一方、輸出は全シードで減った。
+- 買収の可否を確認する前に再建出資を認めた group と groupopen は、分社上限の有無にかかわらず輸出が4割以上減った。そこで、既存のルールで全社譲渡が成立する案件だけで法人を残す方法を比較した。
+- 全社譲渡が可能なときだけ出資を認める offer では、合併は21件から5件へ減り、その他の5年以内退出は57件から56件へ減った。家計消費と輸出は4シードの幾何平均で改善しても、シード3の輸出は約18%減、2026のGDPは約9%減となった。業種を限定する related、直近3期も黒字を求める steady では、いずれもGDPの減少幅が広がった。
+- 出資額を全事業譲渡で創業組合が受け取れる金額の10%とし、増資で会社が受け取る valuation と既存持分の売却で組合が受け取る secondary を比べた。ともに輸出は増えたが、GDP、家計消費ともに減った。
+- return は見込配当利回りが全社買収の見込利回りを上回るときに出資する。家計消費と輸出が増えた一方、2026の実質GDPが8.8%減った。resilient はさらに、吸収した場合に買い手の投資余力が創業資金の25%未満まで減るときに絞った。final では出資のほうが少額で済むことを明示し、期中の累計を計測した。
+
+### 採用できる範囲
+
+#520 の最終案（final）は、分社後の所属と独立、および条件付きの出資と調達優先を扱う。本社の固定上限の変更は含めない。4シードとも実質GDP、家計消費、輸出の期間平均が各基準と一致。CPU時間の比の幾何平均は +1.31%、最大RSSは −1.67%。新設434社、うち分社28社、全社合併21件、5年生存357/419社も基準と一致した。
+
+| シード | 分社 | うち独立審査で離脱 | 全社合併 | 期末存続・所属あり |
+|---|---:|---:|---:|---:|
+| 0 | 11 | 11 | 2 | 0 |
+| 1 | 5 | 5 | 6 | 0 |
+| 3 | 4 | 2 | 6 | 2 |
+| 2026 | 8 | 7 | 7 | 0 |
+
+最終案だけは最終状態に加え、期中の加入・離脱・評価の呼び出しも計数した。出資による加入、持分の買い戻し、提携終了による離脱、系列の調達優先が適用された見積もりは、いずれも4シードで0件。独立審査での離脱は25件。分社28件から独立25件と期末存続・所属あり2件を引いた1件は所属したまま法人が終了した。系列の仕入先が供給できる場合、割高な場合、出資・買い戻しが成立する場合は個別テストで確認した。通常プレイで優先取引や買収による系列化が増える根拠はまだない。現段階で固定上限の代替には使えないため #421 を継続する。
+
+### 支店譲渡・参入条件・グループ化の比較表
+
+基準は `df1545a7`。各案を同じ基準と同じマシンで200年、シード0・1・3・2026で個別に比較した。月次WorkerのTypeScript経路を使用。実質GDP・名目家計消費・名目輸出は世界の2,435期平均、CPUは実行全体。各シードの変更後÷変更前の幾何平均から1を引いた百分率を示す。件数は4シードの合計。5年生存と雇用上位5社の残留はそれぞれ全シードの分子と分母を合算した。支店譲渡と法人合併は別集計。
+
+| 試作 | Bench | 設立 | 異なる参入先 | 期末存続 | 合併 | 支店譲渡 | 5年生存% | 上位残留% | GDP% | 消費% | 輸出% | CPU% |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 基準 | — | 434 | 364 | 349 | 21 | — | 85.20 | 34.69 | 0 | 0 | 0 | 0 |
+| [全社売却不成立後の支店譲渡](https://github.com/itojum/solar-sim/commit/c43cf777b596fa8b240a666406bc747e914e60ae) | [branch](https://github.com/itojum/solar-sim/actions/runs/53234859482) | 616 | 398 | 400 | 19 | 622 | 67.52 | 44.38 | -18.92 | -32.57 | -41.15 | -3.90 |
+| [支店譲渡＋既存本社数に応じた売上審査](https://github.com/itojum/solar-sim/commit/d128d62ae0d21e43fdb53f921a2e96de66549a1d) | [market](https://github.com/itojum/solar-sim/actions/runs/53234862145) | 542 | 363 | 342 | 18 | 598 | 67.12 | 47.62 | -16.20 | -32.98 | -37.77 | -2.77 |
+| [支店譲渡＋給与12期確保](https://github.com/itojum/solar-sim/commit/aae5b83b2ecdaa08092f4c11d181d5f1b587919b) | [reserve](https://github.com/itojum/solar-sim/actions/runs/53234865068) | 298 | 204 | 210 | 8 | 109 | 73.13 | 51.87 | -2.27 | -20.49 | -42.33 | 1.07 |
+| [支店譲渡＋36期回収](https://github.com/itojum/solar-sim/commit/a20b6b1774c1930eddfe98ce2154c9eacde82cee) | [yield](https://github.com/itojum/solar-sim/actions/runs/53234867935) | 648 | 396 | 398 | 33 | 743 | 66.18 | 50.95 | -16.56 | -35.21 | -55.27 | -2.68 |
+| [不振支店だけを譲渡](https://github.com/itojum/solar-sim/commit/29dd836d84809b31663383f9a084a2be6f1dc197) | [distressed](https://github.com/itojum/solar-sim/actions/runs/53235564307) | 811 | 523 | 541 | 51 | 30 | 69.78 | 33.48 | -6.45 | -4.58 | -21.06 | 0.13 |
+| [不振支店＋売上基準の段階引上げ](https://github.com/itojum/solar-sim/commit/4e9dc6a86c691337a43ad1d66e940fda8939c646) | [scale](https://github.com/itojum/solar-sim/actions/runs/53235567203) | 746 | 491 | 501 | 45 | 29 | 71.17 | 34.95 | -1.30 | -1.99 | -22.97 | -1.37 |
+| [不振支店＋本社数に応じた売上基準の二乗補正](https://github.com/itojum/solar-sim/commit/8c729d4d52424c093b49e9010b5ee57354187838) | [crowding](https://github.com/itojum/solar-sim/actions/runs/53235570030) | 685 | 473 | 467 | 48 | 9 | 72.91 | 36.57 | -0.85 | -1.46 | -17.75 | 0.70 |
+| [不振支店＋黒字60期](https://github.com/itojum/solar-sim/commit/21e70fba17fd659507a1fc154e3eec5f797c8636) | [history](https://github.com/itojum/solar-sim/actions/runs/53235572706) | 648 | 463 | 477 | 41 | 14 | 79.32 | 38.71 | -15.02 | -15.93 | -1.13 | -0.36 |
+| [不振支店＋地元の経営危機時に新設延期](https://github.com/itojum/solar-sim/commit/209e1660de2d8bdf296469c0ec5d40478d2eb344) | [track](https://github.com/itojum/solar-sim/actions/runs/53235575166) | 816 | 501 | 504 | 63 | 16 | 67.01 | 29.16 | -6.60 | -7.20 | -14.16 | 2.68 |
+| [清算した同業の再設立を5年延期](https://github.com/itojum/solar-sim/commit/62f769e92bf62b4e80b072c63dbbd00a2d6c90a7) | [repeat](https://github.com/itojum/solar-sim/actions/runs/53236300725) | 755 | 490 | 488 | 59 | 11 | 68.30 | 43.12 | -10.90 | -13.84 | -20.64 | 3.82 |
+| [同一拠点に設立5年未満の本社があれば延期](https://github.com/itojum/solar-sim/commit/d22067a963239a5ece6b00616430b83ad51b91d4) | [maturity](https://github.com/itojum/solar-sim/actions/runs/53236303829) | 737 | 482 | 506 | 35 | 30 | 72.02 | 31.63 | -6.61 | -7.42 | -17.22 | 1.23 |
+| [今期と過去の決算で利益率10%以上](https://github.com/itojum/solar-sim/commit/a9628cbd5245a01d9681502905d3b0a4de326380) | [stress](https://github.com/itojum/solar-sim/actions/runs/53236306314) | 681 | 432 | 457 | 29 | 16 | 70.51 | 43.13 | -19.65 | -30.01 | -42.13 | -0.82 |
+| [同じ職場への追加参入に黒字60期](https://github.com/itojum/solar-sim/commit/5e102a3c28b9a8934232306ab2f7672db1095ba0) | [sector](https://github.com/itojum/solar-sim/actions/runs/53236308803) | 728 | 467 | 479 | 54 | 4 | 70.80 | 31.91 | -4.71 | -7.08 | -10.19 | 2.68 |
+| [本社集中時に黒字実績を36期ずつ追加](https://github.com/itojum/solar-sim/commit/3ca9a13c0355af8d10348196a4feaaaa6fb9c538) | [tenure](https://github.com/itojum/solar-sim/actions/runs/53236718019) | 747 | 515 | 522 | 55 | 3 | 74.19 | 34.85 | -4.91 | -4.20 | -22.17 | 0.60 |
+| [本社集中時に給与6期分ずつ追加](https://github.com/itojum/solar-sim/commit/9b35e0fb38f9c1ae3c5f72721a2ea509fdf07cad) | [cushion](https://github.com/itojum/solar-sim/actions/runs/53236720608) | 674 | 432 | 430 | 64 | 22 | 69.80 | 40.95 | -5.15 | -10.49 | -25.89 | 1.32 |
+| [人口に応じて売上・黒字36期・給与6期を追加](https://github.com/itojum/solar-sim/commit/f8dcefa7181285caf6623e091f8f34b4a9af32be) | [local](https://github.com/itojum/solar-sim/actions/runs/53236723284) | 502 | 394 | 388 | 24 | 9 | 81.40 | 31.02 | -2.96 | -0.35 | -6.78 | 0.37 |
+| [人口に応じて売上・黒字12期・給与3期を追加](https://github.com/itojum/solar-sim/commit/df0a1e077521314c18025cc78225e719403f9f4a) | [depth](https://github.com/itojum/solar-sim/actions/runs/53236726161) | 558 | 409 | 415 | 13 | 7 | 78.11 | 38.40 | -4.31 | -14.46 | -28.59 | 0.86 |
+| [黒字分社のみ上限撤廃](https://github.com/itojum/solar-sim/commit/32214d82798cb86f2408eb97a42a01dadbf53a89) | [spin](https://github.com/itojum/solar-sim/actions/runs/53237102403) | 451 | 382 | 382 | 17 | — | 89.02 | 28.62 | -3.30 | -2.40 | -6.88 | 2.08 |
+| [分社自由化＋本社集中時は既存各社の成熟・黒字を確認](https://github.com/itojum/solar-sim/commit/921d68d4e5d69d026c43f284e0458a44c7d3a090) | [sound](https://github.com/itojum/solar-sim/actions/runs/53237106100) | 677 | 435 | 454 | 33 | — | 71.52 | 36.85 | 3.26 | -4.32 | -23.70 | -0.11 |
+| [既存各社の成熟・黒字＋追加参入元の黒字60期](https://github.com/itojum/solar-sim/commit/a7a7d4e6444833bd0f9a7e996057a3e8ac64b309) | [mature](https://github.com/itojum/solar-sim/actions/runs/53237108983) | 668 | 437 | 446 | 28 | — | 70.12 | 37.07 | -1.58 | -7.87 | -25.51 | 2.57 |
+| [グループ参加・独立（本社上限あり）](https://github.com/itojum/solar-sim/commit/7e15e0ee2a3b12c3882b0c1ced69e1eb8cc37004) | [group](https://github.com/itojum/solar-sim/actions/runs/53237752290) | 454 | 329 | 335 | 4 | — | 76.92 | 42.40 | -22.04 | -34.49 | -44.36 | 1.36 |
+| [グループ参加・独立＋黒字分社の上限解除](https://github.com/itojum/solar-sim/commit/6ae5b1deddb7dcd32a8c66297619c6588765268b) | [groupopen](https://github.com/itojum/solar-sim/actions/runs/53237754922) | 463 | 335 | 351 | 5 | — | 79.20 | 37.42 | -21.66 | -30.44 | -41.83 | 0.06 |
+| [全社買収成立時に出資による存続を審査](https://github.com/itojum/solar-sim/commit/ec750347b4e8c621c53b43f7f6ff7c3c099433d0) | [offer](https://github.com/itojum/solar-sim/actions/runs/53238311166) | 434 | 366 | 359 | 5 | — | 85.79 | 32.84 | -2.06 | 0.40 | 1.28 | -0.32 |
+| [全社買収成立時の出資＋分社上限解除](https://github.com/itojum/solar-sim/commit/12de4e2d986e399d608e344cb7992bdffeab6d7d) | [offeropen](https://github.com/itojum/solar-sim/actions/runs/53238313870) | 425 | 362 | 364 | 3 | — | 87.97 | 31.98 | -3.27 | -4.25 | -5.28 | 5.28 |
+| [買収先が同業または原料・製品で関連する場合だけ出資](https://github.com/itojum/solar-sim/commit/bd7a59ae063961d4c4b057590234ece34a2f5eb2) | [related](https://github.com/itojum/solar-sim/actions/runs/53239137368) | 474 | 394 | 382 | 10 | — | 84.31 | 28.79 | -3.34 | -0.87 | -3.37 | -0.59 |
+| [直近3期も各期の利益で回収可能な場合だけ出資](https://github.com/itojum/solar-sim/commit/6ae40a909f1184de57bffe6318658c14de2c8840) | [steady](https://github.com/itojum/solar-sim/actions/runs/53239140886) | 453 | 383 | 375 | 6 | — | 85.68 | 29.50 | -3.25 | 0.14 | 2.08 | -1.46 |
+| [譲渡価格と現金の合計の10%で増資](https://github.com/itojum/solar-sim/commit/0bd77f6d24f56e75864bef2527129dbcefca93db) | [valuation](https://github.com/itojum/solar-sim/actions/runs/53240047007) | 424 | 357 | 353 | 7 | — | 86.80 | 30.43 | -4.45 | -0.88 | 3.09 | 0.34 |
+| [譲渡価格と現金の合計の10%で組合から持分取得](https://github.com/itojum/solar-sim/commit/897c68cc7f6237014e789e384db001a2dc8bf591) | [secondary](https://github.com/itojum/solar-sim/actions/runs/53240049346) | 446 | 374 | 378 | 2 | — | 85.23 | 34.55 | -2.69 | -0.50 | 5.98 | 0.85 |
+| [配当利回りが全社買収の見込利回りを上回る場合のみ出資](https://github.com/itojum/solar-sim/commit/6d2926abea3f92cf6abb3c89d44321d0fa6eb25f) | [return](https://github.com/itojum/solar-sim/actions/runs/53241030210) | 463 | 391 | 375 | 16 | — | 86.00 | 31.07 | -2.28 | 0.93 | 4.25 | -1.43 |
+| [高利回り出資かつ吸収時の余力が乏しい場合に限定](https://github.com/itojum/solar-sim/commit/cc51197fd75180153b3e1d8e40e3fefc7ab85726) | [resilient](https://github.com/itojum/solar-sim/actions/runs/53241032973) | 434 | 364 | 349 | 21 | — | 85.20 | 34.69 | 0.00 | 0.00 | 0.00 | 0.84 |
+| [最終案・買収より少額の出資に限定、累計回数を記録](https://github.com/itojum/solar-sim/commit/b3216107e3489b5fa7d89017f8d045613e3cfa3c) | [final](https://github.com/itojum/solar-sim/actions/runs/53241936249) | 434 | 364 | 349 | 21 | — | 85.20 | 34.69 | 0.00 | 0.00 | 0.00 | 1.31 |
+
+最初の4案は全社買収が成立しなかった不振企業から、創業事業以外の支店を国内企業に譲渡できるようにした。次の13案は譲渡対象を赤字6期以上の支店に限定し、輸送中の在庫も除外した。いずれも新設・分社の本社数上限を解除。続くspin・sound・matureの3案では支店譲渡を外し、分社の上限解除を共通にした。既存各社の成熟・黒字とは、当該拠点の存続企業がすべて設立から1,800日以上、直近黒字、延滞・債務不履行や赤字6期以上の支店がない状態を指す。
+
+同じ4シードを探索に繰り返し使っており、別のシードでの再現性や国ごとの経済規模は未確認。各実行の計測経路はTypeScript。初期20案の変更はWasm未対応。
+
+group以降は#520の再建出資・系列内原料調達・独立を比較。groupでは全社譲渡の審査前に出資を認め、offerでは全社買収を実行できるときに初めて法人存続を検討した。open付きは分社のみ上限を解除。
+
+| 案 | 期末存続・所属あり | 出資所属の記録 | 離脱の記録 |
+|---|---:|---:|---:|
+| group | 122 | 127 | 90 |
+| groupopen | 142 | 146 | 85 |
+| offer | 2 | 2 | 28 |
+| offeropen | 3 | 3 | 31 |
+| related | 1 | 1 | 28 |
+| steady | 1 | 1 | 30 |
+| valuation | 9 | 9 | 27 |
+| secondary | 9 | 9 | 31 |
+| return | 3 | 1 | 25 |
+| resilient | 2 | 0 | 25 |
+| final | 2 | 0 | 25 |
+
+所属記録は新設企業の最終状態。出資所属と離脱には終了した法人も含む。離脱には親会社の閉鎖も含み、加入・買い戻しの累計回数ではない。雇用上位の残留は雇用企業10社以上の時点を240期離して比較し、比較機会がない場合はCSVを空欄とした。
