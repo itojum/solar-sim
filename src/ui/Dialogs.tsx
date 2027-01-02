@@ -19,7 +19,7 @@ import {
   type Save as FileWorld,
   type SlotHead,
 } from '../worker/types'
-import { date, names, events } from './common'
+import { date, names, events, unitCredits } from './common'
 import { readSave } from './storage'
 const actions = [
   [
@@ -49,6 +49,8 @@ const effects: Record<Command['kind'], string> = {
   vassalize: '経済依存と友好関係から属国化を要求します。',
   merge: '条件を満たした属国を合併します。',
   liberate: '属国を解放します。',
+  orderWarship:
+    '戦力10の常備艦1隻を発注します。建造費と初月分を払い、船台と軍務人員を確保します。現在は母港での維持のみで、戦争には出撃しません。',
   discovery: '指定した資源の備蓄が満杯になり、関連施設が発展します。',
   accident: '施設が損傷し、備蓄が減って住民の不満が高まります。',
   plague: '人口が18%減少し、不満が高まります。',
@@ -108,7 +110,9 @@ export function Intervention({
                 education ? '共通教育を停止' : '自律導入を拒否',
               ] as const),
         ]
-      : actions[section]
+      : section === 0 && w.scenario === 'countries'
+        ? [...actions[0], ['orderWarship', '常備艦を発注'] as const]
+        : actions[section]
   const kind = (choices[index] ?? choices[0])[0],
     target =
       section === 0
@@ -118,6 +122,9 @@ export function Intervention({
           : kind === 'death'
             ? person || w.activePeople[0]
             : f
+  const owner = w.factions[w.bases[b]?.ownerId]
+  const fleet = owner?.fleet?.summary
+  const counts = fleet?.counts
   const countries = Object.keys(w.factions).filter(
     (id) => !w.factions[id].mergedInto,
   )
@@ -261,6 +268,17 @@ export function Intervention({
           </p>
         )}
         {section === 1 && optedOut && <p>共通教育の自律導入を停止中。</p>}
+        {kind === 'orderWarship' && owner && (
+          <p>
+            {owner.name}の常備艦　現役 {counts?.現役 ?? 0}隻 ／ 稼働制限{' '}
+            {counts?.稼働制限 ?? 0}隻 ／ 予備役 {counts?.予備役 ?? 0}隻 ／
+            建造中 {counts?.建造中 ?? 0}隻
+            <br />
+            維持費の見込み（30日）　
+            {unitCredits(fleet?.upkeep ?? 0, w.usdPerCr ?? 1)} Cr
+            {!owner.budget && ' ／ 最初の国家決算を待っています'}
+          </p>
+        )}
         <p>{effects[kind]}</p>
         {section === 1 && (
           <p>
@@ -274,7 +292,11 @@ export function Intervention({
             (kind === 'startCommonEducation' && !!education)
           }
           onClick={() =>
-            apply({ kind, target, other: partner, tech, role, resource })
+            apply(
+              kind === 'orderWarship'
+                ? { kind, target, other: owner?.id }
+                : { kind, target, other: partner, tech, role, resource },
+            )
           }
         >
           <Sparkles />

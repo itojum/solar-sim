@@ -539,6 +539,7 @@ export type HistoryEvent = {
 }
 export type Command = {
   kind:
+    | 'orderWarship'
     | 'discovery'
     | 'accident'
     | 'plague'

@@ -1,9 +1,14 @@
 import { expect, it } from 'vitest'
-import { createWorld, step } from './index'
+import { createWorld, step, intervene } from './index'
 import { YEAR } from './core'
 import { forces } from './occupationCatalog'
 import { layOutWorld } from './shapes'
-import { fleetConstraint, maintainFleet, orderWarship } from './standingFleet'
+import {
+  fleetConstraint,
+  maintainFleet,
+  orderWarship,
+  fleetSummary,
+} from './standingFleet'
 
 it('建造資金と就役後の各期の支払余力を分ける', () => {
   const room = Array<number>(12).fill(3)
@@ -94,4 +99,17 @@ it('船台と初月を前払いし、決算・保存をまたいで維持、予�
   advance()
   expect(fleet.hulls).toHaveLength(0)
   expect(fleet.retired).toBe(1)
+}, 60000)
+
+it('介入は母港と所有国を確認し、成功時だけ発注を記録する', () => {
+  const w = createWorld(2026, 'countries')
+  const cmd = { kind: 'orderWarship', target: 'b0', other: 'f0' } as const
+  expect(intervene(w, cmd)).toContain('決算')
+  for (let i = 0; i < 30; i++) step(w)
+  expect(intervene(w, { ...cmd, other: 'f1' })).toContain('所有国')
+  expect(intervene(w, cmd)).toBeUndefined()
+  const fleet = w.factions.f0.fleet!
+  expect(fleetSummary(fleet).counts.建造中).toBe(1)
+  expect(intervene(w, cmd)).toContain('船台不足')
+  expect(w.commands).toEqual([{ ...cmd, day: w.day }])
 }, 60000)

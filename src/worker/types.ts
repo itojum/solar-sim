@@ -77,7 +77,7 @@ export type Request =
   | { type: 'analysis'; from?: import('./live').Cursor; regionDetail?: string }
 export type Response =
   | { type: 'export'; file?: Blob; day: number }
-  | { type: 'applied'; success: boolean }
+  | { type: 'applied'; success: boolean; reason?: string }
   | {
       type: 'frame'
       overview?: import('./overview').Overview

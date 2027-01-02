@@ -23,9 +23,21 @@ type Hull = {
 }
 
 export type StandingFleet = {
+  summary?: ReturnType<typeof fleetSummary> // Only in live frames.
   hulls: Hull[]
   retired: number
   bill: number // Cash already disbursed since the last budget.
+}
+
+export function fleetSummary(fleet: StandingFleet) {
+  const counts = { 建造中: 0, 現役: 0, 稼働制限: 0, 予備役: 0 }
+  let upkeep = 0
+  for (const h of fleet.hulls) {
+    counts[h.state]++
+    if (h.state !== '建造中')
+      upkeep += h.estimate * (h.state === '予備役' ? 0.1 : 1)
+  }
+  return { counts, upkeep }
 }
 
 // A capital grant is not recurring income. Test 12 consecutive closings
@@ -104,7 +116,7 @@ export function orderWarship(w: World, port: Base, strength: number) {
     (port.shipOrders?.length ?? 0) >= yardCapacity(port, w.day)
   )
     return '船台不足'
-  const ready = readyDay(w, port, f, 'warship')
+  const ready = readyDay(w, port, f, 'warship', true)
   if (!ready || !port.plant) return '船台不足'
   const crew = Math.ceil(18 + 0.7 * strength)
   if (availableCrew(f, port) < crew) return '人員不足'

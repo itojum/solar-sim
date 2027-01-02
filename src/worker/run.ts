@@ -1,5 +1,6 @@
 import { restoreCampaigns } from '../sim/warOrders'
 import { restoreIncidents } from '../sim/warIncidents'
+import { fleetSummary } from '../sim/standingFleet'
 import { restoreUnionLedger } from '../sim/unionLedger'
 import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
@@ -105,6 +106,9 @@ function frame(candidate?: World, fraction = credit, history = series) {
         id,
         {
           ...f,
+          fleet: f.fleet
+            ? { ...f.fleet, hulls: [], summary: fleetSummary(f.fleet) }
+            : undefined,
           // Briefings use the bank's crisis flag. Individual loans and
           // workshop lots are read from analysis snapshots, never live.
           bank: f.bank ? { ...f.bank, book: [] } : undefined,
@@ -355,8 +359,8 @@ onmessage = (e: MessageEvent<Request>) => {
     case 'command':
       if (!series.length || series.at(-1)!.day < w.day) sample()
       const count = w.commands.length
-      intervene(w, m.command)
-      send({ type: 'applied', success: count < w.commands.length })
+      const reason = intervene(w, m.command)
+      send({ type: 'applied', success: count < w.commands.length, ...(reason && { reason }) })
       sample(true)
       frame()
       break

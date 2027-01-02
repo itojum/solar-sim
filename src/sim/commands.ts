@@ -1,3 +1,4 @@
+import { orderWarship } from './standingFleet'
 import { interventionCultures } from './cultureLedger'
 import { overthrow } from './doctrine'
 import { insight, nextNode } from './technology'
@@ -29,6 +30,15 @@ export function intervene(w: World, cmd: Command) {
   function applied(text: string, actors: string[], body = 'earth') {
     w.commands.push({ ...cmd, day: w.day })
     record(w, 'intervention', text, actors, body, true)
+  }
+  if (kind === 'orderWarship') {
+    if (!b || (other && b.ownerId !== other)) return '母港の所有国が変わりました'
+    const owner = w.factions[b.ownerId]
+    if (!owner?.budget) return '最初の国家決算後に発注できます'
+    const result = orderWarship(w, b, 10)
+    if (result !== '発注済み') return '常備艦の発注を延期しました（' + result + '）'
+    applied(owner.name + 'が' + b.name + 'で常備艦1隻を発注', [b.ownerId, b.id], b.bodyId)
+    return
   }
   if (b) {
     if (b.status === 'abandoned' && kind !== 'migration') return
