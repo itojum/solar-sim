@@ -121,6 +121,6 @@ it('shares the window totals across sellers without counting periods missing a b
   const premium = sourceRisk(w)
   expect(premium(b, 'f2', 15)).toBe(0)
   expect(premium(b, 'f0', 15)).toBeCloseTo(0.02, 14)
-  rows[1].volumes!.f0[15] = 1
+  rows[1].volumes = { f0: { 15: 1 }, f2: { 15: 2 } }
   expect(sourceRisk(w)(b, 'f0', 15)).toBe(0)
 })

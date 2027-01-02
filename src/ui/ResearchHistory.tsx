@@ -254,7 +254,7 @@ function MetricHistory({
           metric < 4 &&
           '受診状況は年内の合計から、加入率は最終決算から求めます。'}
         {health && metric === 6 && '最初の12期がそろうまで表示されません。'}
-        {population && metric < 6 ? '年内の決算分の合計。' : ''}
+        {population && metric < 6 ? '年内の決算分の合計を1年分に換算。' : ''}
         集計時点の所属で計算します。
       </small>
     </section>
