@@ -28,7 +28,11 @@ function aggregate(rows: Sample[]): Sample {
   delete result.regionPeriod
   const gdp = (key: 'gdp' | 'realGdp') => {
     if (!rows.some((s) => s[key])) return
-    const total: NonNullable<Sample['gdp']> = { nation: {}, body: {}, base: {} }
+    const total: NonNullable<Sample['gdp']> = {
+      nation: {},
+      body: {},
+      base: {},
+    }
     for (const row of rows)
       for (const scope of ['nation', 'body', 'base'] as const) {
         const source = row[key]?.[scope],
@@ -171,4 +175,65 @@ export function annualSeries(series: Sample[], today: number) {
   }
   flush()
   return out
+}
+
+// A calendar year holds 12 or 13 closings. Charts compare years, so restate
+// every flow over YEAR days and leave stocks and ratios alone. Saved rows keep
+// the booked totals: this is display only, and must be applied once.
+export function perYear(s: Sample): Sample {
+  // An incomplete year stays as booked rather than being extrapolated.
+  if (!s.annual?.complete || !s.annual.count) return s
+  const k = 1 / (s.annual.count * period)
+  const map = <T, U>(rows: Record<string, T> | undefined, f: (v: T) => U) =>
+    rows &&
+    Object.fromEntries(Object.entries(rows).map(([id, v]) => [id, f(v)]))
+  const scale = (v: number) => v * k
+  const gdp = (g: Sample['gdp']) =>
+    g && {
+      nation: map(g.nation, scale)!,
+      body: map(g.body, scale)!,
+      base: map(g.base, scale)!,
+    }
+  return {
+    ...s,
+    gdp: gdp(s.gdp),
+    realGdp: gdp(s.realGdp),
+    trade: map(s.trade, ([out, into]): [number, number] => [out * k, into * k]),
+    // Headcounts are year-end stocks; worker-periods scale with the payroll.
+    labor: map(
+      s.labor,
+      (v) =>
+        v.map((x, i) => (i < 2 || x == null ? x : x * k)) as NonNullable<
+          Sample['labor']
+        >[string],
+    ),
+    // Debt, reserves and the two interest rates are not flows.
+    fiscal: map(s.fiscal, (v) =>
+      v.map((x, i) => (i === 4 || i === 5 || i === 11 || i === 12 ? x : x * k)),
+    ),
+    regions: map(s.regions, (v) => v.map(scale)),
+    research: map(s.research, (v) => {
+      const t = [...v] as ResearchPoint
+      for (const i of [3, 4, 7, 8, 9] as const) t[i] *= k
+      const p = v[10],
+        m = v[12]
+      if (p) t[10] = [p[0], p[1], p[2] * k, p[3] * k, p[4] * k, p[5] * k]
+      // The last entry is the number of closings behind the medical totals.
+      if (m)
+        t[12] = [
+          m[0] * k,
+          m[1] * k,
+          m[2] * k,
+          m[3],
+          m[4] == null ? m[4] : m[4] * k,
+        ]
+      return t
+    }),
+    output: s.output?.map(([base, owner, body, made]) => [
+      base,
+      owner,
+      body,
+      made.map(scale),
+    ]),
+  }
 }

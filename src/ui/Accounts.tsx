@@ -209,7 +209,7 @@ function TradeTrend({ save, row }: { save: Save; row: Entry }) {
       <div className="an nationalAccounts">
         <Trend trade points={points} />
         <Note>
-          各年の決算に記録された輸出額・輸入額を合計します。貿易収支は輸出額から輸入額を引いた金額です。
+          各年の決算に記録された輸出額・輸入額を合計し、1年分に換算します。貿易収支は輸出額から輸入額を引いた金額です。
         </Note>
       </div>
     )

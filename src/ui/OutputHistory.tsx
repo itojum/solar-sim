@@ -143,7 +143,7 @@ export function OutputHistory({ save, years }: { save: Save; years: number }) {
         }
       />
       <p className="an-note">
-        各拠点で実際に生産した数量を決算日が属する年に合計します。輸入や在庫は含みません。
+        各拠点で実際に生産した数量を決算日が属する年に合計し、1年分に換算します。輸入や在庫は含みません。
         {national &&
           '決算時の所属国に計上します。凡例の国名で比較から外せます。'}
         {missing && '旧セーブなどで産出量の記録が欠けている年は空欄です。'}
