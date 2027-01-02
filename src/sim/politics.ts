@@ -1,3 +1,4 @@
+import {allowExpedition, finishReview} from './armistice'
 import { openCampaign, participating } from './warOrders'
 import { agreePeace } from './postwar'
 import { impediment, reviewsRequired, supportMonths } from './independence'
@@ -167,6 +168,7 @@ export function declareWar(
     return
   const mission = deployment(w, f, homes, target.bodyId)
   if (!mission) return
+  if (!allowExpedition(w, f.id, target)) return
   const { origin, route } = mission
   const strength = power(w, f) * (0.45 + 0.3 * roll(w))
   const cost = costForLeg(f, route, 'warship', {
@@ -199,6 +201,7 @@ export function declareWar(
     cause,
   }
   war.campaign = openCampaign(w, war)
+  finishReview(w, f.id, defender.id)
   w.wars.push(war)
   record(
     w,
@@ -315,7 +318,6 @@ export function conflicts(w: World) {
     )
     target.blockade = undefined
     refresh(target, w.factions[target.ownerId])
-    a.truce = d.truce = w.day + YEAR * 4
     w.relations[relationKey(a.id, d.id)] = -12
     if (survives) returnHome(w, ship)
     else delete w.ships[ship.id]

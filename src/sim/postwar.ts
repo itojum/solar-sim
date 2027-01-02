@@ -1,3 +1,4 @@
+import { agreeArmistice } from './armistice'
 import { record, YEAR } from './core'
 import { repairUnits } from './facilities'
 import { material } from './materialId'
@@ -25,6 +26,7 @@ export type PeaceTerms = {
 
 // Open only on actual peace (including a fleet lost in transit).
 export function agreePeace(w: World, war: War, attackerWon: boolean) {
+  agreeArmistice(w,war)
   const b = w.bases[war.targetId]
   const payer = attackerWon ? war.defender : war.attacker
   const recipient = attackerWon ? war.attacker : war.defender

@@ -9,6 +9,7 @@ import {
 } from './unions'
 
 export type UnionLedger = {
+  mediations?: import('./armistice').Mediation[]
   unions: Union[]
   // 直近の通商審査時点の輸入国別の保護品目。途中読込でも更新しない。
   protected: Record<string, boolean[]>
