@@ -36,3 +36,18 @@ export function cooperative(item: number): Workshop {
   plot.pledged = plot.book = 0
   return plot
 }
+
+// Rights are traded in binary fractions of a plot, so the ten plots of a
+// workshop always sum exactly. Older saves hold whole plots only.
+const rightsPerPlot = 1024
+export const wholeRights = (units: number) =>
+  Math.floor(units * rightsPerPlot) / rightsPerPlot
+export const tradable = (units: number) =>
+  units > 0 && Number.isSafeInteger(units * rightsPerPlot)
+// Cash raised at founding: the plots, and half their price (one plot at most)
+// left as the head office's working money.
+export const foundingUnits = (units: number) => units + Math.min(1, units / 2)
+export const plotsText = (units: number) =>
+  Number.isInteger(units)
+    ? units + '区画'
+    : Number((units * 10).toPrecision(2)) + '%分の区画'

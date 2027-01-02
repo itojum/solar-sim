@@ -15,6 +15,7 @@ import {
 } from './technology'
 import { nodes, eraOf, maxLevel, totalStudies } from '../data/technology'
 import { relationKey } from './core'
+import { settleAcademy } from './labs'
 import { it, expect } from 'vitest'
 import { createWorld, techs, intervene } from './index'
 
@@ -50,7 +51,9 @@ it('caps migration at available beds and stops labs without power', () => {
   const project = f.project!
   const node = nextNode(f, project)!
   const counts = { ...f.knowledge!.count }
-  b.stock.energy = 0
+  // A closing without power posts no research. The stock alone does not.
+  b.plant!.stock[2] = b.stock.energy = 0
+  settleAcademy(b)
   research(w, f, [b])
   expect(f.knowledge!.rate).toBe(0)
   expect(f.knowledge!.count).toEqual(counts)
@@ -221,6 +224,8 @@ it('parallelizes advanced experiments only with researchers, faculty and actual 
   expect(capped.rate).toEqual(capped.capacity)
   expect(capped.potential).toBeGreaterThan(capped.rate)
   expect(measure(5, 3, 3, 3).rate).toEqual(capped.rate)
+  const supplied = measure(5, 2, 2, 2).rate
   b.stock.energy = 0
-  expect(measure(5, 2, 2, 2).rate).toBe(0)
+  expect(measure(5, 2, 2, 2).rate).toBe(supplied)
+  expect(measure(5, 0, 2, 2).rate).toBe(0)
 })

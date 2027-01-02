@@ -42,6 +42,11 @@ function fixture() {
   }
   return { w, a, b, profiles, key, review }
 }
+// 締めた期の表は変わらない前提で集計を再利用する。書き換えず新しい表に替える。
+function supply(row: { suppliers?: Record<string, Record<number, number>> }, seller: string, value: number) {
+  row.suppliers = { ...row.suppliers, [seller]: { ...row.suppliers![seller], 15: value } }
+}
+
 it('requires both sides to agree even when trust is high and only discounts selected imports', () => {
   const { w, a, b, profiles, review } = fixture()
   expect(regime(w, a.id, b.id)).toBe('通常通商')
@@ -137,7 +142,7 @@ it('renegotiates persistent deficits, then withdraws and waits even after a reco
     demand: [],
     adjustment: [],
   }
-  for (const row of b.tradeWindow!) row.suppliers![a.id][15] = 200
+  for (const row of b.tradeWindow!) supply(row, a.id, 200)
   review(4)
   expect(regime(w, a.id, b.id)).toBe('優遇貿易協定')
   expect(treatyInfo(w, a.id, b.id, 15)?.balance).toBe(-1200)
@@ -146,7 +151,7 @@ it('renegotiates persistent deficits, then withdraws and waits even after a reco
   expect(regime(w, a.id, b.id)).toBe('通常通商')
   expect(w.chronicle.at(-1)?.text).toContain('離脱')
   b.duties.balance = 0
-  for (const row of b.tradeWindow!) row.suppliers![a.id][15] = 100
+  for (const row of b.tradeWindow!) supply(row, a.id, 100)
   review(7)
   expect(regime(w, a.id, b.id)).toBe('通常通商')
   review()
@@ -200,7 +205,7 @@ it('limits diplomatic restraint to substantial reciprocal deliveries', () => {
   }
   review()
   expect(w.treaties![key].restraint).toBe(0.3)
-  for (const row of b.tradeWindow!) row.suppliers![a.id][15] = 0
+  for (const row of b.tradeWindow!) supply(row, a.id, 0)
   review()
   expect(w.treaties![key].restraint).toBe(0)
 })
