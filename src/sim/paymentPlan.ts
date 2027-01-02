@@ -60,9 +60,43 @@ export function paymentPlan(w: World) {
         parcel.stop ? parcel.stop.route.arrive - w.day : days,
       )
   }
+  // A merchant inquiry has no guaranteed departure or invoice. Budget one
+  // loading cycle, plus a provisional leg only for producers paid on arrival.
+  const waiting = new Map<Base, Map<number, number>>()
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant,
+      held = b.enterpriseStock?.quantity
+    if (!p || !held || b.blockade || b.unmanned) continue
+    for (let i = 0; i < held.length; i++) {
+      if (
+        !(held[i] > 0 && p.stock[i] > 0) ||
+        !((p.inquiries?.[i] ?? 0) > 0 || (b.supplyOrders?.[i] ?? 0) > 0) ||
+        plan.get(b)?.has(i)
+      )
+        continue
+      let items = waiting.get(b)
+      if (!items) waiting.set(b, (items = new Map()))
+      items.set(i, (mineProduct(i) ? 1 : 2) * cargoMonths * 30)
+    }
+  }
   for (const key in w.lines) {
     const a = w.agreements?.[key],
       line = w.lines[key]
+    if (waiting.size && line.cycle) {
+      const origin = w.bases[line.from]
+      const items = waiting.get(origin)
+      const prior = items?.get(line.item)
+      if (prior !== undefined) {
+        const target = w.bases[line.to]
+        if (target && !target.blockade && target.status !== 'abandoned' &&
+            line.seller === origin.ownerId && line.buyer === target.ownerId) {
+          const days = Math.max(0, line.next - w.day) +
+            (mineProduct(line.item) ? 0 : line.cycle / 2)
+          items!.set(line.item, Math.min(prior, days))
+        }
+      }
+    }
     if (
       !a ||
       !line.cycle ||
@@ -99,42 +133,10 @@ export function paymentPlan(w: World) {
     row.price = Math.min(row.price, a.unitPrice)
     if (a.deposit && !a.segregated) row.deposit = (row.deposit ?? 0) + a.deposit
   }
-  // A merchant inquiry has no guaranteed departure or invoice. Budget one
-  // loading cycle, plus a provisional leg only for producers paid on arrival.
-  for (const id in w.bases) {
-    const b = w.bases[id],
-      p = b.plant,
-      held = b.enterpriseStock?.quantity
-    if (!p || !held || b.blockade || b.unmanned) continue
-    for (let i = 0; i < held.length; i++) {
-      if (
-        !(held[i] > 0 && p.stock[i] > 0) ||
-        !((p.inquiries?.[i] ?? 0) > 0 || (b.supplyOrders?.[i] ?? 0) > 0) ||
-        plan.get(b)?.has(i)
-      )
-        continue
-      entry(b, i, (mineProduct(i) ? 1 : 2) * cargoMonths * 30).waiting = true
-    }
-  }
-  for (const key in w.lines) {
-    const line = w.lines[key],
-      b = w.bases[line.from],
-      buyer = w.bases[line.to],
-      row = plan.get(b)?.get(line.item)
-    if (
-      !row?.waiting ||
-      !line.cycle ||
-      !buyer ||
-      buyer.blockade ||
-      buyer.status === 'abandoned' ||
-      line.seller !== b.ownerId ||
-      line.buyer !== buyer.ownerId
-    )
-      continue
-    const days =
-      Math.max(0, line.next - w.day) +
-      (mineProduct(line.item) ? 0 : line.cycle / 2)
-    row.days = Math.min(row.days, days)
-  }
+  // Post estimates last in port/item order. A dated order supersedes even
+  // an earlier pickup estimate, regardless of the order of the lines.
+  for (const [b, items] of waiting)
+    for (const [i, days] of items)
+      if (!plan.get(b)?.has(i)) entry(b, i, days).waiting = true
   return plan
 }

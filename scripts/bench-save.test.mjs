@@ -208,3 +208,16 @@ test('ground contract counters follow the chosen index including skipped entries
     assert.equal(counts.groundRoutes, 2)
   }
 })
+
+test('counts both passes over payment routes on older builds and rejects a third', () => {
+  const plugin = benchPlugin(false, true)
+  const path = '/src/sim/paymentPlan.ts'
+  const loop = 'for (const key in w.lines) { if (!w.lines[key]) continue }\n'
+  for (const n of [1, 2]) {
+    const counts = scanCounts()
+    const run = new Function('globalThis', 'w', plugin.transform(loop.repeat(n), path))
+    run({ __benchScans: counts }, { lines: { a: true, b: false } })
+    assert.equal(counts.paymentLines, 2 * n)
+  }
+  assert.throws(() => plugin.transform(loop.repeat(3), path), /特定/)
+})

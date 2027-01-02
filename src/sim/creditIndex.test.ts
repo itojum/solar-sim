@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { businessDebt, merchantLoan, openBank, projectCredit, withLoanIndex } from './credit'
+import { businessDebt, investmentExposure, merchantLoan, openBank, projectCredit, withLoanIndex } from './credit'
 import { externalOffer } from './externalCredit'
 import { coldWorld, relationKey } from './index'
 import type { Business } from './types'
@@ -116,4 +116,19 @@ it('shares only append-only loan IDs across production and market clearing', () 
     expect(merchantLoan(bank, 'port')).toBeUndefined()
     expect(merchantLoan(bank, 'second')).toBe(added)
   })
+})
+
+it('tracks owner exposure per bank, reading only appended balances in a round', () => {
+  const bank = openBank(), other = openBank()
+  const exposure = investmentExposure()
+  const row = { base: 'b0', name: 'x', principal: 10, balance: 10,
+    rate: 0.05, missed: 0, age: 0, stake: 0 }
+  bank.book.push({ ...row, company: 'a' }, { ...row, branch: { owner: 'b', activity: 'x' } })
+  expect(exposure(bank, 'a')).toBe(10)
+  expect(exposure(other, 'a')).toBe(0)
+  bank.book.push({ ...row, operator: { owner: 'a', activity: 'x' } })
+  expect(exposure(bank, 'b')).toBe(10)
+  expect(exposure(bank, 'a')).toBe(20)
+  bank.book[0].balance = 2
+  expect(investmentExposure()(bank, 'a')).toBe(12)
 })
