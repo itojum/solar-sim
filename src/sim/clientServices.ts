@@ -6,7 +6,7 @@ import { YEAR } from './core'
 import { corporateTax } from './tax'
 import { marketAccess } from './tradeAccess'
 import { orderOfficeWork, remoteRate } from './businessOffice'
-import { factoryItems, firstFactory } from './factories'
+import { firstFactory } from './factories'
 
 export const channels = ['情報通信', '金融・保険', '教育・職業訓練'] as const
 type Channel = (typeof channels)[number]
@@ -73,7 +73,9 @@ export function reserveClients(
     research = (market['教育・職業訓練'].clients = blankClientFlow())
   const remote = b.bodyId !== 'earth' && b.stock.energy > 0 && !b.blockade
   const officeScale = 1 + 0.1 * (b.institutions?.ai ?? 0)
-  for (const { name, shop: x, gear } of operatingSites(b)) {
+  const sites = operatingSites(b)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop: x, gear, items } = sites[i]
     x.clientCost = 0
 
     if (
@@ -107,7 +109,6 @@ export function reserveClients(
         : scale * 0.003 * tools + (capital?.digital ?? 0) * 0.012 * (30 / YEAR)
     // Off-world machine operators need diagnostics. Group raw measurements
     // with corporate IT so scarce network capacity is consumed only once.
-    const items = factoryItems(name)
     const telemetry =
       remote &&
       (items.length || name === '造船所' || name === '貨物輸送')

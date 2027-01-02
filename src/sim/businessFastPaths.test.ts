@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { YEAR } from './core'
-import { openBank, advanceCargo } from './credit'
+import { openBank, advanceCargo, withLoanIndex } from './credit'
 import { taxByOwner } from './tax'
 import type { Base, Business, Faction, World } from './types'
 
@@ -18,7 +18,7 @@ it('製造業の一部区画だけに雇用主がいるときは事業全体で�
   expect(taxByOwner(w).f).toBe(40 * (YEAR / 30))
 })
 
-it('新規借入が不要でも担保を失った輸出前貸しは回収する', () => {
+it.each([false, true])('新規借入が不要でも担保を失った輸出前貸しは回収する（月次決算 %s）', (monthly) => {
   const bank = openBank()
   const name = '製鋼所'
   const x = { reserves: 100, advanced: 15 } as Business
@@ -28,7 +28,10 @@ it('新規借入が不要でも担保を失った輸出前貸しは回収する'
     base: b.id, name, cargo: true, principal: 15, balance: 15,
     rate: 0, missed: 0, age: 0, stake: 0,
   })
-  advanceCargo(b, { bank } as Faction, name, x, 0)
+  const assess = () => advanceCargo(b, { bank } as Faction, name, x, 0)
+  if (monthly)
+    withLoanIndex(assess, { bases: { b }, ships: {}, lines: {} } as unknown as World)
+  else assess()
   expect(x.reserves).toBe(85)
   expect(x.advanced).toBeUndefined()
   expect(bank.cash).toBe(15)

@@ -1,6 +1,8 @@
 import { it, expect } from 'vitest'
 import { cruise, thrustLimit } from './drive'
 import {
+  freightRoute,
+  verifyCruise,
   integrate,
   solveCruise,
   velocityTolerance,
@@ -26,6 +28,17 @@ it('matches two-body propagation without burning any fuel when not thrusting', (
   expect(state.m).toBe(1000)
   expect(state.dv).toBe(0)
   expect(dist(state.p, propagate(x, u, 220))).toBeLessThan(1e-8)
+})
+it('keeps recorded states separate from the RK stages and input vectors', () => {
+  const p = position('earth', 9720.5), v = velocity('earth', 9720.5)
+  const initial = { t: 0, p: [...p], v: [...v] }
+  const { samples } = integrate(p, v, 10, 80, cruise[0])!
+  expect(samples[0]).toEqual(initial)
+  expect(samples[1].p).not.toEqual(p)
+  expect(samples[1].v).not.toEqual(v)
+  expect(new Set(samples.map(k => k.p)).size).toBe(samples.length)
+  expect(new Set(samples.map(k => k.v)).size).toBe(samples.length)
+  expect({ t: 0, p, v }).toEqual(initial)
 })
 it('rejects power, cooling, propellant, solar clearance and rendezvous violations', () => {
   const d = cruise[0]
@@ -104,4 +117,16 @@ it('accepts the rounding of saved routes only from the discontinued Zig solver',
   expect(isRouteSafe(stored)).toBe(true)
   stored.dv *= 1 + 1e-6
   expect(isRouteSafe(stored)).toBe(false)
+})
+
+it('isolates freight quotes from the trajectory used to validate them', () => {
+  const quote = () => freightRoute(null, 'earth', 'mars', 9496.5, 3, 3, 100)!
+  const first = quote()
+  expect(verifyCruise(first)).toBe(true)
+  first.cruise!.samples[1].p[0] += 1
+  expect(verifyCruise(first)).toBe(false)
+  const next = quote()
+  expect(verifyCruise(next)).toBe(true)
+  expect(next.r1).not.toBe(first.r1)
+  expect(next.v1).not.toBe(first.v1)
 })

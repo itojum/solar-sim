@@ -10,6 +10,7 @@ import { livingStandard } from './living'
 import { closeBudget } from './budget'
 import { initializeAccounts } from './accounts'
 import { YEAR } from './core'
+import { withWorkplaces } from './workplaces'
 import { incomeRate } from './tax'
 
 it('reallocates a finite local workforce to better wage offers', () => {
@@ -36,6 +37,24 @@ it('reallocates a finite local workforce to better wage offers', () => {
   expect(b.businesses!.浄水施設.workers).toBeGreaterThan(
     other.businesses!.浄水施設.workers!,
   )
+})
+it('reserves scarce qualifications afresh after a market changes size', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const academy = b.academy!
+  for (const scarce of [true, false, true]) {
+    academy.skilled = scarce ? 2 : Math.floor(academy.force / 4)
+    academy.engineers = scarce ? 1 : Math.floor(academy.force / 8)
+    academy.scientists = scarce ? 0 : Math.floor(academy.force / 20)
+    for (const x of Object.values(b.businesses!)) {
+      x.state = scarce && x !== b.businesses!.製鋼所 ? '休止' : '稼働'
+    }
+    const fresh = structuredClone(b)
+    recruit(b, 1)
+    recruit(fresh, 1)
+    expect(b.labor).toEqual(fresh.labor)
+    expect(b.businesses).toEqual(fresh.businesses)
+  }
 })
 it('tracks layoffs, income and unemployment without clawing back earned wages', () => {
   const b = coldWorld(2026).bases.b0
@@ -172,4 +191,34 @@ it('refreshes inactive jobs on every review and follows replacement shops', () =
   recruit(fresh, 1)
   expect(b.labor).toEqual(fresh.labor)
   expect(b.businesses).toEqual(fresh.businesses)
+})
+
+it('clears a replaced inactive business even with an unchanged list of vacancies', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const books = b.businesses!
+  books.旧工場 = { ...books.浄水施設, workers: 10 }
+  recruit(b, 1)
+  expect(books.旧工場.workers).toBe(0)
+  books.旧工場 = { ...books.旧工場, workers: 4 }
+  recruit(b, 1)
+  expect(books.旧工場.workers).toBe(0)
+  expect(books.旧工場.departures).toBe(4)
+})
+
+it('refreshes the tools and employer behind an unchanged job roster', () => {
+  const b = createWorld(2026).bases.b0
+  const review = () => withWorkplaces(() => recruit(b, 1))
+  review()
+  const name = '製鋼所'
+  const gear = b.equipment![name]
+  b.equipment![name] = { ...gear, tools: 0 }
+  for (let i = 0; i < 2; i++) {
+    if (i) b.businesses![name] = { ...b.businesses![name], wage: 0.7 }
+    const fresh = structuredClone(b)
+    review()
+    recruit(fresh, 1)
+    expect(b.labor).toEqual(fresh.labor)
+    expect(b.businesses).toEqual(fresh.businesses)
+  }
 })

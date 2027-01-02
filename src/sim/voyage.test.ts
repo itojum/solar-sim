@@ -286,3 +286,32 @@ it('wakes a checked leg for loss or arrival and preserves daily freight dates', 
     reference.day++
   }
 })
+
+it('wakes arrivals in launch order across 32-ship boundaries and new launches', () => {
+  const { w, s, r, f, b } = scenario()
+  w.day++
+  const day = w.day
+  const due = new Set([0, 31, 32, 63])
+  const expected: string[] = []
+  for (let i = 0; i < 64; i++) {
+    const id = i === 0 ? s.id : 'test' + i
+    const route = { ...r, arrive: day + (due.has(i) ? 3 : 12) }
+    w.ships[id] = {
+      ...s, id, route,
+      checkedLeg: r.from + '/' + r.to + '/' + r.depart,
+    }
+    if (due.has(i)) expected.push(id)
+  }
+  for (let slot = 1; slot <= 4; slot++, w.day++) {
+    withShipIds(w, () => {
+      if (slot === 2) {
+        const extra = launch(w, 'cargo', f, b, { ...r, arrive: day + 3 }, b.id)
+        extra.checkedLeg = s.checkedLeg ?? r.from + '/' + r.to + '/' + r.depart
+        expected.push(extra.id)
+      }
+      const { ports } = checkVoyages(w)
+      expect(ports).toEqual(slot === 4 ? expected : [])
+      expect(f.lastFreightDay).toBe(w.day)
+    }, slot)
+  }
+})

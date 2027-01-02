@@ -232,5 +232,8 @@ it('keeps issue order and per-holder totals when registry order differs after lo
     ['C/b0/製造業', 9, 0],
   ])
   expect(inspect(w)).toEqual(first)
+  // Keep the same households and firms but change the issuer's registry.
+  // The new issue order must not inherit the former slot numbers.
+  expect(inspect({ ...w, factions: { [f.id]: structuredClone(f) } })).toEqual(first)
   expect(inspect(structuredClone(w))).toEqual(first)
 })

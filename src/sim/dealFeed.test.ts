@@ -46,3 +46,22 @@ it('keeps published and unposted receipts independent of future sales', () => {
   expect(published).toEqual(snapshot)
   expect(pending.map((d) => d.value)).toEqual([1])
 })
+
+it('does not republish old sales or let domestic and zero receipts displace real exports', () => {
+  const w = createWorld(2026)
+  const { b0, b1 } = w.bases
+  w.relations[relationKey(b0.ownerId, b1.ownerId)] = 95
+  w.unposted = []
+  w.deals = []
+  bookSale(w, b0, b1, 5, 1, 1, 1)
+  withDealFeed(w, () => {
+    for (let n = 2; n <= 90; n++) {
+      bookSale(w, b0, b1, 5, 1, n, 1)
+      bookSale(w, b0, b0, 5, 1, n, 1)
+      bookSale(w, b0, b1, 5, 0, n, 1)
+    }
+  })
+  withDealFeed(w, () => bookSale(w, b0, b1, 5, 1, 91, 1))
+  expect(w.deals.map(d => d.value)).toEqual(Array.from({ length: 80 }, (_, i) => 12 + i))
+  expect(w.unposted).toHaveLength(269)
+})

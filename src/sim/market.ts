@@ -75,16 +75,18 @@ function blank(day: number): Market {
 }
 
 function aggregate(m: Market, b: Base, index: number) {
-  for (const r of resources) {
+  const plant = b.plant
+  const references = b.blockade ? undefined : (m.referenceValue ??= empty())
+  const demandValue = (m.demandValue ??= empty())
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
     if (b.unmanned && r === 'food') continue
     const rate = surplusRate(b, r)
-    if (!b.blockade) {
+    if (references) {
       const planned = 90 * Math.max(0, rate)
-      const i = resources.indexOf(r)
-      const plant = b.plant
-      m.supply[r] += b.stock[r] + planned
-      const references = (m.referenceValue ??= empty())
-      references[r] += (b.stock[r] + planned) * index
+      const supply = b.stock[r] + planned
+      m.supply[r] += supply
+      references[r] += supply * index
       const unit = plant?.stockFreight?.[i] ?? 0
       if (unit) (m.freight ??= empty())[r] += unit * b.stock[r]
       // Accumulate net of freight already scheduled for a separate posting.
@@ -95,10 +97,9 @@ function aggregate(m: Market, b: Base, index: number) {
         planned * (plant?.productionCost?.[i] ?? reference[r])
       if (b.stock[r] > 0 || planned > 0) m.sellers![r]++
     }
-    const orders = b.supplyOrders?.[resources.indexOf(r)] ?? 0
+    const orders = b.supplyOrders?.[i] ?? 0
     const demand = 0.75 * b.reserves[r] + 90 * Math.max(0, -rate) + orders
     m.demand[r] += demand
-    const demandValue = (m.demandValue ??= empty())
     demandValue[r] += demand * index
   }
 }
@@ -182,6 +183,7 @@ export function tradeQuote(
   resource: Resource,
   quantity: number,
   consumed: Goods,
+  includeOrigins = true,
 ): TradeQuote {
   const local = marketPrices(w, origin.bodyId)
   const item = resources.indexOf(resource)
@@ -203,7 +205,7 @@ export function tradeQuote(
   return {
     upstreamFreightCr: (origin.plant?.embeddedFreight?.[item] ?? 0) * quantity,
     resource,
-    origins: departureMix(origin, item),
+    origins: includeOrigins ? departureMix(origin, item) : undefined,
     quantity,
     buyPrice,
     localPrice: local[resource],

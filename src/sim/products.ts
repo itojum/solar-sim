@@ -1446,6 +1446,10 @@ function ensureDockStock(b: Base, p: Plant) {
   }
 }
 
+function quoteAt(anchor: number, pressure: number, competition: number, base: number) {
+  return clamp((anchor * pressure) / competition, base * 16, base * 0.1)
+}
+
 function settleProducts(
   b: Base,
   f: Faction,
@@ -1533,9 +1537,7 @@ function settleProducts(
       ? operatingAnchor(base, p.productionCost![i], basis)
       : 0.45 * base + 0.55 * basis
     const pressure = stockPressure(stockRatio, shortage)
-    const quoteAt = (pressure: number) =>
-      clamp((anchor * pressure) / competition, base * 16, base * 0.1)
-    let quote = quoteAt(pressure)
+    let quote = quoteAt(anchor, pressure, competition, base)
     // Merchants short of a cargo bid no more than it is worth to them abroad.
     // Above that, only the town's own shortage can raise the price.
     const abroad = p.netback?.[i] ?? 0
@@ -1544,7 +1546,10 @@ function settleProducts(
       if (kept < p.target[i]) {
         const ratio = kept > 0 ? p.stock[i] / kept : 1
         const own = quoteAt(
+          anchor,
           stockPressure(ratio, shortage),
+          competition,
+          base,
         )
         quote = Math.max(own, abroad)
       }

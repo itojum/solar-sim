@@ -35,6 +35,7 @@ import {
 import {
   factoryItems,
   factorySlots,
+  factoryLayout,
   factoryFor,
   firstFactory,
   firstPlant,
@@ -117,12 +118,15 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
   const p = b.plant!
   let best = 0,
     choice = ''
+  // Mines use no plots. All later candidates need a free plot, and the
+  // winner is added only after this pass, so the land test is shared.
+  const plants = factoryLayout(b)
   const limit =
-    landUsed(b, planned) < factorySlots(b, f) ? products.length : firstFactory
+    landUsed(b, planned, plants.lots) < factorySlots(b, f) ? products.length : firstFactory
   for (let i = firstPlant; i < limit; i++) {
     const name = factoryFor(i)!
     if (
-      b.factories!.includes(name) ||
+      plants.installed[i] ||
       planned.some((project) => project.name === name) ||
       siteRestriction(b, f, i) ||
       (repairs && !standing(b.businesses?.[name], day))

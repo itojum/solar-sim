@@ -57,30 +57,38 @@ type OrbitalElements = {
 
 /** Distances in AU. Angles in degrees. Peri is the longitude of perihelion. */
 export function elementsAt(body: string, day: number): OrbitalElements {
-  if (body === 'sun') return { a: 0, e: 0, i: 0, node: 0, peri: 0, mean: 0 }
+  return readElements(body, day, emptyElements())
+}
+
+function emptyElements(): OrbitalElements {
+  return { a: NaN, e: NaN, i: NaN, node: NaN, peri: NaN, mean: NaN }
+}
+function readElements(body: string, day: number, out: OrbitalElements) {
+  if (body === 'sun') {
+    out.a = out.e = out.i = out.node = out.peri = out.mean = 0
+    return out
+  }
   if (body === 'moon') {
     // Lunar elements are geocentric, with mean apsidal and nodal precession.
-    return {
-      a: 0.002569555,
-      e: 0.0549,
-      i: 5.145,
-      node: 125.04455 - 0.05295377 * day,
-      peri: 83.353 + 0.111404 * day,
-      mean: 134.9634 + 13.064993 * day,
-    }
+    out.a = 0.002569555
+    out.e = 0.0549
+    out.i = 5.145
+    out.node = 125.04455 - 0.05295377 * day
+    out.peri = 83.353 + 0.111404 * day
+    out.mean = 134.9634 + 13.064993 * day
+    return out
   }
   const satellite = moons[body]
   if (satellite) {
     const [i, node, arg, phase] = orientation[body]
     const mean = phase + (360 * (day - satelliteEpoch)) / satellite.period
-    return {
-      a: satellite.a / kmPerAu,
-      e: satellite.e,
-      i,
-      node,
-      peri: (node + arg) % 360,
-      mean,
-    }
+    out.a = satellite.a / kmPerAu
+    out.e = satellite.e
+    out.i = i
+    out.node = node
+    out.peri = (node + arg) % 360
+    out.mean = mean
+    return out
   }
   const { epoch, rate, extra } = table[body]
   const t = day / 36525
@@ -96,7 +104,13 @@ export function elementsAt(body: string, day: number): OrbitalElements {
     const phase = t * f * radians
     mean += b * t * t + c * Math.cos(phase) + s * Math.sin(phase)
   }
-  return { a, e, i: inc, node, peri, mean }
+  out.a = a
+  out.e = e
+  out.i = inc
+  out.node = node
+  out.peri = peri
+  out.mean = mean
+  return out
 }
 
 function point(el: OrbitalElements, u: number, offset?: Vec3): Vec3 {
@@ -117,18 +131,23 @@ function point(el: OrbitalElements, u: number, offset?: Vec3): Vec3 {
     sn * p + cn * q * Math.cos(inc),
     q * Math.sin(inc),
   ]
-  return offset ? [offset[0] + v[0], offset[1] + v[1], offset[2] + v[2]] : v
+  if (offset) {
+    v[0] = offset[0] + v[0]
+    v[1] = offset[1] + v[1]
+    v[2] = offset[2] + v[2]
+  }
+  return v
 }
 
+// Resolve the parent first. Only this non-recursive last step uses
+// the scratch elements. Positions and public elementsAt results are owned.
+const orbit = emptyElements()
 export function position(body: string, day: number): Vec3 {
   if (body === 'sun') return [0, 0, 0]
-  const el = elementsAt(body, day)
   const parent = parentOf(body)
-  return point(
-    el,
-    eccentricAnomaly(el.mean, el.e),
-    parent ? position(parent, day) : undefined,
-  )
+  const offset = parent ? position(parent, day) : undefined
+  const el = readElements(body, day, orbit)
+  return point(el, eccentricAnomaly(el.mean, el.e), offset)
 }
 
 /** Fixed-epoch ellipse, sampled uniformly in eccentric anomaly. Both ends coincide with the body. */

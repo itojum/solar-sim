@@ -1,5 +1,5 @@
 import { recoveredMetal } from './orbitalService'
-import { baseIndex } from './baseIndex'
+import { baseIndex, regionKey } from './baseIndex'
 import { addShip, shipGroups, shipIds } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
@@ -29,7 +29,7 @@ import { marketPrices } from './market'
 import { products } from './products'
 import { canLoad, costForLeg, load } from './shipCosts'
 import { separation } from './strategy'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 import type { Base, Goods, Ship, World } from './types'
 
 type Size = { mass: number; volume: number }
@@ -162,9 +162,7 @@ function allowed(w: World, from: Base, to: Base) {
   return (
     ready(from) &&
     ready(to) &&
-    shipParts.every((i) =>
-      Number.isFinite(tariff(w, from.ownerId, to.ownerId, i)),
-    )
+    tariffAllowed(w, from.ownerId, to.ownerId, shipParts)
   )
 }
 
@@ -538,7 +536,9 @@ function surveyTS(
   let count = 0,
     due = 0
   let obsolete: ParkedHull | undefined
-  for (const h of port.parked ?? []) {
+  const parked = port.parked
+  if (parked) for (let k = 0; k < parked.length; k++) {
+    const h = parked[k]
     count++
     const wear = h.usage?.wear ?? 0
     if (
@@ -561,9 +561,8 @@ function surveyTS(
       : groups
         ? (groups.hulls.get(port.id) ?? [])
         : shipIds(w)
-    for (const id of ids) {
-      if (due >= hails) break
-      const s = fleet?.[id]
+    for (let k = 0; k < ids.length && due < hails; k++) {
+      const s = fleet?.[ids[k]]
       if (!s) continue
       if (s.delivery && s.targetId === port.id) due++
       else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
@@ -576,11 +575,36 @@ function surveyTS(
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
   const limit = moorings(port)
   if (count > limit || (count === limit && !obsolete)) return false
-  for (const site of sites)
-    for (const o of site.shipOrders ?? [])
+  if (!ahead) for (let k = 0; k < sites.length; k++) {
+    const site = sites[k]
+    const queue = site.shipOrders
+    if (!queue) continue
+    for (let j = 0; j < queue.length; j++) {
+      const o = queue[j]
       if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
         return hold(port, w.day, busyReason(site))
+    }
+  }
   return { stress, minimumDV, count, limit, obsolete }
+}
+
+// The base index is replaced on settlements and ownership changes.
+// Only distance and nationality determine rank. Never cache which ports
+// are open, permitted to sell, or have a free hull or a vacant slip.
+const supplierRanks = new WeakMap<readonly Base[], Map<string, Base[]>>()
+function supplierOrder(sites: readonly Base[], port: Base) {
+  let markets = supplierRanks.get(sites)
+  if (!markets) supplierRanks.set(sites, (markets = new Map()))
+  const key = regionKey(port.ownerId, port.bodyId)
+  let ranked = markets.get(key)
+  if (!ranked) {
+    ranked = sites.map((b) => ({
+      b,
+      rank: separation(port.bodyId, b.bodyId) + Number(port.ownerId !== b.ownerId) * 2,
+    })).sort((a, b) => a.rank - b.rank).map(({ b }) => b)
+    markets.set(key, ranked)
+  }
+  return ranked
 }
 
 function suppliersTS(
@@ -590,48 +614,35 @@ function suppliersTS(
   minimumDV: number,
   sites: readonly Base[],
 ) {
-  const alternatives: { b: Base; rank: number }[] = []
-  let closed: Base | undefined
-  for (const b of sites) {
+  // A closed domestic yard receives the first unserved order in
+  // registration order, independently of the three ranked suppliers.
+  const closed = baseIndex(w).byOwner.get(port.ownerId)?.find(
+    b => b !== port && ready(b) && b.businesses?.造船所?.state === '閉鎖',
+  )
+  const bids: { b: Base; h?: ParkedHull }[] = []
+  const ranked = supplierOrder(sites, port)
+  for (let j = 0; j < ranked.length; j++) {
+    const b = ranked[j]
     if (b === port || !ready(b)) continue
-    if (
-      !closed &&
-      b.ownerId === port.ownerId &&
-      b.businesses?.造船所?.state === '閉鎖'
-    )
-      closed = b
-    if (
-      !(
-        (b.parked?.length ?? 0) > 1 ||
-        (yardPotential(b) > 0 &&
-          b.facilities[5].level > (b.shipOrders?.length ?? 0))
-      ) ||
-      !allowed(w, b, port)
-    )
-      continue
-    alternatives.push({
-      b,
-      rank:
-        separation(port.bodyId, b.bodyId) +
-        Number(port.ownerId !== b.ownerId) * 2,
-    })
+    if (!(
+      (b.parked?.length ?? 0) > 1 ||
+      (yardPotential(b) > 0 &&
+        b.facilities[5].level > (b.shipOrders?.length ?? 0))
+    )) continue
+    if (!allowed(w, b, port)) continue
+    let h: ParkedHull | undefined
+    if (b.parked && b.parked.length > 1)
+      for (const old of b.parked)
+        if (
+          (!h || (old.usage?.wear ?? 0) < (h.usage?.wear ?? 0)) &&
+          available(b, old) &&
+          engineLimit(old.engine ?? 1) >= minimumDV &&
+          loadRatio(size, old) <= 1 + 1e-10
+        )
+          h = old
+    bids.push({ b, h })
+    if (bids.length === 3) break
   }
-  alternatives.sort((a, b) => a.rank - b.rank)
-  // Limit Lambert evaluations when many mature colonies request tonnage.
-  const bids = alternatives.slice(0, 3).map(({ b }) => {
-    const h =
-      b.parked && b.parked.length > 1
-        ? b.parked
-            .filter(
-              (old) =>
-                available(b, old) &&
-                engineLimit(old.engine ?? 1) >= minimumDV &&
-                loadRatio(size, old) <= 1 + 1e-10,
-            )
-            .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
-        : undefined
-    return { b, h }
-  })
   return { closed, bids }
 }
 

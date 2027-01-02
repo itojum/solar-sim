@@ -159,10 +159,27 @@ function allocateOutput(
     left -= n
   }
 }
-export function closePlots(w: World) {
+// The regular close supplies its own list of the previous month's liens.
+// Restored worlds and independent calls must inspect all plots once.
+export type Liens = { day: number; entries: Workshop[] }
+
+export function closePlots(w: World, liens?: Liens) {
+  const reuse = liens && liens.day + 30 === w.day
+  if (liens) {
+    liens.day = NaN
+    const entries = liens.entries
+    if (reuse) {
+      for (let i = 0; i < entries.length; i++) {
+        const p = entries[i]
+        p.pledged = 0
+        if (p.sharedBridge) p.sharedBridge = undefined
+      }
+    }
+    entries.length = 0
+  }
   for (const id in w.bases) {
     const b = w.bases[id]
-    for (const key in b.plots) {
+    if (!reuse) for (const key in b.plots) {
       const plot = b.plots[key]
       plot.pledged = 0
       if (plot.sharedBridge) plot.sharedBridge = undefined
@@ -201,6 +218,7 @@ export function closePlots(w: World) {
     for (const loan of w.factions[id].bank?.book ?? []) {
       const p = w.bases[loan.base]?.plots?.[loan.name]
       if (p && loan.balance > 0) {
+        if (liens && !p.pledged) liens.entries.push(p)
         p.pledged += loan.balance
         if (loan.bridge && p.item >= 0)
           p.sharedBridge = (p.sharedBridge ?? 0) + loan.balance

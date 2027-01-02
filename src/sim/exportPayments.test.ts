@@ -61,3 +61,21 @@ it('drops the backlog of an older save once', () => {
   dropUnpaidExports(w)
   expect(ledger.shipped[steel]).toBe(5)
 })
+
+it('includes paid cargo without a new loading and clears sparse entries after settlement', () => {
+  const { w, b, p, ledger } = port()
+  const f = w.factions[b.ownerId]
+  ledger.loaded = Array(40).fill(0)
+  ledger.landed = Array(40).fill(0)
+  ledger.paid = Array(40).fill(0)
+  ledger.shipped[steel] = 1
+  ledger.shipped[39] = 3
+  ledger.paid![39] = 5
+  p.salePrice![39] = 4
+  settleMerchants(b, f)
+  expect(b.dividends).toBe(42)
+  expect(ledger.shipped[39]).toBe(0)
+  expect(ledger.paid![39]).toBe(0)
+  settleMerchants(b, f)
+  expect(b.dividends).toBe(42)
+})

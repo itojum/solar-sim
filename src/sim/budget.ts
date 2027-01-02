@@ -131,8 +131,13 @@ export function closeBudget(
     b.externalInvestment = 0
     if (b.status !== 'abandoned') (sites[b.ownerId] ??= []).push(b)
   }
+  // Transfers and procurement use the same labour and population data
+  // as the national totals. Keep them in site order for this closing only.
+  const weights: number[] = []
+  const benefits: number[] = []
   function domestic(f: World['factions'][string]) {
     const homes = sites[f.id] ?? []
+    const offset = weights.length
     const a = f.accounts!
     let rent = 0
     let premiums = 0,
@@ -153,8 +158,12 @@ export function closeBudget(
       research += (b.academy?.spent ?? 0) / dt
       allocation += (b.academy?.allowance ?? 0) / dt
       subsidy += (b.subsidy ?? 0) / dt
-      recipients += weight(b)
-      support += incomeSupport(b)
+      const residents = weight(b),
+        payment = incomeSupport(b)
+      weights.push(residents)
+      benefits.push(payment)
+      recipients += residents
+      support += payment
       if (b.unmanned || !b.labor) continue
       premiums += (b.insurance?.premiums ?? 0) / dt
       payouts += (b.insurance?.payouts ?? 0) / dt
@@ -196,6 +205,7 @@ export function closeBudget(
       war,
       current,
       homes,
+      offset,
       premiums,
       payouts,
       pressure,
@@ -232,6 +242,7 @@ export function closeBudget(
       war,
       current,
       homes,
+      offset,
       premiums,
       payouts,
       pressure,
@@ -372,7 +383,7 @@ export function closeBudget(
     let bidders = 0
     for (let i = 0; i < homes.length; i++) {
       const b = homes[i]
-      bids[i] = weight(b) * worksWeight(w, b)
+      bids[i] = weights[offset + i] * worksWeight(w, b)
       bidders += bids[i]
     }
     const fill = planned > 0 ? executed / planned : 0
@@ -383,35 +394,26 @@ export function closeBudget(
     const unit =
       (executed - directed) /
       (defenseWeight + infrastructureWeight + socialWeight)
-    const social = unit * socialWeight + directed
+    const ordinary = unit * socialWeight
+    const social = ordinary + directed
+    const arms = unit * defenseWeight,
+      works = unit * infrastructureWeight
+    const personnel = arms + works
+    const military =
+      defenseWeight / Math.max(1e-9, defenseWeight + infrastructureWeight)
     if (recipients > 0)
       for (let i = 0; i < homes.length; i++) {
         const b = homes[i]
-        const share = dt * (weight(b) / recipients)
+        const share = dt * (weights[offset + i] / recipients)
         b.transfer =
-          unit * socialWeight * share +
-          (directed ? directed * dt * (incomeSupport(b) / support) : 0)
+          ordinary * share +
+          (directed ? directed * dt * (benefits[offset + i] / support) : 0)
         // Soldiers, administrators and site staff are paid wages.
-        b.publicPay =
-          (unit * defenseWeight + unit * infrastructureWeight) *
-          share *
-          (1 - procurementShare)
-        publicAssignments(
-          b,
-          b.publicPay,
-          defenseWeight / Math.max(1e-9, defenseWeight + infrastructureWeight),
-        )
-        award(
-          b,
-          unit * defenseWeight * share,
-          unit *
-            infrastructureWeight *
-            (dt * (bids[i] / bidders)),
-        )
+        b.publicPay = personnel * share * (1 - procurementShare)
+        publicAssignments(b, b.publicPay, military)
+        award(b, arms * share, works * (dt * (bids[i] / bidders)))
       }
     // Escrow remains a treasury asset until the supplier actually delivers.
-    const arms = unit * defenseWeight,
-      works = unit * infrastructureWeight
     const hold = recipients ? procurementShare : 0
     const defense = arms * (1 - hold) + (paid[id]?.arms ?? 0) / dt
     const infrastructure = works * (1 - hold) + (paid[id]?.works ?? 0) / dt
@@ -470,7 +472,7 @@ export function closeBudget(
       nextIncomeRate,
       finance,
     }
-    settlePensions(f, book, homes, unit * socialWeight * dt, (b) =>
+    settlePensions(f, book, homes, ordinary * dt, (b) =>
       recipients ? weight(b) / recipients : 0,
     )
     renewInsurance(

@@ -59,8 +59,22 @@ export function earnYears(b: Base, d: Demography) {
 
 export function postCareer(b: Base, d: Demography, share: number) {
   const weights = origins(b, d)
-  if (share > 0 && weights[b.ownerId] !== 1)
-    mix(weights, share, { [b.ownerId]: 1 })
+  const owner = b.ownerId
+  if (!(share > 0) || weights[owner] === 1) return
+  // This month's work has a single payer. Append a first domestic claim
+  // after all existing payers, then scale and total in that exact order.
+  weights[owner] ??= 0
+  let total = 0
+  for (const country in weights) {
+    const retained = weights[country] * (1 - share)
+    const value = country === owner ? retained + share : retained
+    if (value < 1e-12) delete weights[country]
+    else {
+      weights[country] = value
+      total += value
+    }
+  }
+  if (total !== 1) for (const country in weights) weights[country] /= total
 }
 
 // The accrued claim belongs to residents. Move cohort means, not the cash

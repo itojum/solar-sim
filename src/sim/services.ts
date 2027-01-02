@@ -197,17 +197,18 @@ export function prepareServices(b: Base) {
     // systems need more staff time per ordinary visit (see visits).
     const tools = toolsAt(b, name, gear?.tools ?? null)
     // Qualification and equipment are fixed for all three demand passes.
-    const scopeGain = (scopes[i] = specialistScope(b, name, takeUp))
+    const capacity = throughput(b, name, tools, gear?.procedures ?? 1)
+    const scopeGain = (scopes[i] = specialistScope(b, name, takeUp, capacity))
     m.quality =
       scopeGain * (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
     const hours = shop?.hours || 40
-    const seats = visits(b, name, m.quality, hours)
+    const seats = visits(b, name, m.quality, hours, gear, shop, tools, capacity)
     const scope = tools < 1 ? tools : m.quality
     const cost =
-      (wage || baseWage * cpi * operatorPremium(b, name, scope)) /
+      (wage || baseWage * cpi * operatorPremium(b, name, scope, gear?.levels.automation ?? 1)) /
       seats /
       (1 - supplies)
     // Personal services cannot recruit remotely. A premium is only affordable
@@ -281,16 +282,23 @@ export function prepareServices(b: Base) {
   }
 }
 // Standard visits one full-time worker delivers in a period.
-function visits(b: Base, name: Service, quality: number, hours: number) {
+function visits(
+  b: Base,
+  name: Service,
+  quality: number,
+  hours: number,
+  gear = b.equipment?.[name],
+  shop = b.businesses?.[name],
+  tools = toolsAt(b, name, gear?.tools ?? null),
+  capacity = throughput(b, name, tools, gear?.procedures ?? 1),
+) {
   const complexity = Math.cbrt(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
-  const gear = b.equipment?.[name]
-  const shop = b.businesses?.[name]
   const skill = (gear?.levels[specialist] ?? 1) - 1
   return (
-    (throughput(b, name) *
-      Math.min(1, toolsAt(b, name, gear?.tools ?? null)) *
+    (capacity *
+      Math.min(1, tools) *
       serviceProductivity(shop?.serviceCoverage, gear?.tools) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'

@@ -1,13 +1,13 @@
 import * as branchFacts from './branchFacts'
 import { trackEntry } from './entry'
 import { contractors } from './contractWork'
-import { allocate, cooperative, type Workshop } from './plots'
+import { allocate, cooperative, type Workshop, type Liens } from './plots'
 import type { World } from './types'
 
 // Negative item numbers are non-stock rights. Never send these quantities
 // to a goods account, cargo manifest or bill of materials.
 const activities = ['商社', '造船所', 'オフィス', ...contractors] as const
-export function closeActivityPlots(w: World) {
+export function closeActivityPlots(w: World, liens?: Liens) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (
@@ -32,6 +32,7 @@ export function closeActivityPlots(w: World) {
       if (!existing) {
         for (const loan of w.factions[b.ownerId].bank?.book ?? []) {
           if (loan.base !== id || loan.name !== name || !(loan.balance > 0)) continue
+          if (liens && !p.pledged) liens.entries.push(p)
           p.pledged += loan.balance
         }
       }

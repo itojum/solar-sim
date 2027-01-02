@@ -2,7 +2,7 @@ import { GroundIndex } from './groundIndex'
 import { baseIndex } from './baseIndex'
 import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 import { cancelDeposit, reserveLot, type PaymentTerms } from './prepayments'
 import { credit, lineDemand, lineKey } from './lines'
 
@@ -307,7 +307,7 @@ export function dueAgreements(w: World, items = 0) {
       to.ownerId !== a.buyer ||
       from.status === 'abandoned' ||
       to.status === 'abandoned' ||
-      !Number.isFinite(tariff(w, a.seller, a.buyer, a.item))
+      !tariffAllowed(w, a.seller, a.buyer, a.item)
     ) {
       end(w, key, a, '所有国変更・通商停止')
       continue
@@ -350,12 +350,10 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
   }
   if (!w.agreements) return
   const index = entries(w, w.agreements)
-  let offset = 1
   for (const { key, agreement: a, from, to } of index) {
     if (a.state === '終了') continue
     const line = w.lines?.[key]
     let demand: number | undefined
-    offset += 13
     if (a.next <= w.day) {
       a.misses++
       a.state = '保留'

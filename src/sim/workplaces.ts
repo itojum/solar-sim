@@ -1,77 +1,101 @@
+import { factoryItems, method } from './workplaceCatalog'
+import { rolesFor } from './occupationCatalog'
 import type { Base, Business } from './types'
 
 type Books = NonNullable<Base['businesses']>
 type Workplace = {
   name: string
   shop: Business
+  items: readonly number[]
+  roles: ReturnType<typeof rolesFor>
+  method: ReturnType<typeof method>
   gear: import('./methods').Equipment | undefined
   plot: import('./plots').Workshop | undefined
 }
-let linked: Set<Books> | undefined
-let lists: Map<Books, Workplace[]> | undefined
+// Catalogue data is fixed for the lifetime of a workplace name. Store it
+// with the roster, separate from equipment and lots which can be replaced.
+function workplaceRow(name: string, shop: Business, b?: Base): Workplace {
+  return {
+    name,
+    shop,
+    items: factoryItems(name),
+    roles: rolesFor(name),
+    method: method(name),
+    gear: b?.equipment?.[name],
+    plot: b?.plots?.[name],
+  }
+}
 
-// One closing only. Jobs, pay, defaults and closures are read from the live
-// shop. A new, renamed, replaced or removed shop changes the iteration list.
+type Index = {
+  rows: Workplace[]
+  checked?: object
+  linked?: object
+}
+const indexes = new WeakMap<Books, Index>()
+// Membership is trusted only within one closing. Outside it, every call
+// checks the names and references again.
+let closing: object | undefined
+
 export function withWorkplaces(run: () => void) {
-  const previous = lists,
-    prior = linked
-  linked = new Set()
-  lists = new Map()
+  const previous = closing
+  closing = {}
   try {
     run()
   } finally {
-    lists = previous
-    linked = prior
+    closing = previous
   }
 }
 
 export function invalidateWorkplaces(books: Books) {
-  lists?.delete(books)
-  linked?.delete(books)
+  const index = indexes.get(books)
+  if (index) index.checked = index.linked = undefined
 }
 
-// Reuse an earlier array only after checking every name and reference in
-// enumeration order. Between closings, even a same-size swap is possible.
-const previousRows = new WeakMap<Books, Workplace[]>()
-function matches(books: Books, rows: Workplace[]) {
-  const names = Object.keys(books)
-  if (names.length !== rows.length) return false
-  for (let i = 0; i < names.length; i++) {
-    const row = rows[i]
-    if (row.name !== names[i] || row.shop !== books[row.name]) return false
+// Never assume equal size means equal membership. If this first pass is
+// for production, link the current equipment while checking the names.
+function matches(books: Books, rows: Workplace[], b?: Base) {
+  let i = 0
+  for (const name in books) {
+    const row = rows[i++]
+    if (!row || row.name !== name || row.shop !== books[name]) return false
+    if (b) {
+      row.gear = b.equipment?.[name]
+      row.plot = b.plots?.[name]
+    }
   }
-  return true
+  return i === rows.length
 }
 
 const empty: readonly Workplace[] = []
-export function workplaces(books: Books | undefined): readonly Workplace[] {
+function lookup(books: Books | undefined, b?: Base): readonly Workplace[] {
   if (!books) return empty
-  const cached = lists?.get(books)
-  if (cached) return cached
-  let rows = previousRows.get(books)
-  if (!rows || !matches(books, rows)) {
-    rows = []
-    for (const name in books)
-      rows.push({ name, shop: books[name], gear: undefined, plot: undefined })
-    previousRows.set(books, rows)
-  }
-  lists?.set(books, rows)
-  return rows
-}
-
-// Only used from the start of production through tax assessment. Plot
-// creation and equipment reviews happen later. Link live records, never
-// snapshot their changing balances or skill levels.
-export function operatingSites(b: Base) {
-  const books = b.businesses
-  if (!books) return empty
-  const rows = workplaces(books)
-  if (!linked?.has(books)) {
-    for (const row of rows) {
+  let index = indexes.get(books)
+  if (!closing || !index || index.checked !== closing) {
+    if (!index || !matches(books, index.rows, b)) {
+      const rows: Workplace[] = []
+      for (const name in books)
+        rows.push(workplaceRow(name, books[name], b))
+      index = { rows }
+      indexes.set(books, index)
+    }
+    index.checked = closing
+    index.linked = b ? closing : undefined
+  } else if (b && index.linked !== closing) {
+    for (const row of index.rows) {
       row.gear = b.equipment?.[row.name]
       row.plot = b.plots?.[row.name]
     }
-    linked?.add(books)
+    index.linked = closing
   }
-  return rows
+  return index.rows
+}
+
+export function workplaces(books: Books | undefined) {
+  return lookup(books)
+}
+
+// Plot creation and equipment reviews happen after tax assessment. Keep
+// references to the live records through that assessment.
+export function operatingSites(b: Base) {
+  return lookup(b.businesses, b)
 }

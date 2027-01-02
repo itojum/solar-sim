@@ -1,44 +1,14 @@
-import { clearRow } from './numericRows'
+import { clearRow, numericRow } from './numericRows'
 import { operatingSites } from './workplaces'
 import { specialistShare } from './employment'
 import type { Base, World } from './types'
 
-export const occupations = [
-  '自給農民',
-  '農林水産従事者',
-  '一般作業員',
-  'サービス従事者',
-  '技能労働者',
-  '事務職員',
-  '技術者',
-  '専門職',
-  '研究者',
-  '管理職',
-  '公務員',
-  '軍人',
-] as const
-export const schooling = [
-  '基礎教育未修了',
-  '初等教育',
-  '中等教育',
-  '職業教育',
-  '高等教育',
-  '大学院教育',
-] as const
-const [
-  self,
-  farm,
-  manual,
-  service,
-  skilled,
-  clerk,
-  engineer,
-  professional,
-  scientist,
-  manager,
-  civil,
-  forces,
-] = occupations.map((_, i) => i)
+import {
+  occupations, self, farm, manual, skilled, clerk,
+  professional, scientist, manager, civil, forces, rolesFor, type Roles,
+} from './occupationCatalog'
+export { occupations, schooling, desk } from './occupationCatalog'
+
 const vector = () => Array<number>(occupations.length).fill(0)
 export type OccupationBook = {
   employed: number[]
@@ -61,7 +31,7 @@ function emptyBook(): OccupationBook {
     employed: vector(),
     vacancies: vector(),
     seeking: vector(),
-    wages: vector(),
+    wages: numericRow(occupations.length),
     mismatch: vector(),
     education: [],
     inKind: 0,
@@ -73,33 +43,16 @@ function emptyBook(): OccupationBook {
     defenseShare: 0,
   }
 }
-const customer = new Set([
-  '医療',
-  '介護',
-  '保育',
-  '教育・職業訓練',
-  '商業・生活支援',
-  '旅客・観光',
-])
-export const desk = new Set(['商社', 'オフィス', '情報通信', '金融・保険'])
-const licensed = new Set(['医療', '教育・職業訓練', '金融・保険', 'オフィス'])
 export function mainRole(name: string) {
-  if (name === '農場') return farm
-  if (name === '研究所') return scientist
-  if (name === '大学') return professional
-  if (customer.has(name)) return service
-  if (desk.has(name)) return clerk
-  return manual
+  return rolesFor(name).primary
 }
 // Technicians complement the existing engineer and automation constraints.
-// A staffed production line needs a minimum crew of trained operators.
 export function operatorShare(name: string, level: number) {
-  return operators(name, mainRole(name), level)
+  return operators(rolesFor(name), level)
 }
-function operators(name: string, role: number, level: number) {
-  if (role !== manual && role !== farm) return 0
-  const entry = name === '農場' ? 0.02 : name === '造船所' ? 0.18 : 0.07
-  return Math.min(0.45, entry + 0.035 * Math.max(0, level - 1))
+export function operators(job: Roles, level: number) {
+  if (!job.crew) return 0
+  return Math.min(0.45, job.crew + 0.035 * Math.max(0, level - 1))
 }
 export function generalEducation(b: Base) {
   const a = b.academy
@@ -159,46 +112,60 @@ function addPosts(
   wage: number,
   role: number,
   count: number,
+  vacancies?: number[],
+  open = 0,
 ) {
-  if (!count) return
-  counts[role] += count
-  if (wages) wages[role] += wage * count
+  if (count) {
+    counts[role] += count
+    if (wages) wages[role] += wage * count
+  }
+  if (open && vacancies) vacancies[role] += open
 }
 
+// Workers and unfilled positions share one occupational structure. Round
+// each group separately: a vacant post must never earn a fraction of pay.
 function distribute(
   level: number,
-  name: string,
+  job: Roles,
   count: number,
-  first: number,
   experts: number,
   counts: number[],
   wages?: number[],
   wage = 0,
+  vacancies?: number[],
+  open = 0,
+  needed = 0,
 ) {
-  if (name === '大学' || name === '研究所')
-    return addPosts(counts, wages, wage, first, count)
+  const first = job.primary
+  if (first === professional || first === scientist)
+    return addPosts(counts, wages, wage, first, count, vacancies, open)
   const trained = Math.min(count, Math.max(0, experts))
-  if (trained)
-    addPosts(
-      counts,
-      wages,
-      wage,
-      licensed.has(name) ? professional : engineer,
-      trained,
-    )
+  const missing = Math.min(open, Math.max(0, needed))
+  if (trained || missing)
+    addPosts(counts, wages, wage, job.specialist, trained, vacancies, missing)
   let left = count - trained
-  const crew = Math.min(left, Math.floor(operators(name, first, level) * count))
-  addPosts(counts, wages, wage, skilled, crew)
-  left -= crew
+  let unfilled = open - missing
+  const ratio = operators(job, level)
+  if (ratio) {
+    const crew = Math.min(left, Math.floor(ratio * count))
+    const positions = Math.min(unfilled, Math.floor(ratio * open))
+    addPosts(counts, wages, wage, skilled, crew, vacancies, positions)
+    left -= crew
+    unfilled -= positions
+  }
   const managers = Math.floor(left / 40)
-  addPosts(counts, wages, wage, manager, managers)
+  const supervising = Math.floor(unfilled / 40)
+  addPosts(counts, wages, wage, manager, managers, vacancies, supervising)
   left -= managers
+  unfilled -= supervising
   if (first === manual || first === farm) {
     const clerks = Math.floor(left / 30)
-    addPosts(counts, wages, wage, clerk, clerks)
+    const clerical = Math.floor(unfilled / 30)
+    addPosts(counts, wages, wage, clerk, clerks, vacancies, clerical)
     left -= clerks
+    unfilled -= clerical
   }
-  addPosts(counts, wages, wage, first, left)
+  addPosts(counts, wages, wage, first, left, vacancies, unfilled)
 }
 
 export function workplace(b: Base, name: string) {
@@ -209,15 +176,17 @@ export function workplace(b: Base, name: string) {
     shop.manualShift
       ? 1
       : (b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1),
-    name,
+    rolesFor(name),
     shop.workers,
-    mainRole(name),
     shop.specialists ?? 0,
     out,
   )
   return out
 }
 
+// Synchronous scratch. The published employment ledger remains with its
+// base, and no previous headcount is needed after reconciling jobseekers.
+const previous = vector()
 // Reconcile the occupation ledger only at a close, never in the daily loop.
 export function closeOccupations(b: Base) {
   const l = b.labor,
@@ -232,43 +201,30 @@ export function closeOccupations(b: Base) {
     o.secondary = 0.65
     o.primary = 0.3
   }
-  const previous = o.employed.slice()
-  clearRow(o.employed)
+  for (let i = 0; i < occupations.length; i++) {
+    previous[i] = o.employed[i]
+    o.employed[i] = 0
+  }
   clearRow(o.vacancies)
   clearRow(o.wages)
   clearRow(o.mismatch)
   o.education = generalEducation(b)
-  for (const { name, shop: x, gear } of operatingSites(b)) {
+  const sites = operatingSites(b)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop: x, gear, roles: job } = sites[i]
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
     const open = Math.max(0, (x.openings ?? 0) - n)
     if (!n && !open) continue
-    const role = mainRole(name)
     const level = x.manualShift
       ? 1
       : (gear?.levels.automation ?? l.automation ?? 1)
-    if (n)
-      distribute(
-        level,
-        name,
-        n,
-        role,
-        x.specialists ?? 0,
-        o.employed,
-        o.wages,
-        x.wage,
-      )
-    if (open)
-      distribute(
-        level,
-        name,
-        open,
-        role,
-        Math.ceil(specialistShare(name, b) * open),
-        o.vacancies,
-      )
+    distribute(
+      level, job, n, x.specialists ?? 0, o.employed, o.wages, x.wage,
+      o.vacancies, open, open ? Math.ceil(specialistShare(name, b) * open) : 0,
+    )
     if (x.trainedLimit != null)
-      o.mismatch[role] += Math.max(0, n - x.trainedLimit)
+      o.mismatch[job.primary] += Math.max(0, n - x.trainedLimit)
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.

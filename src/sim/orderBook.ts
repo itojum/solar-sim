@@ -1,3 +1,4 @@
+import { cargoMonths } from './exports'
 import {
   askPrice,
   bidPrice,
@@ -81,39 +82,46 @@ export class PortOrders {
   // Keep the order before pending cargo. A new booking changes only the
   // caller's incoming quantity. Each survey retains its own manifest.
   wanted(i: number, pending = 0) {
-    const pos = this.current(i) + demand
+    const pos = this.current(i)
     if (!(this.valid[i] & 1)) {
-      this.quotes[pos] = shortage(this.port, i)
+      this.quotes[pos + demand] = shortage(
+        this.port, i, 0, this.quotes[pos + held], cargoMonths * this.quotes[pos + inquiry],
+      )
       this.valid[i] |= 1
     }
-    return this.quotes[pos] - pending
+    return this.quotes[pos + demand] - pending
   }
 
   spare(i: number) {
-    const pos = this.current(i) + supply
+    const pos = this.current(i)
     if (!(this.valid[i] & 2)) {
-      this.quotes[pos] = surplus(this.port, i)
+      this.quotes[pos + supply] = surplus(
+        this.port, i, this.quotes[pos + held], cargoMonths * this.quotes[pos + inquiry],
+      )
       this.valid[i] |= 2
     }
-    return this.quotes[pos]
+    return this.quotes[pos + supply]
   }
 
   bid(i: number) {
-    const pos = this.current(i) + bid
+    const pos = this.current(i)
     if (!(this.valid[i] & 4)) {
-      this.quotes[pos] = bidPrice(this.port, i)
+      this.quotes[pos + bid] = bidPrice(this.port, i, this.quotes[pos + held])
       this.valid[i] |= 4
     }
-    return this.quotes[pos]
+    return this.quotes[pos + bid]
   }
 
   ask(i: number) {
+    // Industrial asking prices depend only on the posted price and the
+    // acquisition cost. Neither requires reconstructing a stock snapshot.
+    if (i >= 5) return askPrice(this.port, i)
     const pos = this.current(i)
     const unit = this.port.plant.unitCost?.[i] ?? this.port.plant.price[i]
     // Even equal quantities can have a different cost after a delivery.
     if (!(this.valid[i] & 8) || this.quotes[pos + cost] !== unit) {
       this.quotes[pos + cost] = unit
-      this.quotes[pos + ask] = askPrice(this.port, i)
+      this.quotes[pos + ask] = askPrice(this.port, i, this.quotes[pos + held])
       this.valid[i] |= 8
     }
     return this.quotes[pos + ask]

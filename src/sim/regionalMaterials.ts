@@ -10,14 +10,14 @@ import type { Faction } from './types'
 export function reserveMaterials(d: District, f: Faction) {
   const { sites, works, worksTotal } = d
   const { repairs, homes } = d
-  for (let i = 0; i < sites.length; i++) repairs[i] = repairUnits(sites[i], f)
-  for (let i = 0; i < sites.length; i++) homes[i] = homeRepairs(sites[i])
   let stock = 0,
     due = 0,
     housing = 0,
     short = false
   for (let i = 0; i < sites.length; i++) {
     const held = sites[i].plant!.stock[material]
+    repairs[i] = repairUnits(sites[i], f)
+    homes[i] = homeRepairs(sites[i])
     stock += held
     due += repairs[i]
     housing += homes[i]
@@ -33,22 +33,25 @@ export function reserveMaterials(d: District, f: Faction) {
   const repairShare = coverage(due)
   const buildShare = coverage(worksTotal)
   const homeShare = coverage(housing)
-  const lots = sites.map((b, i) => {
-    const p = b.plant!
-    const limit =
+  const lots = (d.materialLots ??= new Float64Array(4 * sites.length))
+  for (let i = 0; i < sites.length; i++) {
+    const p = sites[i].plant!
+    lots[4 * i] = p.stock[material]
+    lots[4 * i + 1] = p.used[material]
+    p.stock[material] = lots[4 * i + 2] =
       repairs[i] * repairShare + works[i] * buildShare + homes[i] * homeShare
-    const held = p.stock[material]
-    p.stock[material] = limit
-    return { p, held, used: p.used[material], limit }
-  })
+  }
   // The project pays where the work happened. Record the sale only at
   // the warehouse releasing the goods. Prefer local lots, then divide the
   // remaining draw among warehouses in proportion to their real surplus.
   return () => {
     let missing = 0,
       spare = 0
-    for (const lot of lots) {
-      const { p, held, used, limit } = lot
+    for (let i = 0; i < sites.length; i++) {
+      const p = sites[i].plant!
+      const held = lots[4 * i],
+        used = lots[4 * i + 1],
+        limit = lots[4 * i + 2]
       const spent = Math.max(0, limit - p.stock[material])
       const local = Math.min(held, spent)
       p.stock[material] = held - local
@@ -58,7 +61,8 @@ export function reserveMaterials(d: District, f: Faction) {
     }
     if (missing > 0 && spare > 0) {
       const share = Math.min(1, missing / spare)
-      for (const { p } of lots) {
+      for (const site of sites) {
+        const p = site.plant!
         const drawn = p.stock[material] * share
         p.stock[material] -= drawn
         p.used[material] += drawn
