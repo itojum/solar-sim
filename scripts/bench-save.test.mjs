@@ -208,3 +208,14 @@ test('ground contract counters follow the chosen index including skipped entries
     assert.equal(counts.groundRoutes, 2)
   }
 })
+
+test('counts both physical seller loops when national clearing is present', () => {
+  const source = [
+    'const { b, flow, share } = depot',
+    'const owned = merchantOffer(w, b, i)',
+    'const seller = sellers[k]',
+    'nationalMarket((seller, order, limit) => {})',
+  ].join('\n') + '\n'
+  const code = benchPlugin(false, true).transform(source, '/src/sim/ground.ts')
+  assert.equal(code.split('__benchScans.groundOffers++').length - 1, 2)
+})

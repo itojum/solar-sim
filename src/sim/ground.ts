@@ -8,6 +8,7 @@ import {
   type Funding,
   type GroundIndex,
 } from './groundIndex'
+import { nationalMarket } from './nationalMarket'
 import { groundLots } from './groundLots'
 import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
@@ -1221,6 +1222,7 @@ export function groundMarket(
   }
   // Only two or more surface ports can trade by land. Singletons still
   // contribute to demand, industrial losses and ship orders.
+  const hubs = new Map<Region[], ReturnType<typeof nationalMarket>>()
   const markets: { book: Region[]; demand: Uint8Array; highest: Float64Array; selling: boolean }[] = []
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
@@ -1237,6 +1239,7 @@ export function groundMarket(
     const highest = new Float64Array(products.length)
     markets.push({ book, demand, highest, selling: !!wasmGaps })
     book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
+    hubs.set(book, nationalMarket(book))
     for (const region of book) {
       // Input targets are fixed during clearing. Sum in site order while
       // pricing the shopping list, even on surfaces with no purchase order.
@@ -1710,6 +1713,20 @@ export function groundMarket(
     }
   }
 
+  function openRegion(region: Region, i: number) {
+    // For a shared input the outside bid competes against the value
+    // of using it anywhere in the region. Reserve only the amount
+    // that is actually needed after honouring committed orders.
+    region.inventory = 0
+    if (i >= 5 && region.sites.length > 1) {
+      for (const site of region.sites) {
+        region.inventory += stock(site.b, i)
+        if (site.offer) site.offer.use = region.value
+      }
+    }
+  }
+
+  let nationalQuote: Quote | undefined
   let phase: Inspection = 'opening'
   function clearSpot(i: number, book: Region[]) {
     const orders = ordersForItem,
@@ -1724,6 +1741,30 @@ export function groundMarket(
       (!hasFlight || hasFlight(book[0].sites[0].b.bodyId, i))
         ? trySpace
         : undefined
+    if (hubs.get(book)?.(
+      products[i].mass,
+      order => manualReceipt(order.depot, i),
+      (from, to) => tariff(w, from, to, i),
+      () => { for (const region of book) openRegion(region, i) },
+      (seller, order, limit) => {
+        const q = quote(nextPrice, w, seller, order, i, nationalQuote)
+        if (!q) return false
+        nationalQuote = q
+        if (order.next++ === 0 && shipping) {
+          phase = 'afterFlights'
+          const sent = shipping(order.depot.b, i, order.columns.left[order.id], q.columns.landed[q.id])
+          order.columns.left[order.id] -= sent
+        }
+        if (!(order.columns.left[order.id] > 0) || !eligible(order, i, q)) return true
+        if (seller.checked !== phase) checkSupply(w, seller, i, phase)
+        if (sales) {
+          bids[0] = q
+          sales.prepare(i, bids, 1, manualReceipt, settlement)
+        }
+        settle(i, q, seller, order, undefined, false, limit)
+        return true
+      },
+    )) return
     if (auction) {
       separate = poolLots(book, i, orders, !!shipping, (seller, order, days, grade, cost) => {
         const from = seller.depot.b, to = order.depot.b
@@ -1735,16 +1776,7 @@ export function groundMarket(
       })
     }
     else for (const region of book) {
-      // For a shared input the outside bid competes against the value
-      // of using it anywhere in the region. Reserve only the amount
-      // that is actually needed after honouring committed orders.
-      region.inventory = 0
-      if (i >= 5 && region.sites.length > 1) {
-        for (const site of region.sites) {
-          region.inventory += stock(site.b, i)
-          if (site.offer) site.offer.use = region.value
-        }
-      }
+      openRegion(region, i)
       if (!pool(region, i, orders, sellers)) separate = false
     }
     if (!orders.length || (!auction && !sellers.length)) return

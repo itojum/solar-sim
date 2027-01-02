@@ -1,18 +1,16 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
 import { groundMarket } from './ground'
 import { coldWorld, type World } from './index'
 import { products } from './products'
 
-it('prices a whole surface once per item before flights remove complete orders', ({
-  onTestFinished,
-}) => {
+it.each([false, true])('prices port deliveries before direct flights (national market %s)', (national) => {
   const w = coldWorld(2026)
-  const template = w.bases.b0
+  const template = w.bases.b0, importer = w.bases.b1
   w.bases = {}
   for (let i = 0; i < 48; i++) {
-    const b = structuredClone(template)
+    const b = structuredClone(national && i >= 24 ? importer : template)
     b.id = 'city' + i
     b.merchants = 1e6
     w.bases[b.id] = b
@@ -53,7 +51,11 @@ it('prices a whole surface once per item before flights remove complete orders',
   }
 
   const expected = run(structuredClone(w))
-  expect(expected.flights.length).toBe(48)
+  if (national) {
+    expect(expected.flights.length).toBeGreaterThan(3)
+    expect(new Set(expected.flights.map(([id, item]) => id + item)).size).toBe(expected.flights.length)
+    expect(Object.values(expected.ground!.flows).some(f => f.exports[15] > 0)).toBe(true)
+  } else expect(expected.flights.length).toBe(48)
   const engine = testEngine()
   setEngine(engine)
   onTestFinished(() => setEngine(undefined))
@@ -63,6 +65,6 @@ it('prices a whole surface once per item before flights remove complete orders',
   const sizes = calls.mock.calls
     .filter(([id]) => id === 238)
     .map(([, words]) => (words - 1) / 11)
-  expect(sizes).toEqual([24 * 24, 24 * 24])
+  expect(sizes).toEqual(national ? Array(48).fill(1) : [24 * 24, 24 * 24])
   expect(engine.world!.counts[22]).toBe(0)
 })

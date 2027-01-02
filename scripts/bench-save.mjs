@@ -98,6 +98,9 @@ export function benchPlugin(resume, scans) {
       missing.delete(file)
       for (const [key, current] of Object.entries(probes[file])) {
         const markers = Array.isArray(current) ? current : [current]
+        // Both the old auction and the hub inspect physical seller lots.
+        if (key === 'groundOffers' && source.includes('nationalMarket('))
+          markers.push('(seller, order, limit) => {')
         const targets = legacy[key] && source.includes(legacy[key]) && !markers.some(m => source.includes(m))
           ? [legacy[key]] : markers
         for (const marker of targets) {
