@@ -1,4 +1,5 @@
 import { RankWindow, marketLimit } from './shortlist'
+import { goodsTurn } from './rotation'
 import { quoteProductionCost } from './costing'
 import { factoryFor, firstFactory, factoryLayout, hasLand } from './factories'
 import { installed } from './industry'
@@ -11,7 +12,6 @@ import {
   siteRestriction,
   type ProductionLine,
 } from './products'
-import { goodsTurn } from './rotation'
 import { tariff } from './tariff'
 import type { World } from './types'
 
