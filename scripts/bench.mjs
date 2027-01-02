@@ -138,7 +138,7 @@ async function measure(bundle) {
         globalThis.__benchScans = scanCounts()
         globalThis.__benchClosing = closingProfile()
       } : undefined })
-    const phaseTimes = globalThis.__benchClosing?.result(timing.economy.length)
+    const phaseTimes = globalThis.__benchClosing?.result(timing.economy.length, days)
     if (scans) globalThis.__benchClosing = undefined
     const snapshotWorld = saved()
     process.send({

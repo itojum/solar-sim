@@ -1,3 +1,4 @@
+import { dayProbes, dayProfile, dayReport } from './bench-day.mjs'
 import { investmentProbes, investmentProfile, investmentReport } from './bench-investment.mjs'
 import { siteProbes, siteProfile, siteReport } from './bench-sites.mjs'
 
@@ -100,7 +101,10 @@ export function closingPlugin() {
         if (marker && file === module) insert(marker, key, false, 'detail')
       for (const [key, , marker, module = 'commerce'] of commerceDetails)
         if (marker && file === module) insert(marker, key, false, 'detail')
-      if (file === 'index') insert(end, 'end', true)
+      if (file === 'index') {
+        insert(end, 'end', true)
+        dayProbes(insert)
+      }
       return source
     },
     buildEnd(error) {
@@ -110,6 +114,7 @@ export function closingPlugin() {
 }
 
 export function closingProfile(now = () => performance.now()) {
+  const day = dayProfile(now)
   const investments = investmentProfile(now)
   const sites = siteProfile(now)
   const months = []
@@ -151,7 +156,7 @@ export function closingProfile(now = () => performance.now()) {
     previous = time
     index = key === 'end' ? 0 : index + 1
   }
-  function result(expected) {
+  function result(expected, days) {
     if (active || expected !== months.length) throw Error('月次診断の決算回数が一致しません')
     const metrics = {}
     for (const key of [...phases.map(p => p[0]), ...detailKeys, 'total']) {
@@ -165,9 +170,9 @@ export function closingProfile(now = () => performance.now()) {
         ...(n >= 100 && { p95: sorted[Math.ceil(n * 0.95) - 1] }),
       }
     }
-    return { count: months.length, metrics, investments: investments.result(), sites: sites.result(metrics.total?.sum ?? 0) }
+    return { count: months.length, metrics, daily: day.result(days), investments: investments.result(), sites: sites.result(metrics.total?.sum ?? 0) }
   }
-  return { mark, detail, result, sites, investment: investments.mark }
+  return { daily: day.daily, mark, detail, result, sites, investment: investments.mark }
 }
 
 export function closingReport(seed, trial, pair) {
@@ -189,6 +194,7 @@ export function closingReport(seed, trial, pair) {
     ...[...rows, ['total', '決算全体']].map(([key, title]) =>
       '| ' + [title, ...show(a, key), ...show(b, key)].join(' | ') + ' |'),
     '',
+    dayReport(a.daily, b.daily), '',
     investmentReport(pair[0], '比較元'), investmentReport(pair[1], '変更後'),
     siteReport(pair[0], '比較元'), siteReport(pair[1], '変更後'),
   ].join('\n')
