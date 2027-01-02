@@ -22,11 +22,11 @@ vi.mock('../sim/index', async (importOriginal) => {
     kind: string,
     make: (seed: number, mode?: OpeningMode) => World,
   ) => {
-    return (seed: number, mode: OpeningMode = false) => {
+    return (seed: number, mode: OpeningMode = 'countries') => {
       const key =
         kind +
         seed +
-        (mode === 'countries' ? '-countries' : mode ? '-random' : '')
+        (mode === true ? '-random' : '')
       const create = () => make(seed, mode)
       let bytes = worlds.get(key)
       if (!bytes) {

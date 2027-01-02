@@ -486,7 +486,7 @@ export function Archive({
       <details>
         <summary>新しい世界</summary>
         <div className="choices" role="group" aria-label="国家の生成方法">
-          {['地域国家', 'ランダム国家', '地球25か国'].map((label, i) => (
+          {['地球25か国', 'ランダム国家'].map((label, i) => (
             <button
               key={label}
               className={nationMode === i ? 'picked' : ''}
@@ -501,11 +501,9 @@ export function Archive({
           ))}
         </div>
         <p>
-          {nationMode === 2
-            ? '実在の25か国と58都市で始めます。人口は約54.95億人。GDPは25か国の合計を基準に換算し、各国の生産と取引から計算します。'
-            : nationMode === 1
-              ? '架空の国名と初期技術の組み合わせをシードで決めます。都市と命名文化は各地域に残ります。'
-              : '10地域の国家で始めます。実用化済みの技術と基礎研究の量は地域ごとに異なります。'}
+          {nationMode === 1
+            ? '10地域に架空の国を置き、国名と初期技術の組み合わせをシードで決めます。都市と命名文化は各地域に残ります。'
+            : '実在の25か国と58都市で始めます。人口は約54.95億人。GDPは25か国の合計を基準に換算し、各国の生産と取引から計算します。'}
         </p>
         <label>
           シード
@@ -534,7 +532,6 @@ export function Archive({
                 type: 'start',
                 seed: +seed,
                 randomNations: nationMode === 1,
-                ...(nationMode === 2 && { scenario: 'countries' as const }),
               }),
             )
           }

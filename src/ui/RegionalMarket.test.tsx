@@ -30,7 +30,8 @@ it('links the country and body breakdowns to one market with a separate chart an
   const [a, b, ...others] = surfaceStores(world, japan.id, 'earth')
   for (const site of others) site.stock.water = 1
   a.stock.water = 100
-  b.stock.water = 45
+  // Japan has three cities: 100 + 49 + 1.
+  b.stock.water = 49
   const quantity = (n: number) => products.map((_, i) => (i === 0 ? n : 0))
   world.ground = {
     day: world.day,
@@ -63,7 +64,7 @@ it('links the country and body breakdowns to one market with a separate chart an
   })
   expect(show(save, country)).toContain('地球の地域市場を開く')
   const regions = show(save, body)
-  expect(regions).not.toContain('国の次のページ')
+  expect(regions).toContain('国の次のページ')
   expect(regions).toContain('の地域市場を開く')
   expect(regions.match(/の地域市場を開く/g)).toHaveLength(10)
   const detail = visit(country, { page: '地域市場' })

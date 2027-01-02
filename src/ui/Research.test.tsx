@@ -8,7 +8,8 @@ import { nodes, tracks } from '../data/technology'
 import type { Save } from '../worker/types'
 it('shows unique tech IDs and branch counts, selected research, costs and the applied state', () => {
   const w = createWorld(2026)
-  const f = w.factions.f1
+  // Brazil has the second design of environmental engineering.
+  const f = w.factions.f3
   const before = structuredClone(f)
   expect(new Set(nodes.map((n) => n.id)).size).toBe(325)
   expect(new Set(nodes.map((n) => n.title)).size).toBe(325)
