@@ -1,8 +1,34 @@
+const fiveYears = 5 * 365.2425
+
+// A transfer ends a legal entity. It does not prove that the successor
+// kept all of its branches in operation for the remainder of five years.
+export function companyOutcomes(world, start) {
+  const sites = new Set()
+  const counts = {
+    founded: 0, divisions: 0, active: 0, merged: 0, liquidated: 0,
+    eligible: 0, survived: 0, mergedByFive: 0, liquidatedByFive: 0,
+  }
+  for (const f of Object.values(world.companies ?? {})) {
+    if (!(f.founded > start)) continue
+    counts.founded++
+    sites.add(JSON.stringify([f.home, f.specialty]))
+    if (f.parentCompany) counts.divisions++
+    if (!f.closed) counts.active++
+    else if (f.successor) counts.merged++
+    else counts.liquidated++
+    if (world.day - f.founded < fiveYears) continue
+    counts.eligible++
+    if (!f.closed || f.closed - f.founded > fiveYears) counts.survived++
+    else if (f.successor) counts.mergedByFive++
+    else counts.liquidatedByFive++
+  }
+  return { ...counts, uniqueEntries: sites.size }
+}
+
 // Concentration is measured separately within shared workplaces and across
 // private companies. Never combine unrelated local cooperatives into one firm.
 export function employmentStats(w, watch, staffAt = shop => shop?.workers) {
   const start = w.day
-  const fiveYears = 5 * 365.2425
   const a = {
     periods: 0,
     retained: 0,
@@ -149,19 +175,7 @@ export function employmentStats(w, watch, staffAt = shop => shop?.workers) {
       prior = leader
     },
     snapshot() {
-      let divisions = 0, active = 0, founded = 0,
-        eligible = 0,
-        survived = 0
-      for (const f of Object.values(w.companies ?? {})) {
-        if (!(f.founded > start)) continue
-        founded++
-        if (f.parentCompany) divisions++
-        if (!f.closed) active++
-        if (w.day - f.founded < fiveYears) continue
-        eligible++
-        if (!f.closed || f.closed - f.founded > fiveYears) survived++
-      }
-      return { ...a, active, divisions, founded, eligible, survived }
+      return { ...a, ...companyOutcomes(w, start) }
     },
   }
 }

@@ -776,3 +776,23 @@ test('checks shared monthly pages and rejects mixed or missing buffers', async (
     assert.throws(() => checkPacket(page, shared))
   }
 })
+
+test('separates acquired companies from liquidations without losing late mergers or counting young firms as survivors', () => {
+  const world = { day: 100, companies: {} }
+  const m = employmentStats(world)
+  const entry = { home: 'a', specialty: 'steel', founded: 101 }
+  world.companies = {
+    existing: { ...entry, founded: 100 },
+    peer: { ...entry },
+    early: { ...entry, closed: 1927, successor: 'peer' },
+    late: { ...entry, closed: 1928, successor: 'peer' },
+    exit: { ...entry, home: 'b', closed: 400 },
+    young: { ...entry, specialty: 'fuel', founded: 1999, closed: 2000, successor: 'peer', parentCompany: 'peer' },
+  }
+  world.day = 2000
+  const row = m.snapshot()
+  assert.deepEqual([row.founded, row.uniqueEntries, row.divisions], [5, 3, 1])
+  assert.deepEqual([row.active, row.merged, row.liquidated], [1, 3, 1])
+  assert.deepEqual([row.eligible, row.survived, row.mergedByFive, row.liquidatedByFive], [4, 2, 1, 1])
+  assert.deepEqual(m.snapshot(), row)
+})
