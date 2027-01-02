@@ -1,4 +1,3 @@
-import { countryLimit } from './countryLimit'
 import { Note } from './Note'
 import { corporateRate } from '../sim/tax'
 import type { Faction, World } from '../sim/types'
@@ -25,7 +24,7 @@ import { date, FlagName } from './common'
 import { creditAmount as fmt } from './credits'
 import { usePages } from './Pages'
 import { Part } from './Part'
-import { partners as tradeTotals, regionalAgreements } from './accountData'
+import { partners as tradeTotals } from './accountData'
 import { FiscalContext } from './FiscalContext'
 import './finance.css'
 
@@ -127,7 +126,7 @@ function History({ points, view }: { points: Point[]; view: number }) {
       format={(n) => fmt(n) + (rate ? '%' : ' Cr')}
       suffix={rate ? '%' : ''}
       points={rate}
-      waiting="年ごとに集計します。2年目から推移を確認できます。"
+      waiting="年ごとに集計します。前年までの記録が2年分そろうと推移を確認できます。"
     />
   )
 }
@@ -171,7 +170,7 @@ function budgetRows(b: Budget | undefined, income: boolean) {
     (income ? receipts : payments).filter(([, key]) => (b[key] ?? 0) > 0),
   )
 }
-function BudgetBars({
+function BudgetPie({
   title,
   rows,
   total,
@@ -182,59 +181,90 @@ function BudgetBars({
   total: number
   b?: Budget
 }) {
+  const [active, pick] = useState<number>()
   if (!b) return null
-  const items = rows
-    .map(([label, key]) => {
-      const value = b[key] ?? 0
-      return { label, key, value, share: total > 0 ? (value / total) * 100 : 0 }
-    })
-    .sort((a, b) => b.value - a.value)
-  const minor = items.filter((item) => item.share < 0.05 && item.value > 0)
-  const zero = items.filter((item) => !item.value)
-  function row({ key, label, value, share }: (typeof items)[number]) {
-    return (
-      <div className="budgetRow" key={key}>
-        <span>{label}</span>
-        <span className="budgetTrack" aria-hidden="true">
-          <i style={{ width: Math.min(100, share) + '%' }} />
-        </span>
-        <b
-          title={
-            value.toLocaleString('ja-JP', { maximumSignificantDigits: 15 }) +
-            ' Cr'
-          }
-        >
-          {fmt(value)}
-        </b>
-        <small>
-          {!total || !value
-            ? '―'
-            : share < 0.05
-              ? '0.1%未満'
-              : share.toFixed(1) + '%'}
-        </small>
-      </div>
-    )
+  const slices = []
+  let start = 0
+  for (const [label, key] of rows) {
+    const value = b?.[key] ?? 0
+    const share = total > 0 ? (value / total) * 100 : 0
+    slices.push({ key, label, value, share, start })
+    start += share
   }
+  const selected = active == null ? undefined : slices[active]
   return (
-    <section aria-label={title + 'の構成比'}>
+    <section>
       <h3>
-        {title}
-        <small>{fmt(total)}　年換算・Cr</small>
+        {title}の内訳 <small>年換算・Cr</small>
       </h3>
-      {items.filter((item) => item.share >= 0.05).map(row)}
-      {minor.length > 0 && (
-        <details>
-          <summary>少額項目（{minor.length}件）</summary>
-          {minor.map(row)}
-        </details>
-      )}
-      {zero.length > 0 && (
-        <details>
-          <summary>0の項目を表示（{zero.length}件）</summary>
-          {zero.map(row)}
-        </details>
-      )}
+      <div className="pieLayout">
+        <div className="pieChart">
+          <svg
+            role="img"
+            aria-label={title + 'の構成比'}
+            viewBox="0 0 120 120"
+            onMouseLeave={() => pick(undefined)}
+          >
+            <circle
+              cx={60}
+              cy={60}
+              r={46}
+              fill="none"
+              stroke="#23364c"
+              strokeWidth={21}
+            />
+            {slices.map(
+              (s, i) =>
+                s.share > 0 && (
+                  <circle
+                    key={s.key}
+                    cx={60}
+                    cy={60}
+                    r={46}
+                    fill="none"
+                    strokeWidth={active === i ? 25 : 21}
+                    stroke={palette[i]}
+                    pathLength={100}
+                    strokeDasharray={s.share + ' ' + (100 - s.share)}
+                    strokeDashoffset={-s.start}
+                    transform="rotate(-90 60 60)"
+                    opacity={active === undefined || active === i ? 1 : 0.4}
+                    onMouseEnter={() => pick(i)}
+                  >
+                    <title>
+                      {s.label +
+                        ' ' +
+                        precise(s.value) +
+                        ' Cr（' +
+                        s.share.toFixed(1) +
+                        '%）'}
+                    </title>
+                  </circle>
+                ),
+            )}
+          </svg>
+          <div>
+            <small>{selected?.label ?? title + '合計'}</small>
+            <strong>{b ? fmt(selected?.value ?? total) : '―'}</strong>
+          </div>
+        </div>
+        <div className="pieLegend" onMouseLeave={() => pick(undefined)}>
+          {slices.map((s, i) => (
+            <div
+              key={s.key}
+              onMouseEnter={() => pick(i)}
+              className={active === i ? 'pieActive' : ''}
+            >
+              <i style={{ background: palette[i] }} />
+              <span>{s.label}</span>
+              <b title={b ? precise(s.value) + ' Cr' : ''}>
+                {b ? fmt(s.value) : '―'}
+              </b>
+              <small>{total > 0 ? s.share.toFixed(1) + '%' : '―'}</small>
+            </div>
+          ))}
+        </div>
+      </div>
     </section>
   )
 }
@@ -261,13 +291,13 @@ export function BudgetBreakdown({
   const b = displayBudget(f.budget, rate)
   return (
     <div className="budgetBreakdown" aria-label={f.name + 'の歳入・歳出'}>
-      <BudgetBars
+      <BudgetPie
         title="歳入"
         rows={budgetRows(b, true)}
         total={b?.revenue ?? 0}
         b={b}
       />
-      <BudgetBars
+      <BudgetPie
         title="歳出"
         rows={budgetRows(b, false)}
         total={b?.spending ?? 0}
@@ -443,25 +473,19 @@ function PartnerRate({
   )
 }
 
-// Countries trade when goods changed hands recently, a contract is running or
-// the last treaty review saw any volume. The rest would only be blank rows.
+// Include contract history even when no shipment has settled recently.
 export function tradingPartners(w: World, f: Faction, nations: Faction[]) {
   const others = nations.filter((n) => n.id !== f.id && !n.mergedInto)
-  const deals = new Map(tradeTotals(w, 'nation', f.id).totals)
-  const contracted = new Set(
-    regionalAgreements(w, 'nation', f.id).flatMap(([, a]) =>
-      a.state === '終了' ? [] : [a.seller, a.buyer],
-    ),
-  )
+  const { totals, contracts } = tradeTotals(w, 'nation', f.id)
+  const deals = new Map(totals)
   const partners = others
     .filter(
       (n) =>
         deals.has(n.id) ||
-        contracted.has(n.id) ||
         (w.treaties?.[relationKey(f.id, n.id)]?.sides[f.id]?.share ?? 0) > 0,
     )
     .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
-  return { all: others.length, partners, deals }
+  return { all: others.length, partners, deals, contracts }
 }
 function PartnerTariffs({
   w,
@@ -478,20 +502,18 @@ function PartnerTariffs({
   picker: ReactNode
   goNation?: (id: string) => void
 }) {
-  const { all, partners, deals } = useMemo(
+  const { all, partners, deals, contracts } = useMemo(
     () => tradingPartners(w, f, nations),
     [w, f, nations],
   )
-  const { rows, pager } = usePages(partners, '相手国', f.id, countryLimit(w))
+  const { rows, pager } = usePages(partners, '相手国', f.id)
   const rate = w.usdPerCr ?? 1
   return (
     <>
       <div className="dutyPeriod">
-        <strong>
-          全品目の取引と協定 ・ 貿易のある国 {partners.length} か国
-        </strong>
+        <strong>全品目の取引と協定 ・ 相手国 {partners.length} か国</strong>
         {all > partners.length && (
-          <span>ほか {all - partners.length} か国は取引なし</span>
+          <span>ほか {all - partners.length} か国は該当なし</span>
         )}
         {w.treatyDay !== undefined && <span>協定審査 {date(w.treatyDay)}</span>}
         {pager}
@@ -516,19 +538,21 @@ function PartnerTariffs({
               const agreement = w.treaties?.[relationKey(f.id, n.id)]
               const state = regime(w, n.id, f.id)
               return (
-                <tr
-                  key={n.id}
-                  onClick={goNation ? () => goNation(n.id) : undefined}
-                >
+                <tr key={n.id}>
                   <td>
                     {goNation ? (
-                      <button type="button">
+                      <button type="button" onClick={() => goNation(n.id)}>
                         <FlagName f={n} />
                       </button>
                     ) : (
                       <FlagName f={n} />
                     )}
                     <small>{n.policy ?? stance(n)}</small>
+                    {contracts.has(n.id) && (
+                      <small>
+                        契約 {Array.from(contracts.get(n.id)!).join('・')}
+                      </small>
+                    )}
                   </td>
                   {[deal?.sales, deal?.orders].map((v, i) => (
                     <td key={i} title={v ? precise(v * rate) + ' Cr' : ''}>
@@ -590,7 +614,7 @@ function PartnerTariffs({
             })}
             {!partners.length && (
               <tr>
-                <td colSpan={5}>貿易のある国はありません。</td>
+                <td colSpan={5}>該当する相手国はありません。</td>
               </tr>
             )}
           </tbody>
@@ -615,13 +639,10 @@ function PartnerTariffs({
               </thead>
               <tbody>
                 {rows.map((n) => (
-                  <tr
-                    key={n.id}
-                    onClick={goNation ? () => goNation(n.id) : undefined}
-                  >
+                  <tr key={n.id}>
                     <td>
                       {goNation ? (
-                        <button type="button">
+                        <button type="button" onClick={() => goNation(n.id)}>
                           <FlagName f={n} />
                         </button>
                       ) : (
@@ -644,7 +665,7 @@ function PartnerTariffs({
         </>
       )}
       <Note>
-        国名順です。直近の取引、有効な供給契約、審査期間中の貿易のいずれかがある国を表示します。輸出・輸入は保持している直近の国際取引の実額です。関税は輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
+        国名順です。直近の取引、供給契約の記録（終了分を含む）、審査期間中の貿易のいずれかがある国を表示します。輸出・輸入は保持している直近の国際取引の実額です。関税は輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
       </Note>
     </>
   )

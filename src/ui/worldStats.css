@@ -101,7 +101,7 @@
 .worldStats .wsLegend strong {
   font-weight: 500;
 }
-.worldStats .wsRank button {
+.worldStats .wsRank > button {
   display: grid;
   grid-template-columns: 18px minmax(120px, 35%) 1fr auto 14px;
   width: 100%;
@@ -116,11 +116,11 @@
   font-weight: 500;
   text-align: right;
 }
-.worldStats .wsRank button:hover {
+.worldStats .wsRank > button:hover {
   background: #132a40;
 }
 .worldStats .wsRank small,
-.worldStats .wsRank button > svg {
+.worldStats .wsRank > button > svg {
   color: var(--an-muted);
 }
 .worldStats .wsScroll {

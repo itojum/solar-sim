@@ -1,4 +1,3 @@
-import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { creditAmount, headcount, percentPoints } from './credits'
 import { names } from './common'
@@ -36,12 +35,7 @@ export function Regions({
           (w.usdPerCr ?? 1),
       ),
   })).sort((a, b) => b.pop - a.pop)
-  const { rows: shown, pager } = usePages(
-    rows,
-    byBody ? '天体' : '国',
-    byBody,
-    byBody ? undefined : countryLimit(w),
-  )
+  const { rows: shown, pager } = usePages(rows, byBody ? '天体' : '国', byBody)
   if (!rows.length) return <p className="an-note">稼働中の拠点がありません。</p>
   return (
     <>

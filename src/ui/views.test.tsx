@@ -201,5 +201,5 @@ it('keeps settlement identity across pages and scopes histories to the actual pa
   expect(render(visit(focused, { page: '資源' }))).toContain('残り日数')
   const finance = render(visit(country, { page: '財政' }))
   expect(finance).toContain('最初の30日分')
-  expect(finance).not.toContain('budgetTrack')
+  expect(finance).not.toContain('pieChart')
 })

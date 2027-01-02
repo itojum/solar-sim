@@ -237,6 +237,8 @@ export function CompanyRanking({ w }: { w: World }) {
   const current = all.find((r) => r.f.id === selection)
   if (current)
     return <Profile row={current} w={w} back={() => select(undefined)} />
+  const metrics: Metric[] = ['sales', 'operating', 'net']
+  if (!metrics.includes(metric)) metrics.push(metric)
   const top = Math.max(
     1e-9,
     ...matches.map((r) => Math.abs(r.values[metric] ?? 0)),
@@ -299,16 +301,20 @@ export function CompanyRanking({ w }: { w: World }) {
       {pager}
       {rows.length ? (
         <div className="an-scroll">
-          <table>
+          <table key={metric}>
             <thead>
               <tr>
                 <th>順位</th>
                 <th>企業名</th>
+                {metrics.map((k) => (
+                  <th key={k} data-default-column className="figure">
+                    {labels[k]}
+                  </th>
+                ))}
                 <th>所属</th>
                 <th>創業業種</th>
                 <th>累計売上首位</th>
                 <th className="figure">記録</th>
-                <th className="figure">{labels[metric]}</th>
               </tr>
             </thead>
             <tbody>
@@ -325,22 +331,24 @@ export function CompanyRanking({ w }: { w: World }) {
                         {title(row)}
                       </button>
                     </td>
+                    {metrics.map((k) => (
+                      <td key={k} className="figure">
+                        {format(w, row, k)}
+                        {k === metric && metric !== 'founded' && n != null && (
+                          <span
+                            className="firmBar"
+                            style={{
+                              width: (Math.abs(n) / top) * 100 + '%',
+                              background: n < 0 ? '#fa907e' : '#65e2b7',
+                            }}
+                          />
+                        )}
+                      </td>
+                    ))}
                     <td>{w.factions[row.f.country]?.name ?? row.f.country}</td>
                     <td>{row.f.specialty}</td>
                     <td>{row.sectors.leaders.join('・') || '―'}</td>
                     <td className="figure">{row.periods}期</td>
-                    <td className="figure">
-                      {format(w, row, metric)}
-                      {metric !== 'founded' && n != null && (
-                        <span
-                          className="firmBar"
-                          style={{
-                            width: (Math.abs(n) / top) * 100 + '%',
-                            background: n < 0 ? '#fa907e' : '#65e2b7',
-                          }}
-                        />
-                      )}
-                    </td>
                   </tr>
                 )
               })}

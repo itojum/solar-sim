@@ -1,3 +1,4 @@
+import { useMarkerLegend } from './graphMarkers'
 import { it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld, intervene } from '../sim'
@@ -188,7 +189,7 @@ it('places accessible markers in the selected period and retains every clustered
   expect(marks[1].topic).toBe('sovereignty')
   const html = renderToStaticMarkup(
     <GraphEvents enabled w={w} years={1} jump={noop}>
-      推移
+      <Legend />
     </GraphEvents>,
   )
   expect(html).toContain('破線は介入日')
@@ -226,7 +227,7 @@ it('marks only the most important turning points of the shown period', () => {
   expect(all.omitted).toBe(5)
   const html = renderToStaticMarkup(
     <GraphEvents enabled w={w} years={0} subject="f0" jump={noop}>
-      推移
+      <Legend />
     </GraphEvents>,
   )
   expect(html).toContain('ほか5件は年表')
@@ -254,3 +255,7 @@ it('groups capital injections by day while keeping the original records', () => 
   ])
   expect(timeline(records, '', false)).toHaveLength(3)
 })
+
+function Legend() {
+  return useMarkerLegend()
+}

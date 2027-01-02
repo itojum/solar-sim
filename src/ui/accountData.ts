@@ -256,6 +256,18 @@ export function partners(w: World, scope: Scope, id: string) {
     return r
   }
   const match = matchesEndpoint(w, scope, id)
+  const contracts = new Map<string, Set<string>>()
+  for (const a of Object.values(w.agreements ?? {})) {
+    if (a.seller === a.buyer) continue
+    function register(key: string) {
+      const states = contracts.get(key) ?? new Set<string>()
+      states.add(a.state)
+      contracts.set(key, states)
+      partner(key)
+    }
+    if (match(a.from, a.seller)) register(a.buyer)
+    if (match(a.to, a.buyer)) register(a.seller)
+  }
   for (const d of w.deals ?? []) {
     if (d.seller === d.buyer) continue
     const sale = match(d.from, d.seller),
@@ -268,6 +280,7 @@ export function partners(w: World, scope: Scope, id: string) {
     totals: [...totals].sort(
       ([, a], [, b]) => b.sales + b.orders - a.sales - a.orders,
     ),
+    contracts,
     recent: recent.reverse(),
   }
 }

@@ -112,7 +112,7 @@ function history(
         : null)
     append(s.day, residents, s.annual?.complete)
   }
-  if ((!save.annualView && end >= w.day) || !rows.length)
+  if (!save.annualView && (end >= w.day || !rows.length))
     append(w.day, sum(bodyPopulation(w), offEarth))
   return rows.filter((r) => r.day >= start)
 }
@@ -296,9 +296,9 @@ function Graph({
         rate
           ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
           : lines === tradeLines
-            ? '国際貿易額を年別に集計し、2年目から推移を表示します。'
+            ? '国際貿易額を年別に集計し、前年までの記録が2年分そろうと推移を表示します。'
             : lines === economy
-              ? 'GDPを年別に集計し、2年目から推移を表示します。'
+              ? 'GDPを年別に集計し、前年までの記録が2年分そろうと推移を表示します。'
               : lines === prices
                 ? '物価の記録が2回分そろうと推移を表示します。'
                 : '次の記録から人口の変化を表示します。'
@@ -422,9 +422,14 @@ function Leaderboard({
   const peak = Math.max(1e-12, ...rows.map((r) => Math.abs(r[field] ?? 0)))
   const ranks = new Map(sorted.map((row, i) => [row.id, i + 1]))
   if (ascending && !short) sorted.reverse()
+  const ranked = usePages(
+    sorted,
+    nation ? '国家順位' : '天体順位',
+    field + ascending,
+  )
   const selected = short
     ? sorted.slice(0, nation ? countryLimit(w) : 5)
-    : sorted
+    : ranked.rows
   const unit =
     index === 0 ? '人' : index === 4 ? '拠点' : index === 5 ? ' / 日' : ' Cr'
   return (
@@ -444,6 +449,7 @@ function Leaderboard({
       {!rows.some((row) => row[field] != null) && (
         <p className="an-note">この指標は初回のGDP集計後に表示します。</p>
       )}
+      {!short && ranked.pager}
       {selected.map((row) => {
         const value = row[field]
         const rank = ranks.get(row.id)!
@@ -862,20 +868,7 @@ function Rankings(props: View) {
   return (
     <>
       <div className="an-tools">
-        <label>
-          順位の指標
-          <Combo
-            aria-label="順位の指標"
-            value={index}
-            onChange={(e) => pick(Number(e.target.value))}
-          >
-            {labels.map((label, i) => (
-              <option value={i} key={label}>
-                {label}
-              </option>
-            ))}
-          </Combo>
-        </label>
+        <MetricPicker labels={labels} value={index} onChange={pick} />
       </div>
       <div className="wsPair">
         <Leaderboard {...props} scope="nation" index={index} />
@@ -1071,7 +1064,7 @@ function Relations({
     [w],
   )
   const records = usePages(rows, '記録', filter)
-  const nations = usePages(factions, '国家', '', countryLimit(w))
+  const nations = usePages(factions, '国家')
   const wars = usePages(w.wars, '戦争')
   const nation = (id: string) =>
     w.factions[id] && (

@@ -1,4 +1,3 @@
-import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { asteroids } from '../data/asteroids'
 import { ArrowUpRight } from 'lucide-react'
@@ -35,12 +34,7 @@ export function Directory({ w, byBody, inspect, goBase }: Props) {
   const keys = [...(byBody ? planets : Object.keys(w.factions))].sort(
     (a, b) => (product(b) ?? 0) - (product(a) ?? 0) || people(b) - people(a),
   )
-  const { rows: shown, pager } = usePages(
-    keys,
-    byBody ? '天体' : '国',
-    byBody,
-    byBody ? undefined : countryLimit(w),
-  )
+  const { rows: shown, pager } = usePages(keys, byBody ? '天体' : '国', byBody)
   const headings = byBody
     ? [
         '天体',

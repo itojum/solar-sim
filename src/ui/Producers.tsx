@@ -1,4 +1,3 @@
-import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { useState } from 'react'
 import type { Base, World } from '../sim/types'
@@ -46,12 +45,7 @@ export function Producers({
     local ? bases : Object.values(world.bases),
     item,
   )
-  const { rows: shown, pager } = usePages(
-    rows,
-    '生産国',
-    item + '/' + local,
-    countryLimit(world),
-  )
+  const { rows: shown, pager } = usePages(rows, '生産国', item + '/' + local)
   let pos = 0
   const stops = shown.map(({ f, share }) => {
     const start = pos

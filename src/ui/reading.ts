@@ -2,7 +2,7 @@ import { compactTable } from './tables'
 import { definitions, termFor } from './glossary'
 import './reading.css'
 const labels =
-  '.bizStaff>span,.bizIncome>div,.bizTotals>div,.living span,.watchPanel>strong,th,dt,.acctKPIs>div,.ctMetrics span,.acctLedger>span,.finHead>div,.budgetRow span:first-child,.finColumns span,.bondSummary>div,.dutyFactors>div,.dutySteps>div,.pair,aside small,.an h3,.an h4,.an label,.an td:first-child,.an strong,.an span:first-child,.an-tools>span,.an-tools>time,.settlementGrid span'
+  '.bizStaff>span,.bizIncome>div,.bizTotals>div,.living span,.watchPanel>strong,th,dt,.acctKPIs>div,.ctMetrics span,.acctLedger>span,.finHead>div,.pieLegend span,.finColumns span,.bondSummary>div,.dutyFactors>div,.dutySteps>div,.pair,aside small,.an h3,.an h4,.an label,.an td:first-child,.an strong,.an span:first-child,.an-tools>span,.an-tools>time,.settlementGrid span'
 const candidates = labels + ',.an-scroll,table,.analysisContent p.an-note'
 export function installReading(root: HTMLElement) {
   const tip = document.createElement('div')
@@ -18,13 +18,17 @@ export function installReading(root: HTMLElement) {
     tip.hidden = true
   }
   function show(el: HTMLElement) {
-    const name = el.dataset.term
+    const note = el.classList.contains('readNote')
+    const name = note ? '補足' : el.dataset.term
     if (!name || el === current) return
     hide()
     current = el
     const title = document.createElement('strong')
     title.textContent = name
-    tip.replaceChildren(title, definitions[name])
+    tip.replaceChildren(
+      title,
+      note ? (el.textContent ?? '') : definitions[name],
+    )
     tip.hidden = false
     el.setAttribute('aria-describedby', tip.id)
     const r = el.getBoundingClientRect()
@@ -41,7 +45,7 @@ export function installReading(root: HTMLElement) {
   }
   function target(e: Event) {
     return e.target instanceof Element
-      ? e.target.closest<HTMLElement>('[data-term]')
+      ? e.target.closest<HTMLElement>('[data-term],.readNote')
       : null
   }
   for (const evt of ['pointerover', 'focusin', 'click'])
