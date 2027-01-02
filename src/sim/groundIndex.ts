@@ -169,20 +169,19 @@ export class GroundIndex {
 
 // Even a zero-distance shipment has to pay this much freight.
 // Keep the grouping used in localFreight, including at an exact tie.
-export function pricedOut(ask: number, bid: number, baseFreight: number) {
-  return ask >= bid || (ask >= 0 && ask + (baseFreight + ask * 0.008) >= bid)
+export function deliveredFloor(ask: number, baseFreight: number) {
+  return ask >= 0 ? ask + (baseFreight + ask * 0.008) : ask
 }
 
 export function screenSellers(
   sellers: Supply[],
   orders: Request[],
-  baseFreight: number,
 ) {
   let highest = -Infinity
   for (const order of orders) highest = Math.max(highest, order.bid)
   let kept = 0
   for (const seller of sellers)
-    if (!pricedOut(seller.ask, highest, baseFreight)) sellers[kept++] = seller
+    if (seller.floor < highest) sellers[kept++] = seller
   sellers.length = kept
 }
 

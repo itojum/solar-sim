@@ -53,6 +53,7 @@ it('selects ground pairs during pooling and rechecks linked buyers after a fligh
     ...lot(8),
     preference: 1,
     ask: 10,
+    floor: 10.1,
     use: 0,
     keep: 0,
   }

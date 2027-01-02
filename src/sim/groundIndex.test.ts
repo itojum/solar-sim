@@ -2,7 +2,7 @@ import { lot } from './groundRows.fixture'
 import { openBank } from './credit'
 import type { Faction } from './types'
 import { expect, it } from 'vitest'
-import { GroundIndex, noSpotFunds, screenSellers, SpotFunding, invalidateFunds } from './groundIndex'
+import { GroundIndex, deliveredFloor, noSpotFunds, screenSellers, SpotFunding, invalidateFunds } from './groundIndex'
 import type { Agreement } from './agreements'
 import type { Depot, Request, Supply } from './ground'
 
@@ -92,10 +92,10 @@ it('screens spot sellers at the exact freight boundary without reordering equal 
     { ask: 7 },
   ] as Supply[]
   const freight = 0.4
+  for (const offer of offers) offer.floor = deliveredFloor(offer.ask, freight)
   screenSellers(
     offers,
     [{ bid: 3 }, { bid: 10 + (freight + 10 * 0.008) }] as Request[],
-    freight,
   )
   expect(offers).toHaveLength(3)
   expect(offers[0]).toBe(first)

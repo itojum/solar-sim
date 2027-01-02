@@ -1,3 +1,4 @@
+import { deliveredFloor } from './groundIndex'
 import { lotRows } from './groundRows'
 import { engine } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
@@ -167,6 +168,7 @@ export function groundLots(w: World, markets: Market[]) {
           nextLot: undefined,
           checked: undefined,
           ask: 0,
+          floor: 0,
           preference: 1,
           keep: 0,
           use: 0,
@@ -176,6 +178,7 @@ export function groundLots(w: World, markets: Market[]) {
         offer.nextLot = undefined
         offer.checked = data[k + 7] ? 'opening' : undefined
         offer.ask = d.row.ask(i)
+        offer.floor = deliveredFloor(offer.ask, 0.008 * products[i].mass)
         offer.preference = data[k + 6]
         offer.keep = data[k + 5]
         offer.use = d.processing![i]
