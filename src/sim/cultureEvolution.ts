@@ -1,3 +1,4 @@
+import { reviewBelonging } from './belonging'
 import { initialCultures, type Culture } from '../data/cultures'
 import { baseIndex } from './baseIndex'
 import { bodyNames, START_DAY, record } from './core'
@@ -15,6 +16,7 @@ export type DerivedCulture = Culture & {
   origin: string
   reason: 'fusion' | 'branch' | 'regional'
   // Population at formation. Divide by the sum to recover the original shares.
+  history?: [number, number][]
   sources: CulturePopulation
 }
 type Local = Candidate & { reason: 'fusion' | 'branch'; owner: string }
@@ -148,6 +150,7 @@ export function evolveCultures(w: World) {
     w.culturalEvolution?.day === w.day
   )
     return
+  reviewBelonging(w)
   const prior = w.culturalEvolution
   const nodes = prior?.nodes ?? []
   const tree = nodes.length
@@ -162,7 +165,7 @@ export function evolveCultures(w: World) {
     if (
       b.kind !== 'colony' ||
       b.status !== 'stable' ||
-      (b.stability ?? 0) < 70 ||
+      (b.cultures?.local ?? b.stability ?? 0) < 70 ||
       !b.cultures?.total
     )
       continue
@@ -194,5 +197,19 @@ export function evolveCultures(w: World) {
       continue
     if (!path.parent) path.parent = establish(w, b, path, tree)
     convert([{ id, ledger: b.cultures! }], path)
+  }
+  if (nodes.length) {
+    const totals: CulturePopulation = {}
+    for (const b of baseIndex(w).all) {
+      for (const id in b.cultures?.people)
+        totals[id] = (totals[id] ?? 0) + b.cultures!.people[id]
+    }
+    for (const node of nodes) {
+      if (node.reason === 'regional') continue
+      const history = (node.history ??= [])
+      if (history.length >= 64)
+        node.history = history.filter((_, i) => i % 2 === 0)
+      node.history!.push([w.day, totals[node.id] ?? 0])
+    }
   }
 }

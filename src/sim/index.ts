@@ -1,7 +1,8 @@
 import { restoreIncidents, reviewSuspensions } from './warIncidents'
 import { openUnionLedger } from './unionLedger'
 import { evolveCultures } from './cultureEvolution'
-import { openCultures, syncCultures } from './cultureLedger'
+import { roots } from './belonging'
+import { openCultures, restoreCultures, syncCultures } from './cultureLedger'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
 import { withWorkplaces } from './workplaces'
@@ -111,9 +112,10 @@ function initialize(
   closeIncomeAccounts(w)
   if (w.scenario === 'countries') {
     openCultures(w)
+    for(const b of Object.values(w.bases)) if(b.cultures) b.cultures.ties=roots(b)
     openUnionLedger(w)
     restoreIncidents(w)
-  }
+  } else if(w.randomNations) restoreCultures(w,true)
   return w
 }
 function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {

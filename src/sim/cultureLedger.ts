@@ -6,6 +6,8 @@ import type { Base, World } from './types'
 // These are whole residents. Economic population retains its fractional part.
 // Signed rounding errors are separate for natural change and outgoing groups.
 export type CultureLedger = {
+  ties?: Record<string, number>
+  local?: number
   total: number
   people: CulturePopulation
   growth: Record<string, number>
@@ -23,6 +25,7 @@ export function cultureLedger(people: CulturePopulation = {}): CultureLedger {
 
 type Holder = { cultures?: CultureLedger }
 type PassengerGroup = {
+  passengerTies?: Record<string, number>
   passengers: number
   passengerCultures?: CulturePopulation
 }
@@ -114,8 +117,21 @@ function take(c: CultureLedger, n: number) {
   return manifest
 }
 
-function add(target: Holder, people: CulturePopulation) {
+function add(
+  target: Holder,
+  people: CulturePopulation,
+  ties?: Record<string, number>,
+) {
   const c = (target.cultures ??= cultureLedger())
+  if (ties) {
+    const n = Object.values(people).reduce((a, b) => a + b, 0)
+    if (n) {
+      const current = (c.ties ??= {})
+      for (const k of new Set([...Object.keys(current), ...Object.keys(ties)]))
+        current[k] =
+          ((current[k] ?? 0) * c.total + (ties[k] ?? 0) * n) / (c.total + n)
+    }
+  }
   for (const id in people) {
     c.people[id] = (c.people[id] ?? 0) + people[id]
     c.total += people[id]
@@ -123,16 +139,20 @@ function add(target: Holder, people: CulturePopulation) {
 }
 
 export function transferCultures(from: Holder, to: Holder, n: number) {
-  if (from.cultures && n > 0) add(to, take(from.cultures, n))
+  if (from.cultures && n > 0)
+    add(to, take(from.cultures, n), from.cultures.ties)
 }
 
 export function boardCultures(from: Base, group: PassengerGroup) {
-  if (from.cultures && group.passengers)
+  if (from.cultures && group.passengers) {
+    if (from.cultures.ties) group.passengerTies = { ...from.cultures.ties }
     group.passengerCultures = take(from.cultures, group.passengers)
+  }
 }
 
 export function landCultures(to: Base, group: PassengerGroup) {
-  if (group.passengerCultures) add(to, group.passengerCultures)
+  if (group.passengerCultures)
+    add(to, group.passengerCultures, group.passengerTies)
 }
 
 // Called after economic calibration. Allocate all residents to their cities
@@ -170,10 +190,12 @@ export function restoreBaseCultures(w: World, b: Base) {
     b.cultures ??= cultureLedger(estimate(w, b.ownerId, b.population))
 }
 
-export function restoreCultures(w: World) {
-  if (w.scenario !== 'countries') return
+export function restoreCultures(w: World, legacy = false) {
+  if (!legacy && w.scenario !== 'countries') return
   for (const b of Object.values(w.bases)) {
-    restoreBaseCultures(w, b)
+    if (legacy && !w.scenario && b.population > 0)
+      b.cultures ??= cultureLedger(estimate(w, b.ownerId, b.population))
+    else restoreBaseCultures(w, b)
     const h = w.orbitalDepots?.[b.id]?.habitat
     if (h) h.cultures ??= cultureLedger(estimate(w, b.ownerId, h.people))
   }
