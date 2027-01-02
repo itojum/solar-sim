@@ -340,7 +340,7 @@ function finishDay(w: World, slot: number, cycle: number) {
       upgrade(w, b, f, reviewNow(b, w.day, cycle))
       traceMovement(w, b, f)
       secede(w, b, f)
-      resupply(w, b)
+      resupply(w, b, reviewMonths.supplies)
       exchange(w, b)
       if (b.ownerId !== id) changed = true
     }

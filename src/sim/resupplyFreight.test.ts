@@ -162,3 +162,25 @@ it.each([1, 3])('dispatches advance food once only with a spare ship (%i hulls)'
   if (n > 1) expect(sent[0].cargo.food).toBeGreaterThan(0)
   expect(source.stock.fuel).toBeGreaterThanOrEqual(0.9 * source.reserves.fuel)
 })
+
+it('tops up every other closing unless a store runs low', () => {
+  const sent = (level: number) => {
+    const w = createWorld(2026)
+    const source = w.bases.b0
+    const dest = Object.values(w.bases).find((b) => b.kind === 'station')!
+    for (const b of Object.values(w.bases))
+      if (b !== dest && b !== source) b.blockade = 'f1'
+    dest.stock = { ...dest.reserves, water: level * dest.reserves.water }
+    dest.founded = w.day - 10000
+    dest.balance.water = -1
+    source.balance.water = 100
+    return [0, 30].map((later) => {
+      const world = structuredClone(w)
+      world.day += later
+      resupply(world, world.bases[dest.id], 2)
+      return Object.values(world.ships).filter((s) => s.targetId === dest.id).length
+    })
+  }
+  expect(sent(0.5).sort()).toEqual([0, 1])
+  expect(sent(0.3)).toEqual([1, 1])
+})
