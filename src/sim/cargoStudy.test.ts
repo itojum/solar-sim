@@ -122,14 +122,15 @@ it('observes the same simulation without storing or changing its state', () => {
   const w = createWorld(0),
     plain = createWorld(0)
   const audit = study(w)
-  for (let day = 0; day < 180; day++) {
+  // With national spot books the first cargo loan can fall in the second half.
+  for (let day = 0; day < 360; day++) {
     audit.step()
     step(plain)
   }
   const report = audit.report()
-  expect(report.periods).toBe(6)
+  expect(report.periods).toBe(12)
   expect(report.stages.all.principal).toBeGreaterThan(0)
   for (const row of report.cohorts)
     expect(row.repaid + row.open + row.writtenOff).toBeCloseTo(row.principal, 2)
   expect(JSON.stringify(w) === JSON.stringify(plain)).toBe(true)
-})
+}, 60_000)
