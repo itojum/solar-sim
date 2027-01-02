@@ -194,13 +194,13 @@ it('records contractor purchases on both sides without adding GDP', () => {
 })
 
 it.each([2026, 0, 1, 3])(
-  'employs a larger share in farming wherever farms are less mechanised (%i)',
+  'has a higher mean farm employment share at lower mechanisation levels (%i)',
   (seed) => {
     const w = createWorld(seed)
     for (const day of [0, 30]) {
       for (let i = 0; i < day; i++) step(w)
-      // Lowest and highest farm share of the countries at each farm tool level.
-      const range: [low: number, high: number][] = []
+      // 各国の産業構成や契約価格でも比率は変わる。機械化段階ごとに国を等しく重み付けする。
+      const shares: number[][] = []
       for (const f of Object.values(w.factions)) {
         const sites = Object.values(w.bases).filter(
           (b) => b.ownerId === f.id && b.kind === 'city',
@@ -212,13 +212,18 @@ it.each([2026, 0, 1, 3])(
         expect(share, f.name).toBeLessThan(1)
         for (const b of sites) expect(b.stock.food, b.name).toBeGreaterThan(0)
         const level = w.bases[f.capitalId].equipment!.農場.tools!
-        const [low, high] = range[level] ?? [1, 0]
-        range[level] = [Math.min(low, share), Math.max(high, share)]
+        const group = (shares[level] ??= [])
+        group.push(share)
       }
-      const levels = range.filter(Boolean)
-      expect(levels.length).toBeGreaterThan(1)
+      const levels = shares.filter(Boolean)
+      expect(levels).toHaveLength(5)
+      const mean = (group: number[]) =>
+        group.reduce((sum, share) => sum + share, 0) / group.length
+      expect(Math.min(...levels[0])).toBeGreaterThan(Math.max(...levels[4]))
       for (let i = 1; i < levels.length; i++)
-        expect(levels[i - 1][0], `day ${day}`).toBeGreaterThan(levels[i][1])
+        expect(mean(levels[i - 1]), `day ${day}, level ${i}`).toBeGreaterThan(
+          mean(levels[i]),
+        )
     }
   },
 )

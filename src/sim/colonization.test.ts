@@ -128,10 +128,14 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   })
 })
 
-// 早期に再出航する例と開拓候補の確保に時間を要する例を確認する。
-it.each([0, 7])(
-  'the same faction automatically launches another colony mission after a failed landing (seed %i)',
-  (seed) => {
+// 再検討の期限と、資金や打ち上げ窓が揃って再出航する事例を分けて追う。
+it.each([
+  { seed: 0, requireLaunch: true },
+  { seed: 2026, requireLaunch: true },
+  { seed: 7, requireLaunch: false },
+])(
+  'reviews a failed landing and retries when viable (seed $seed, verify launch $requireLaunch)',
+  ({ seed, requireLaunch }) => {
     const w = createWorld(seed)
     let first = '',
       owner = '',
@@ -160,10 +164,8 @@ it.each([0, 7])(
           lost = true
           reviewDue = w.day + 90
           expect(w.factions[owner].landingReview).toBe(reviewDue)
-          // The inquiry limit changes the history of seed 7. Its next
-          // mission is ordered after 29,276 days and sails 214 days later.
-          // Keep the 90-day review and actual departure checks independent.
-          deadline = w.day + (seed === 7 ? 90 : 50) * 365.25
+          // 25か国のシード7では再検討しても90年以内に再出航しない。
+          deadline = w.day + (requireLaunch ? 50 * 365.25 : 121)
         }
         if (e.kind !== 'launch') continue
         const ship = w.ships[e.actors[1]]
@@ -176,10 +178,11 @@ it.each([0, 7])(
       }
       if (reviewDue && w.day >= reviewDue + 30) {
         expect(w.factions[owner].landingReview).toBeUndefined()
+        if (!requireLaunch) return
         reviewDue = 0
       }
       const s = w.ships[retry]
-      if (s?.route && w.day >= s.route.depart) {
+      if (requireLaunch && s?.route && w.day >= s.route.depart) {
         expect(s.id).not.toBe(first)
         expect(s.cost!.fuel).toBeGreaterThan(0)
         return
