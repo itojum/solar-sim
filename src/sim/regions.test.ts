@@ -90,6 +90,18 @@ it.each([2026, 0])(
       const f = nations[i]
       const region = regionOf(f)!
       expect(f.region).toBe(country.region)
+      const person = addPerson(w, f, '提督')
+      expect(
+        region.people.some(([given, family]) =>
+          given.some((first) =>
+            family.some(
+              (last) =>
+                person.name ===
+                (region.familyFirst ? last + first : first + '・' + last),
+            ),
+          ),
+        ),
+      ).toBe(true)
       const sites = Object.values(w.bases).filter(
         (b) => b.ownerId === f.id && b.kind === 'city',
       )
@@ -100,6 +112,9 @@ it.each([2026, 0])(
         expect(item).toBeGreaterThanOrEqual(5)
         expect(b.cityFocus).toBe(city.focus)
         expect(b.factories).toContain(factoryFor(item))
+        const d = b.demography!
+        expect(d.young + d.adult + d.mature + d.elder).toBeCloseTo(1, 8)
+        expect(Math.min(d.young, d.adult, d.mature, d.elder)).toBeGreaterThan(0)
         expect([b.weather.lat, b.weather.lon]).toEqual(city.coordinates)
         expect(b.facilities[resources.indexOf(city.specialty)].level).toBe(5)
       }

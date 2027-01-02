@@ -295,7 +295,7 @@ function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
     restoreCampaigns(w)
     restoreUnionLedger(w)
     restoreIncidents(w)
-    restoreCultures(w)
+    restoreCultures(w,true)
   }
   const closings = save?.closings?.slice(-12) ?? []
   const series = save?.series ?? []

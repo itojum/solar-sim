@@ -1,3 +1,4 @@
+import { CultureHistory } from './CultureHistory'
 import { CultureTree } from './CultureTree'
 import type { Base, World } from '../sim/types'
 import { amount } from './common'
@@ -292,13 +293,16 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
       <p>
         年齢構成は推計。転出は出発時、転入は到着時に計上します。移動には入植と避難を含み、観光・直接介入は除きます。
       </p>
-      {w.scenario === 'countries' && (
-        <CultureTree
-          derived={w.culturalEvolution?.nodes}
-          sites={bases.flatMap((b) =>
-            b.status !== 'abandoned' && b.cultures ? [b.cultures.people] : [],
-          )}
-        />
+      {bases.some((b) => b.cultures) && (
+        <>
+          <CultureHistory w={w} bases={bases} />
+          <CultureTree
+            derived={w.culturalEvolution?.nodes}
+            sites={bases.flatMap((b) =>
+              b.status !== 'abandoned' && b.cultures ? [b.cultures.people] : [],
+            )}
+          />
+        </>
       )}
     </section>
   )

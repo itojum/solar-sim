@@ -419,6 +419,7 @@ export type Base = {
   shortages: number
 }
 export type Ship = {
+  passengerTies?: Record<string,number>
   passengerCultures?: import('./cultures').CulturePopulation
   connects?: string
   connection?: import('./transshipment').Connection

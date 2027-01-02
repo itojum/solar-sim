@@ -1,3 +1,4 @@
+import { migrationFriction } from './belonging'
 import { syncCultures } from './cultureLedger'
 import { shipIds } from './shipIds'
 import { redistributeEmptyGroups } from './households'
@@ -200,6 +201,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
 // Freeze opportunities for one month. Process the strongest destinations
 // first so nobody travels twice. Reserve capacity immediately for each move.
 export function migrate(w: World) {
+  const friction=migrationFriction(w)
   const grouped = new Map<string, Base[]>()
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -269,7 +271,7 @@ export function migrate(w: World) {
         const ceiling = target.score - source.score - 2
         if (!source.crisis && ceiling <= utility) break
         const access = crossBorder(w, a, target.b, target.invitation)
-        const gain = access * (ceiling - (1 - access) * 6)
+        const gain = access * (ceiling - (1 - access) * 6 - (source.crisis || !access ? 0 : 2*friction(a,target.b)))
         // Prefer a large, reachable refuge to a pay premium at a site
         // without food. Retain ordinary migration if no refuge is open.
         const safe =

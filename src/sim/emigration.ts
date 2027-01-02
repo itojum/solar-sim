@@ -1,3 +1,4 @@
+import { migrationFriction } from './belonging'
 import { rankHosts, remoteSettlements, type Host } from './migrationCandidates'
 import { askPrice, bidPrice, open, stock, surplus } from './portQuotes'
 import { linerHold } from './freighter'
@@ -286,6 +287,7 @@ function distribute(b: Base, x: Line, sailing: number) {
 
 // Each country freezes admission terms before any of its ports book a voyage.
 export function emigrate(w: World, f: Faction, homes: Base[]) {
+  const friction=migrationFriction(w)
   const ports: Base[] = []
   const hubs = new Map<string, Base>()
   const sending = new Map<string, {
@@ -419,7 +421,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       if (b.population * (maximumWish * access) < smallestParty) continue
       const wish =
         yearlyWish *
-        Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
+        Math.exp(clamp((h.appeal - here - (group.urgent?0:2*friction(b,h.b))) / wishSpread, 2, -4)) *
         access
       if (lastBody !== h.b.bodyId) {
         lastBody = h.b.bodyId
