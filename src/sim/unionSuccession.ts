@@ -1,3 +1,4 @@
+import { inheritArms } from './armControl'
 import type { World } from './types'
 import { electorate, validateUnions, type Union } from './unions'
 
@@ -69,6 +70,7 @@ export function inheritUnionRights(w: World, from: string, to: string) {
     }
   }
   ledger.unions = unions
+  inheritArms(w, from, to)
   if (w.treaties) {
     for (const key in w.treaties)
       if (key.split('|').includes(from)) delete w.treaties[key]

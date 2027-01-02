@@ -48,6 +48,8 @@ type Review = {
   support: number
   opposition?: number
   nextApplicant?: number
+  // Sponsors of a live delegation proposal and the states seeking amendments.
+  autonomy?: { affected: string[]; sponsors: [string, number][] }
 }
 export type CouncilBook = {
   day: number
@@ -481,6 +483,7 @@ function council(
   const canAdvance = state.cap >= level || (sufficient && cap(staying) >= level)
   state.years = result.benefits ? state.years + 1 : 0
   const ready = canAdvance && eligible(result, level, age, state.years)
+  delete state.autonomy
   if (ready && level >= 3 && level <= 5)
     state.progress = Math.min(100, state.progress + 10)
   if (
@@ -496,6 +499,24 @@ function council(
           w.day,
         ),
       )
+    } else if (
+      ready &&
+      level === 5 &&
+      state.progress < 100 &&
+      w.day >= (state.retryAfter ?? 0)
+    ) {
+      // Progressive joint authority is under discussion. A failed vote or
+      // a routine economic proposal is not an autonomy demand.
+      const affected = members.filter((id) => result.ballots.get(id) !== '賛成')
+      if (affected.length) {
+        const share = influence(members, stats.gdp, stats.pop, new Map())
+        const sponsors: [string, number][] = []
+        for (const id of staying) {
+          const weight = share.get(id) ?? 0
+          if (weight >= 30) sponsors.push([id, weight / 100])
+        }
+        if (sponsors.length) state.autonomy = { affected, sponsors }
+      }
     }
     return false
   }

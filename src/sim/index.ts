@@ -1,5 +1,6 @@
 import { transferWars } from './warDiplomacy'
 import { reviewUnionPolitics } from './unionPolitics'
+import { submitArmsReports } from './armControl'
 import { reviewArmament } from './armament'
 import { restoreIncidents, reviewSuspensions } from './warIncidents'
 import { openUnionLedger } from './unionLedger'
@@ -341,6 +342,7 @@ function closeMonth(w: World, cycle: number) {
   closeDemography(residents, w.autonomyStudy)
   observeEconomy(w)
   reviewPolicies(w)
+  if (w.armament?.controls.length) submitArmsReports(w)
   conflicts(w)
   reviewSovereignty(w)
   dissolveStates(w)

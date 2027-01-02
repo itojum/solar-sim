@@ -1,6 +1,7 @@
 import { dueAgreements, placeOrder } from './agreements'
 import { found } from './economy'
 import { secede } from './politics'
+import { reviewArmament } from './armament'
 import { arrivals, resupply } from './logistics'
 import { closeBudget } from './budget'
 import { closeAccounts } from './accounts'
@@ -243,4 +244,26 @@ it('独立では対象港の取引のみを引き継ぐ', () => {
   expect(b.ownerId).not.toBe(parent.id)
   expect(active.seller).toBe(b.ownerId)
   expect(other.seller).toBe(parent.id)
+})
+it('権限委譲に反対した国に限り有力推進国からの圧力を記録する', () => {
+  const { w, eu } = fixture()
+  w.unionLedger!.unions = [eu]
+  w.factions.f3.budget!.reserves = 0
+  w.factions.f3.budget!.spending = 120
+  w.factions.f0.accounts!.gdp = 1e18
+  w.day = START_DAY + 360
+  reviewUnionPolitics(w, () => 100)
+  reviewArmament(w)
+  expect(w.armament!.reviews.f3.f0.threat.reasons).toContainEqual({
+    kind: 'autonomy',
+    points: 20,
+  })
+  w.factions.f3.budget!.reserves = 1e18
+  w.day += 360
+  reviewUnionPolitics(w, () => 100)
+  reviewArmament(w)
+  expect(w.armament!.reviews.f3.f0.threat.reasons).not.toContainEqual({
+    kind: 'autonomy',
+    points: 20,
+  })
 })

@@ -1,3 +1,6 @@
+import { closeAccounts } from './accounts'
+import { closeBudget } from './budget'
+import { absorb } from './sovereignty'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { coldWorld, createWorld, step } from './index'
@@ -15,7 +18,7 @@ import {
   canBase,
   ratifyArms,
   armsReview,
-  confirmRefusal,
+  submitArmsReports,
 } from './armControl'
 import { Armament } from '../ui/Armament'
 import {
@@ -141,15 +144,13 @@ it('予備役を含む保有限度を着工前に適用し、退役後のみ相�
   expect(canDeploy(w, 'f0', w.bases.b0, 1)).toBe(false)
   expect(inventory(w, 'f0').strength).toBe(100)
   w.day += 90
-  a.filings = {
-    f0: { day: w.day, report: { ...inventory(w, 'f0'), strength: 80 } },
-  }
+  submitArmsReports(w)
+  w.factions.f0.fleet!.hulls[0].state = '予備役'
   armsReview(w)
   expect(a.inspection).toBe(w.day)
   expect(a.dispute.f0).toBe(w.day)
-  expect(confirmRefusal(w, a, 'f0')?.points).toBe(5)
-  expect(confirmRefusal(w, a, 'f0')).toBeUndefined()
-  expect(infamyAt(w.incidents!, 'f0', w.day)).toBe(5)
+  expect(a.differences!.f0).toBe(w.day)
+  expect(infamyAt(w.incidents!, 'f0', w.day)).toBe(0)
   w.day = a.deadline
   armsReview(w)
   expect(a.limits.f0).toBe(80)
@@ -296,4 +297,82 @@ it('新設の経済対抗連合ではLv.2の共同備蓄をまだ批准しない
   expect(u.level).toBe(1)
   expect(u.clauses.map(c => c.name)).toEqual(['緊急供給', '最低購入量'])
   validateUnions(w.unionLedger!.unions, w.day)
+})
+
+function offensive(w: World, defender: string) {
+  w.wars.push({
+    attacker: 'f0',
+    defender,
+    targetId: w.factions[defender].capitalId,
+    shipId: 'ship-' + defender,
+    prewarDamage: 0,
+    started: w.day,
+    supply: 100,
+    siege: 0,
+    cause: '航路の支配権',
+  })
+}
+
+it('首都を攻撃された二国は開戦理由の文面によらず属国化に対抗する', () => {
+  const w = fixture()
+  advance(w)
+  offensive(w, 'f1')
+  offensive(w, 'f2')
+  advance(w)
+  expect(w.armament!.reviews.f1.f0.threat.reasons).toContainEqual({
+    kind: 'demand',
+    points: 50,
+  })
+  expect(w.armament!.counters).toMatchObject([
+    { purpose: '政治圧力', defence: false },
+  ])
+  w.wars = []
+  advance(w, 12)
+  expect(w.armament!.counters).toHaveLength(0)
+})
+
+it('主権移管で軍縮基準・配置制限を引き継ぎ一国になると終了する', () => {
+  const w = fixture()
+  arm(w, 'f0', 80)
+  arm(w, 'f0', 20)
+  const a = ratifyArms(w, ['f0', 'f1'], 3, 'mars')!
+  absorb(w, w.factions.f0, w.factions.f2)
+  expect(a.members).toEqual(expect.arrayContaining(['f2', 'f1']))
+  expect(a.baseline.f2).toBe(100)
+  expect(canDeploy(w, 'f2', w.bases.b0, 10)).toBe(false)
+  w.day = a.deadline
+  armsReview(w)
+  expect(a.reports.f2.strength).toBe(80)
+  absorb(w, w.factions.f1, w.factions.f2)
+  expect(w.armament!.controls).toHaveLength(0)
+})
+
+it('余力のある攻撃国が是正より増強を選び続けたときだけ一度拒否を記録する', () => {
+  const w = fixture()
+  closeAccounts(w)
+  closeBudget(w)
+  arm(w, 'f0', 80)
+  arm(w, 'f0', 20)
+  const a = ratifyArms(w, ['f0', 'f1'], 2)!
+  const f = w.factions.f0
+  f.course = { name: '軍備増強', since: w.day, until: w.day + 900 }
+  f.budget!.reserves = f.budget!.balance = 1e8
+  offensive(w, 'f2')
+  w.day = a.deadline
+  armsReview(w)
+  expect(a.dispute.f0).toBe(w.day)
+  w.day += 30
+  armsReview(w)
+  expect(infamyAt(w.incidents!, 'f0', w.day)).toBe(0)
+  const saved = JSON.parse(JSON.stringify(w)) as World
+  for (const world of [w, saved]) {
+    world.day += 30
+    armsReview(world)
+    armsReview(world)
+    expect(infamyAt(world.incidents!, 'f0', world.day)).toBe(5)
+    world.wars = []
+    world.day += 30
+    armsReview(world)
+    expect(inventory(world, 'f0').strength).toBe(80)
+  }
 })

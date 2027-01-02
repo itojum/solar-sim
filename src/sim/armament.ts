@@ -8,7 +8,7 @@ import {
 } from './armControl'
 import { counterReview, type Counter } from './counterUnion'
 import { interestRegions, earthRegions } from './interestRegions'
-import { eligibleParties } from './unions'
+import { eligibleParties, electorate } from './unions'
 import { orderWarship } from './standingFleet'
 import { localFaction } from './localTech'
 import { transfer } from './logistics'
@@ -329,6 +329,21 @@ export function reviewArmament(w: World) {
   const total = previous?.total ?? {}
   const aid = approved(w, previous?.free ?? {})
   const next: Armament['reviews'] = {}
+  // Only opposing members in a still-live proposal face this pressure.
+  const delegations = new Map<string, Map<string, number>>()
+  for (const u of w.unionLedger?.unions ?? []) {
+    const proposal = w.unionLedger?.politics?.reviews[u.id]?.autonomy
+    if (!proposal || u.level !== 4) continue
+    const current = new Set(electorate(u, w.day))
+    for (const id of proposal.affected) {
+      if (!current.has(id)) continue
+      const row = delegations.get(id) ?? new Map<string, number>()
+      for (const [sponsor, share] of proposal.sponsors)
+        if (current.has(sponsor))
+          row.set(sponsor, Math.max(share, row.get(sponsor) ?? 0))
+      delegations.set(id, row)
+    }
+  }
   for (const id in w.factions) {
     const f = w.factions[id]
     if (f.mergedInto) continue
@@ -345,11 +360,23 @@ export function reviewArmament(w: World) {
       targets.add(victim)
       pressure[victim] = { leadsSanctions: true }
     }
-    for (const war of w.wars)
-      if (war.defender === id && /割譲|従属/.test(war.cause)) {
-        targets.add(war.attacker)
-        ;(pressure[war.attacker] ??= {}).cession = true
-      }
+    for (const [sponsor, share] of delegations.get(id) ?? []) {
+      targets.add(sponsor)
+      ;(pressure[sponsor] ??= {}).autonomyProposalShare = share
+    }
+    for (const war of w.wars) {
+      if (war.defender !== id) continue
+      // Match the two concrete victory terms in conflicts(). A strike
+      // against a non-capital city or station has no territorial demand.
+      const site = w.bases[war.targetId]
+      if (!site || site.ownerId !== id) continue
+      const subordination = site.id === f.capitalId
+      if (!subordination && site.kind !== 'colony') continue
+      targets.add(war.attacker)
+      const demands = (pressure[war.attacker] ??= {})
+      if (subordination) demands.subordination = true
+      else demands.cession = true
+    }
     const reviews = (next[id] = {} as Record<string, Review>)
     for (const other of targets) {
       if (other === id || !w.factions[other] || w.factions[other].mergedInto)

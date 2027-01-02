@@ -96,6 +96,9 @@ export function Armament({ w, country }: { w: World; country: string }) {
                     {a.limits[id] < a.baseline[id] &&
                       '　削減目標 ' + a.limits[id].toFixed(1)}
                     {a.dispute[id] && '　是正協議中'}
+                    {a.differences?.[id] &&
+                      '　報告差 ' + date(a.differences[id])}
+                    {a.refused?.[id] && '　是正拒否 ' + date(a.refused[id])}
                   </dd>
                 </div>
               ))}
