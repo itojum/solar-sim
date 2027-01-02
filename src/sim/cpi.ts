@@ -20,7 +20,6 @@ const basket = [
   [31, 0.28],
   [32, 0.08],
 ] as const
-export const consumerBasket = basket
 const items = basket.map(([key]) => key)
 const quantities = basket.map(([, amount]) => amount)
 

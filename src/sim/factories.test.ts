@@ -92,44 +92,8 @@ it('prioritizes shipbuilding after sustained freight inactivity and cancels on r
   expect(b.recovery).toBe(false)
 })
 
-it('matches Wasm entry, credit eligibility and project ranking with a full local store', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, b, f } = setup()
-  supplySite(b)
-  b.kit = 0
-  b.factories = []
-  b.plant!.price.fill(100)
-  b.plant!.target.fill(200)
-  b.plant!.stock.fill(100)
-  b.plant!.stock[material] = 5000
-  b.recovery = true
-  b.plant!.prospects = { 5: { volume: 1e5, price: 1e6 } }
-  const copy = structuredClone(w)
-  function advance(w: typeof copy) {
-    const site = w.bases[b.id],
-      owner = w.factions[f.id]
-    developFactories(w, site, owner)
-    buildFactory(w, site, owner)
-    return site
-  }
-  const expected = advance(copy)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  expect(advance(w)).toEqual(expected)
-  expect(e.world!.counts[146]).toBe(1)
-  expect(e.world!.counts[147]).toBeGreaterThan(0)
-})
-
-it('matches Wasm quarterly expansion without spending reserves held for payroll', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { reinvest, reinvestRegion } = await import('./industrialPolicy')
+it('expands quarterly without spending reserves held for payroll', async () => {
+  const { reinvest } = await import('./industrialPolicy')
   const { START_DAY } = await import('./core')
   const { w, b, p, f } = setup()
   w.day = START_DAY + 90
@@ -155,17 +119,11 @@ it('matches Wasm quarterly expansion without spending reserves held for payroll'
   p.stock[15] = 1
   p.target[15] = 200
   p.productionCost![15] = 1
-  const copy = structuredClone(b)
   const poor = structuredClone(b)
   poor.businesses![name].payroll = 200
   const unchanged = structuredClone(poor)
-  reinvest(w, copy, f)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  reinvestRegion(w, [b, poor], f)
-  expect(b).toEqual(copy)
+  reinvest(w, b, f)
+  reinvest(w, poor, f)
   expect(poor).toEqual(unchanged)
   expect(b.businesses[name].reinvested).toBeGreaterThan(0)
-  expect(e.world!.counts[148]).toBe(1)
 })

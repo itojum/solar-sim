@@ -1,6 +1,3 @@
-import { distributeBalances } from './incomeWasm'
-import { closeInstitutions } from './institutionsWasm'
-import { engine as wasm } from '../wasm/engine'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
 import { withWorkplaces } from './workplaces'
@@ -88,7 +85,6 @@ export {
   relationKey,
 } from './core'
 
-import { dailyBatch } from '../wasm/utilities'
 export function createWorld(seed: number, mode: OpeningMode = false) {
   return initialize(seed, false, mode)
 }
@@ -214,11 +210,6 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
         b.cityId = city.id
       }
     }
-  } else if (wasm?.world) {
-    for (const { nation, city, population } of wasm.world.founders) {
-      const f = countries[nation]
-      settleCity(f, regions[f.region!].cities[city], population)
-    }
   } else {
     const reverse = [...countries].reverse()
     const slots = Math.max(
@@ -275,38 +266,23 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
 // Advance by exactly one day. Stagger monthly planning across a 30-day cycle.
 // IDs are serial and never reassigned, so serialization preserves each AI's phase.
 export function step(w: World) {
-  const slot = wasm?.world
-    ? wasm.world.advanceDay(w)
-    : (++w.day - START_DAY) % 30
-  if (wasm?.world && !wasm.resident) wasm.world.state.enter(w, !slot)
+  const slot = (++w.day - START_DAY) % 30
   if (w.orbitalDepots) advanceOrbitalDepots(w)
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)
   let yards: Base[] | undefined
   const bases = baseIndex(w).all
-  const utilities = dailyBatch(wasm?.world)
   const { day, wars } = w
-  if (utilities) {
-    const emergencies: Base[] = []
-    for (let i = 0; i < bases.length; i++) {
-      const b = bases[i]
-      utilities.prepare(bases, i, day, wars)
-      if (utilities.apply(b, day) && slot) emergencies.push(b)
-      if (b.shipOrders?.length) (yards ??= []).push(b)
-    }
-    for (const b of emergencies) refresh(b, w.factions[b.ownerId])
-  } else {
-    // War targets cannot change until after all today's shifts. Do not
-    // allocate a predicate or scan the same list at every settlement.
-    const target = wars[0]?.targetId
-    const targets = wars.length > 1 ? new Set(wars.map(war => war.targetId)) : undefined
-    for (let i = 0; i < bases.length; i++) {
-      const b = bases[i]
-      const attacked = targets ? targets.has(b.id) : target === b.id
-      if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
-      if (b.shipOrders?.length) (yards ??= []).push(b)
-    }
+  // War targets cannot change until after all today's shifts. Do not
+  // allocate a predicate or scan the same list at every settlement.
+  const target = wars[0]?.targetId
+  const targets = wars.length > 1 ? new Set(wars.map(war => war.targetId)) : undefined
+  for (let i = 0; i < bases.length; i++) {
+    const b = bases[i]
+    const attacked = targets ? targets.has(b.id) : target === b.id
+    if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
+    if (b.shipOrders?.length) (yards ??= []).push(b)
   }
   if (yards) advanceYards(w, yards)
   const finish = () => finishDay(w, slot, reviewCycle(bases.length))
@@ -314,22 +290,19 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  // Only the TS production and clearing phases share append-only IDs.
+  // Only the production and clearing phases share append-only IDs.
   // Keep their payment schedules separate and discard IDs before creditMonth.
-  const loans: LoanBatch | undefined = wasm?.world ? undefined : new Map()
-  productionMonth(w, cycle, false, openProductionMonth(w), loans)
+  const loans: LoanBatch = new Map()
+  productionMonth(w, false, openProductionMonth(w), loans)
   const sites = baseIndex(w).all
-  if (wasm?.world) closeInstitutions(wasm.world, w, sites)
   for (const b of sites) {
-    if (!wasm?.world) {
-      institutions(w, b, w.factions[b.ownerId])
-      if (b.orbitalLink?.crew) orbitalMetrology(w, b)
-    }
+    institutions(w, b, w.factions[b.ownerId])
+    if (b.orbitalLink?.crew) orbitalMetrology(w, b)
     if (b.plant) captureInputs(b.plant)
   }
   // Profits, ownership and plot results are final. Salvage and warrant
   // release do not change them before the budget consumes this closing.
-  const taxes = regionalBooks && !wasm?.world
+  const taxes = regionalBooks
     ? { payments: {}, bidders: new Map() }
     : undefined
   postMonthlySales(w, () => {
@@ -345,12 +318,11 @@ function closeMonth(w: World, cycle: number) {
   closeBudget(w, true, taxes)
   auditBudgets(w)
   creditMonth(w)
-  closeAllPlots(w)
+  closeAllPlots(w, true)
   closeCompanies(w)
   closeCycles(w)
   if (w.companyPriority || w.priority) reviewContracts(w)
-  if (wasm?.world) distributeBalances(wasm.world, baseIndex(w).all)
-  else for (const b of baseIndex(w).all)
+  for (const b of baseIndex(w).all)
     if (b.households) redistributeEmptyGroups(b.households, true)
   closeIncomeAccounts(w)
   migrate(w)

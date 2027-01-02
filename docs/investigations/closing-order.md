@@ -8,7 +8,7 @@
 
 - **月末の処理は一続きの決済で、大半は同じ月の中で順に進める必要がある。** 在庫、現金、銀行の融資枠を前の取引が減らし、次の取引がその残りを読む。
 - **前月末の確定値だけで計算できるのは、既に月次Workerへ渡した集計と求人条件が中心。** 追加の候補は[全体比1.64%](monthly-soa.md#b月1往復のまま判断時点を維持する先行計算)で、単独では効果を確認できる大きさにならない。
-- **Zigへ移すなら関数単位ではなく、同じ残高を更新する処理をまとめて移す。** ただし現時点で移す決定はしていない。
+- **Zigへ移すなら関数単位ではなく、同じ残高を更新する処理をまとめて移す。** ただしZig版は[削除した](../history/wasm-removal.md)ため、移す予定はない。
 
 ## 日次処理
 
@@ -105,7 +105,7 @@
 
 | 条件 | 試験 | 確かめること |
 |---|---|---|
-| 同じ銀行 | [cargoFunds](../../src/sim/cargoFunds.test.ts)、[inventoryPayroll](../../src/sim/inventoryPayroll.test.ts)、[importFunds](../../src/sim/importFunds.test.ts) | 先の拠点が枠を使い切ると後の拠点は借りられない。拠点順に残りの現金を分ける。2件目が不足すれば1件目も取り消す |
+| 同じ銀行 | [cargoFunds](https://github.com/itojum/solar-sim/blob/314d454/src/sim/cargoFunds.test.ts)、[inventoryPayroll](https://github.com/itojum/solar-sim/blob/314d454/src/sim/inventoryPayroll.test.ts)、[importFunds](../../src/sim/importFunds.test.ts) | 先の拠点が枠を使い切ると後の拠点は借りられない。拠点順に残りの現金を分ける。2件目が不足すれば1件目も取り消す |
 | 同じ在庫 | [regionalGround](../../src/sim/regionalGround.test.ts)、[ground](../../src/sim/ground.test.ts)、[mineCash](../../src/sim/mineCash.test.ts) | 先の便が在庫を使えば残りだけを売る。保管場所の列挙順を変えても配分が同じ。担保を二重に使わない |
 | 当月入金のない企業 | [servicePayroll](../../src/sim/servicePayroll.test.ts)、[goodsPayroll](../../src/sim/goodsPayroll.test.ts) | 需要がなくても待機人員の賃金と滞納が残る。停止した事業者の賃金を隣の事業者から払わない |
 | 未払い・退職 | [employment](../../src/sim/employment.test.ts)、[laborPlan](../../src/sim/laborPlan.test.ts)、[settlementMoney](../../src/sim/settlementMoney.test.ts)、[branchCash](../../src/sim/branchCash.test.ts) | 滞納3期で6%が離職し、滞納額は残る。払えた分だけ所得税を引き、後の利益から一度だけ返す |
@@ -117,6 +117,6 @@
 ## 制約
 
 - 画面との通信と停止の応答は[別の測定](../results/screen-traffic.md)にまとめた。
-- 順序はTS版の記録。Wasmを使う版は全地域の融資を先に済ませるなど、一部の順番が異なる（[一致試験](../../src/sim/replay.test.ts)で最初の差を固定している）。
+- 順序はTS版の記録。
 - 20処理のすべてについて時間を測ったわけではない。割合を載せていない処理は未計測。
 - #528の前後で、20年ごとの比較をCIの同じ条件では行っていない。

@@ -1,4 +1,3 @@
-import { engine as wasm } from '../wasm/engine'
 import { overthrow } from './doctrine'
 import { insight, nextNode } from './technology'
 import { changeSovereignty } from './sovereignty'
@@ -39,23 +38,6 @@ export function intervene(w: World, cmd: Command) {
         (kind === 'discovery' && cmd.resource === 'food'))
     )
       return
-    const live = wasm?.world
-    const effects = (code: number, level = 0, a = 0, c = 0) =>
-      live!.run(
-        19,
-        [
-          code,
-          +!!b.unmanned,
-          b.population,
-          b.unrest,
-          b.damage,
-          level,
-          a,
-          c,
-          ...resources.map((r) => b.stock[r]),
-        ],
-        9,
-      )
     let result = ''
     switch (kind) {
       case 'discovery': {
@@ -68,15 +50,8 @@ export function intervene(w: World, cmd: Command) {
         const facility = b.facilities[resources.indexOf(r)]
         facility.level = facility.level + 1
         refresh(b, w.factions[b.ownerId])
-        if (live) {
-          const i = resources.indexOf(r)
-          const out = effects(4, 0, i, b.reserves[r])
-          b.stock[r] = out[i]
-          b.unrest = out[6]
-        } else {
-          b.stock[r] = Math.max(b.stock[r], b.reserves[r])
-          b.unrest = clamp(b.unrest - 12)
-        }
+        b.stock[r] = Math.max(b.stock[r], b.reserves[r])
+        b.unrest = clamp(b.unrest - 12)
         result = resourceNames[r] + 'を発見、備蓄が満杯に'
         break
       }
@@ -84,30 +59,16 @@ export function intervene(w: World, cmd: Command) {
         const active = b.facilities.filter((site) => site.level > 0)
         if (!active.length) return
         const facility = pick(w, active)
-        if (live) {
-          const out = effects(1, facility.level, +!!b.institutions?.safety)
-          facility.level = out[8]
-          b.damage = out[7]
-          for (const [i, r] of resources.entries()) b.stock[r] = out[i]
-          b.unrest = out[6]
-        } else {
-          facility.level = Math.max(1, facility.level - 1)
-          b.damage = clamp(b.damage + (b.institutions?.safety ? 0.28 : 0.39), 1)
-          for (const r of resources) b.stock[r] *= 0.44
-          if (!b.unmanned) b.unrest = clamp(b.unrest + 30)
-        }
+        facility.level = Math.max(1, facility.level - 1)
+        b.damage = clamp(b.damage + (b.institutions?.safety ? 0.28 : 0.39), 1)
+        for (const r of resources) b.stock[r] *= 0.44
+        if (!b.unmanned) b.unrest = clamp(b.unrest + 30)
         result = facility.type + 'で事故が発生、備蓄を喪失'
         break
       }
       case 'plague':
-        if (live) {
-          const out = effects(2)
-          b.population = out[5]
-          b.unrest = out[6]
-        } else {
-          b.population *= 0.82
-          b.unrest = clamp(b.unrest + 22)
-        }
+        b.population *= 0.82
+        b.unrest = clamp(b.unrest + 22)
         result = '疫病が流行、人口が減少'
         break
       case 'migration':
@@ -120,24 +81,17 @@ export function intervene(w: World, cmd: Command) {
           break
         }
         {
-          const n = live
-            ? effects(
-                3,
-                0,
-                usableCapacity(b, w.factions[b.ownerId]),
-                b.visitors ?? 0,
-              )[5] - b.population
-            : Math.max(
-                0,
-                Math.floor(
-                  Math.min(
-                    b.population * 0.15,
-                    usableCapacity(b, w.factions[b.ownerId]) -
-                      b.population -
-                      (b.visitors ?? 0),
-                  ),
-                ),
-              )
+          const n = Math.max(
+            0,
+            Math.floor(
+              Math.min(
+                b.population * 0.15,
+                usableCapacity(b, w.factions[b.ownerId]) -
+                  b.population -
+                  (b.visitors ?? 0),
+              ),
+            ),
+          )
           b.population += n
           result = n
             ? n.toLocaleString('ja-JP') + '人が流入'

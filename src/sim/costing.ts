@@ -1,4 +1,3 @@
-import type { Region } from '../wasm/engine'
 import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
@@ -126,7 +125,7 @@ export function mixProduction(
 // the wages in a quote and the scarcity premium in the posted selling price.
 // No top-level read of products: the recipes are initialized by products.ts.
 const payrollBases: Record<string, number> = {}
-export function payrollBase(name: string) {
+function payrollBase(name: string) {
   let value = payrollBases[name]
   if (value !== undefined) return value
   value = 0
@@ -181,7 +180,7 @@ function allocatedWages(b: Base, p: Plant, rate: number, i: number) {
   return rate * products[i].price * p.made[i] * (i < 15 ? diggingAt(b, i) : 1)
 }
 
-export const refining: [number, number][] = [
+const refining: [number, number][] = [
   [0, 0.012],
   [2, 0.05],
   [4, 0.008],
@@ -197,6 +196,19 @@ export function costBreakdown(
   return calculateCost(b, f, i, line)!
 }
 
+// A prospective factory needs the unclamped total at local purchase
+// prices. The embedded freight breakdown cannot change that total.
+// Quote into the survey's own offer without touching the actual ledger.
+export function quoteProductionCost(
+  b: Base,
+  f: Faction,
+  i: number,
+  line: ProductionLine,
+  offer: { cost: number },
+) {
+  calculateCost(b, f, i, line, undefined, offer)
+}
+
 // A closing stores only the total and freight. Avoid constructing the
 // detailed report for every active line and every price review.
 function calculateCost(
@@ -205,15 +217,14 @@ function calculateCost(
   i: number,
   line?: ProductionLine,
   post?: Plant,
+  offer?: { cost: number },
 ) {
   const p = b.plant
   const item = products[i]
   const digging = i < 15 ? diggingAt(b, i) : 1
+  let materials = 0, energy = 0, freight = 0
   const recipe = i === 1 ? refining : (line?.recipe ?? processRecipe(b, i))
   const work = i === 1 ? digging : 1
-  let materials = 0,
-    energy = 0,
-    freight = 0
   for (let k = 0; k < recipe.length; k++) {
     const r = recipe[k][0],
       qty = recipe[k][1] * work
@@ -221,7 +232,7 @@ function calculateCost(
     const unit = p?.price[r] ?? products[r].price
     if (r === 2) energy += unit * qty
     else materials += unit * qty
-    freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
+    if (!offer) freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
   }
   if (i === 2 && b.grid) {
     const g = b.grid
@@ -292,6 +303,10 @@ function calculateCost(
   // Paid hours already include time lost to rejects and breakdowns.
   const exposed = rate === undefined ? direct : direct - labor
   const loss = (exposed * lossRate) / (1 - lossRate)
+  if (offer) {
+    offer.cost = direct + loss
+    return
+  }
   if (post) {
     const total = clamp(direct + loss, item.price * 1e6, 0.001)
     post.productionCost![i] = total
@@ -320,50 +335,4 @@ export function updateProductionCost(
   const p = b.plant!
   calculateCost(b, f, i, line, p)
   return p.productionCost![i]
-}
-
-// Batch only the parts fixed by the posted prices and this month's payroll.
-// Do not read freight until earlier lines have mixed their actual output.
-export function prepareCosts(
-  c: Region['costs'],
-  b: Base,
-  f: Faction,
-  lines: ProductionLine[],
-  running: number[],
-  priceRecipe: boolean,
-) {
-  const p = b.plant!
-  c.enabled.fill(0)
-  for (const i of running) {
-    const item = products[i]
-    const { recipe, shop, gear } = lines[i]
-    // Stage 2 replay has no market block. Only it needs pre-priced inputs.
-    if (priceRecipe) {
-      let materials = 0, energy = 0
-      for (const [r, qty] of recipe) {
-        const unit = p.price[r] ?? products[r].price
-        if (r === 2) energy += unit * qty
-        else materials += unit * qty
-      }
-      c.materials[i] = materials
-      c.energy[i] = energy
-    }
-    const name = facilityName(b, i)
-    const rate = name ? payrollRate(b, name, shop) : undefined
-    const automation =
-      gear?.levels.automation ?? localTech(b, f).automation ?? 1
-    c.enabled[i] = 1
-    c.price[i] = item.price
-    c.digging[i] = i < 15 ? diggingAt(b, i) : 1
-    c.level[i] = b.facilities[1]?.level ?? 1
-    c.grade[i] = efficiencyGrade(automation)
-    c.payrollRate[i] = rate ?? 0
-    c.paid[i] = rate === undefined ? 0 : 1
-    c.unmanned[i] = b.unmanned ? 1 : 0
-    c.damage[i] = b.damage
-    c.maintenancePaid[i] = b.maintenancePaid ?? 1
-    c.hazard[i] = item.hazard ? 1 : 0
-    c.cluster[i] = name && i >= 15 ? (gear?.cluster ?? 0) : 0
-    c.spoilage[i] = item.spoilage
-  }
 }
