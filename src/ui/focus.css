@@ -1,15 +1,11 @@
 .banner.hasFocusControl {
-  min-height: 113px;
+  min-height: 90px;
   padding-left: 20px;
   gap: 3px;
 }
 .banner.hasFocusControl .bodyTitle {
   font-size: clamp(1.38rem, 2.85vh, 1.82rem);
   line-height: 1.22;
-}
-.banner.hasFocusControl .english {
-  margin-top: 0;
-  line-height: 1.35;
 }
 button.bodyFocus {
   margin-top: 5px;

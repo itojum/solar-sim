@@ -50,8 +50,13 @@ it('leads each page with figures of its own subject, coloured but never labelled
   expect(signals('経済', '雇用').map((s) => s.key)).toEqual(['jobs'])
   // One closing holds no year to compare with, so growth is left out.
   expect(signals('経済', '概況').map((s) => s.key)).not.toContain('growth')
-  const html = renderToStaticMarkup(<Brief signals={signals('財政', '収支')} />)
-  expect(html).toContain('data-level')
+  const normal = signals('財政', '収支')
+  expect(renderToStaticMarkup(<Brief signals={normal} />)).toBe('')
+  const html = renderToStaticMarkup(
+    <Brief signals={[...normal, { ...normal[0], level: 'bad' }]} />,
+  )
+  expect(html).toContain('data-level="bad"')
+  expect(html).not.toContain('data-level="good"')
   expect(html).not.toMatch(/順調|注意|危機|記録なし|判定前/)
 })
 it('reaches every page from exactly one entry of the side list', () => {

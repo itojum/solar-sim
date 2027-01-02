@@ -1,3 +1,4 @@
+import { yearAgo } from '../worker/overview'
 import { IndustryProductivity } from './IndustryProductivity'
 import { CompanyRanking } from './CompanyRanking'
 import { householdIndex } from '../sim/householdIndex'
@@ -37,6 +38,7 @@ import './worldStats.css'
 
 type Props = {
   averaged?: boolean
+  growthInBrief?: boolean
   save: Save
   years: number
   page: string
@@ -53,7 +55,7 @@ const baseNote =
 const compact = creditAmount
 const exact = fineAmount
 const pct = (v: number | null | undefined) =>
-  v == null ? '―' : (v >= 0.005 ? '+' : '') + percentPoints(v)
+  v == null ? '―' : (v >= 0.05 ? '+' : '') + percentPoints(v)
 const cutoff = (w: World, years: number) =>
   years ? w.day - years * YEAR : -Infinity
 const sum = (record?: Record<string, number>, offEarth = false) => {
@@ -345,7 +347,55 @@ function ranking(w: World, scope: Scope) {
       }
     })
 }
+function previousRanks(
+  save: Save,
+  scope: Scope,
+  field: (typeof keys)[number],
+  averaged: boolean,
+) {
+  const previous = yearAgo(save.series, save.world.accountsDay)
+  if (!previous) return
+  if (field === 'population')
+    return scope === 'nation'
+      ? Object.fromEntries(
+          Object.entries(previous.data).map(([k, v]) => [k, v[0]]),
+        )
+      : previous.population
+  if (
+    field !== 'nominal' &&
+    field !== 'real' &&
+    field !== 'exports' &&
+    field !== 'perCapita'
+  )
+    return
+  const periods = averaged ? 12 : 1
+  if (averaged && save.average?.count !== 12) return
+  const samples = save.series.filter(
+    (s) =>
+      s.closing && s.day <= previous.day && s.day > previous.day - 30 * periods,
+  )
+  if (samples.length !== periods) return
+  const result: Record<string, number> = {}
+  const first = previous.gdp?.[scope] ?? {}
+  for (const id of Object.keys(first)) {
+    const values = samples.map((s) =>
+      field === 'exports'
+        ? s.trade?.[id]?.[0]
+        : field === 'real'
+          ? s.realGdp?.[scope][id]
+          : s.gdp?.[scope][id],
+    )
+    const total = values.reduce<number>((sum, v) => sum + (v ?? NaN), 0)
+    if (!Number.isFinite(total)) continue
+    const population =
+      scope === 'nation' ? previous.data[id]?.[0] : previous.population?.[id]
+    if (field === 'perCapita' && !population) continue
+    result[id] = total / periods / (field === 'perCapita' ? population! : 1)
+  }
+  return Object.keys(result).length ? result : undefined
+}
 function Leaderboard({
+  averaged,
   save,
   goNation,
   goBody,
@@ -357,24 +407,24 @@ function Leaderboard({
     nation = scope === 'nation',
     field = keys[index]
   const rows = useMemo(() => ranking(w, scope), [w, scope])
+  const [ascending, reverse] = useState(false)
+  const past = short ? undefined : previousRanks(save, scope, field, !!averaged)
+  const oldRank = new Map(
+    Object.entries(past ?? {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([key], i) => [key, i + 1]),
+  )
   const sorted = [...rows].sort(
     (a, b) =>
       (b[field] ?? -Infinity) - (a[field] ?? -Infinity) ||
       b.population - a.population,
   )
   const peak = Math.max(1e-12, ...rows.map((r) => Math.abs(r[field] ?? 0)))
-  const {
-    rows: paged,
-    page,
-    size,
-    pager,
-  } = usePages(
-    sorted,
-    (nation ? '国家' : '天体') + 'の順位',
-    index,
-    nation ? countryLimit(w) : undefined,
-  )
-  const selected = short ? sorted.slice(0, nation ? countryLimit(w) : 5) : paged
+  const ranks = new Map(sorted.map((row, i) => [row.id, i + 1]))
+  if (ascending && !short) sorted.reverse()
+  const selected = short
+    ? sorted.slice(0, nation ? countryLimit(w) : 5)
+    : sorted
   const unit =
     index === 0 ? '人' : index === 4 ? '拠点' : index === 5 ? ' / 日' : ' Cr'
   return (
@@ -383,19 +433,27 @@ function Leaderboard({
         <b>
           {nation ? '国家' : '天体'}別 {labels[index]}
         </b>
-        {short ? <span>上位{selected.length}件</span> : pager}
+        {short ? (
+          <span>上位{selected.length}件</span>
+        ) : (
+          <button className="rankSort" onClick={() => reverse(!ascending)}>
+            {past ? '前年比 ・ ' : ''}順位 {ascending ? '↓' : '↑'}
+          </button>
+        )}
       </div>
       {!rows.some((row) => row[field] != null) && (
         <p className="an-note">この指標は初回のGDP集計後に表示します。</p>
       )}
-      {selected.map((row, i) => {
+      {selected.map((row) => {
         const value = row[field]
+        const rank = ranks.get(row.id)!
+        const prev = oldRank.get(row.id)
         return (
           <button
             key={row.id}
             onClick={() => (nation ? goNation : goBody)(row.id)}
           >
-            <small>{value == null ? '―' : page * size + i + 1}</small>
+            <small>{value == null ? '―' : rank}</small>
             {nation ? (
               <FlagName f={w.factions[row.id]} />
             ) : (
@@ -414,6 +472,13 @@ function Leaderboard({
                 }}
               />
             </span>
+            {!short && past && (
+              <small title="12決算前の順位との差" className="rankChange">
+                {prev && value != null && prev !== rank
+                  ? (prev > rank ? '▲' : '▼') + Math.abs(prev - rank)
+                  : '―'}
+              </small>
+            )}
             <b title={exact(value)}>
               {index === 3 && value != null && Math.abs(value) < 1e6
                 ? exact(value)
@@ -627,9 +692,11 @@ function Overview(props: View & { charts: boolean }) {
                   ChartNoAxesCombined,
                   '実質GDP',
                   compact(now.real) + ' Cr',
-                  now.deltaReal == null
-                    ? '実質成長率 未集計'
-                    : '実質成長率 ' + pct(now.deltaReal),
+                  props.growthInBrief && !off
+                    ? ''
+                    : now.deltaReal == null
+                      ? '実質成長率 未集計'
+                      : '実質成長率 ' + pct(now.deltaReal),
                 ],
                 [
                   UsersRound,

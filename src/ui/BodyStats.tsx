@@ -4,7 +4,7 @@ import { Living } from './Living'
 import { Combo } from './Combo'
 import { useMemo, useState } from 'react'
 import { LineChart, type Line } from './LineChart'
-import { headcount } from './credits'
+import { headcount, percentPoints } from './credits'
 import {
   Globe2,
   X,
@@ -173,31 +173,26 @@ function BodyShares({ save, body }: Pick<Props, 'save' | 'body'>) {
     [save.world, body],
   )
   return (
-    <div className="bs-shares">
-      <strong>太陽系全体に占める{names[body]}の割合</strong>
-      {(
-        [
-          ['居住人口', shares.population],
-          ['日産量', shares.production],
-          ['累計発送量', shares.out],
-          ['累計受取量', shares.inbound],
-        ] as const
-      ).map(([label, n]) => (
-        <span key={label}>
-          {label}{' '}
-          <b>
-            {n === null
-              ? '—'
-              : n > 0 && n < 0.0001
-                ? '0.01%未満'
-                : (n * 100).toFixed(2) + '%'}
-          </b>
-        </span>
-      ))}
-      <small>
-        物流は天体間で到着した資源の累計。各資源をゲーム内単位で合算。
-      </small>
-    </div>
+    <details>
+      <summary>太陽系全体に占める{names[body]}の割合</summary>
+      <div className="bs-shares">
+        {(
+          [
+            ['居住人口', shares.population],
+            ['日産量', shares.production],
+            ['累計発送量', shares.out],
+            ['累計受取量', shares.inbound],
+          ] as const
+        ).map(([label, n]) => (
+          <span key={label}>
+            {label} <b>{n === null ? '―' : percentPoints(n * 100)}</b>
+          </span>
+        ))}
+        <small>
+          物流は天体間で到着した資源の累計。各資源をゲーム内単位で合算。
+        </small>
+      </div>
+    </details>
   )
 }
 
@@ -289,15 +284,17 @@ export function BodyStats({
             ['進出国', owners.size, 'か国'],
             ['訪問者', visitors, '人'],
           ] as const
-        ).map(([name, value, unit]) => (
-          <span
-            key={name}
-            title={value == null ? '未集計' : exact(value) + unit}
-          >
-            {name}
-            <b>{value == null ? '—' : amount(value) + unit}</b>
-          </span>
-        ))}
+        )
+          .filter(([, value]) => value != null && value !== 0)
+          .map(([name, value, unit]) => (
+            <span
+              key={name}
+              title={value == null ? '未集計' : exact(value) + unit}
+            >
+              {name}
+              <b>{value == null ? '—' : amount(value) + unit}</b>
+            </span>
+          ))}
         {inspectBody && (
           <button className="an-action" onClick={() => inspectBody(body)}>
             <Globe2 size={17} />
@@ -360,26 +357,43 @@ export function BodyStats({
           )}
         </section>
         <section>
-          <h3>
-            <Rocket />
-            船舶の動き
-          </h3>
-          {(
-            [
-              ['この天体へ航行中', t.incoming],
-              ['この天体から航行中', t.outgoing],
-              ['出発待ち', t.waiting],
-              ['専用船の建造中', t.building],
-              ['天体内の移動', t.local],
-              ['停泊・滞在中', t.docked],
-            ] as const
-          ).map(([name, n]) => (
-            <div key={name} className="bs-row">
-              {name}
-              <b>{n} 隻</b>
-            </div>
-          ))}
-          <small>到着予定の乗客　{exact(t.inboundPeople)}人</small>
+          <details
+            open={
+              !!(
+                t.incoming ||
+                t.outgoing ||
+                t.waiting ||
+                t.building ||
+                t.local ||
+                t.docked
+              )
+            }
+          >
+            <summary>
+              <Rocket />
+              船舶の動き
+            </summary>
+            {(
+              [
+                ['この天体へ航行中', t.incoming],
+                ['この天体から航行中', t.outgoing],
+                ['出発待ち', t.waiting],
+                ['専用船の建造中', t.building],
+                ['天体内の移動', t.local],
+                ['停泊・滞在中', t.docked],
+              ] as const
+            )
+              .filter(([, n]) => n > 0)
+              .map(([name, n]) => (
+                <div key={name} className="bs-row">
+                  {name}
+                  <b>{n} 隻</b>
+                </div>
+              ))}
+            {!!t.inboundPeople && (
+              <small>到着予定の乗客　{exact(t.inboundPeople)}人</small>
+            )}
+          </details>
         </section>
       </div>
     </div>

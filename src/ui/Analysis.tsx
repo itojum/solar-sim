@@ -1,3 +1,5 @@
+import { Elements } from './Detail'
+import { Sections } from './Sections'
 import { countryLimit } from './countryLimit'
 import { useCountryComparison } from './CountryComparison'
 import { annualSeries, calendarYear } from '../worker/annual'
@@ -59,7 +61,7 @@ import { Accounts, TradeSummary } from './Accounts'
 import { Regions } from './Regional'
 import { RegionalMarket } from './RegionalMarket'
 import { Settlement, BasePopulation } from './Settlement'
-import { Finance, BudgetPies } from './Finance'
+import { Finance, BudgetBreakdown } from './Finance'
 import { freight, breakdown } from '../sim/freight'
 import { Markets, MarketHistory } from './Markets'
 import { BodyStats } from './BodyStats'
@@ -168,7 +170,7 @@ function Statistics({
       '施設',
     ].includes(page)
   const count = liveSave.average?.count ?? 0
-  const averaged = smooth && selectable
+  const averaged = smooth && selectable && count > 1
   const displayed = useMemo(
     () =>
       averaged && liveSave.average && count > 1
@@ -232,11 +234,7 @@ function Statistics({
           ? { base: key, body: w.bases[key].bodyId }
           : { body: key },
     )
-  const economy = page === '経済' || page === 'GDP推移'
-  const trade = page === '貿易' || page === '貿易・関税' || page === '貿易推移'
-  const finance = page === '財政' || page === '財政推移'
   const global = section === '世界統計'
-  const labor = page === '経済' || page === '雇用・賃金推移'
   const relevant = () =>
     Object.values(w.bases).filter(
       (b) =>
@@ -342,6 +340,303 @@ function Statistics({
   ])
   const content = useRef<HTMLDivElement>(null)
   const { announce, remember } = useChanges(content, averaged)
+  function renderPage(page: string, openPart?: string) {
+    const economy = page === '経済' || page === 'GDP推移'
+    const trade =
+      page === '貿易' || page === '貿易・関税' || page === '貿易推移'
+    const finance = page === '財政' || page === '財政推移'
+    const labor = page === '経済' || page === '雇用・賃金推移'
+    return (
+      <ChartScope.Provider value={scopeValue}>
+        <PartScope.Provider value={openPart}>
+          <OpenPart.Provider value={(name) => open(page, name)}>
+            <GraphEvents
+              w={w}
+              years={years}
+              enabled={showChart}
+              subject={global ? undefined : id}
+              jump={jump}
+            >
+              {page === current.page && openPart === partOf(current) && (
+                <Brief signals={signals} />
+              )}
+              {showChart && (
+                <details className="annualNote">
+                  <summary>暦年集計</summary>
+                  暦年別 ・{' '}
+                  {latest?.annual &&
+                  calendarYear(latest.day) === calendarYear(w.day) ? (
+                    <>
+                      {calendarYear(w.day)}年は
+                      {date(latest.annual.first)}〜{date(latest.day)}
+                      の決算{latest.annual.count}期分
+                      {!latest.annual.complete && '（途中集計）'}
+                    </>
+                  ) : (
+                    '今年は決算前です。'
+                  )}{' '}
+                  金額や件数は年内の合計、人数・残高・価格は最終決算時点です。
+                  {period.series.some(
+                    (s) => s.annual?.legacy || s.annual?.legacyFlows,
+                  ) && '旧記録で年計を復元できない指標は表示を省きます。'}
+                </details>
+              )}
+              {(page === '研究・設備推移' ||
+                page === '人口動態' ||
+                page === '医療・健康推移') && (
+                <ResearchHistory
+                  key={page}
+                  population={page === '人口動態'}
+                  migration={
+                    page === '人口動態' && (
+                      <MovementReport
+                        key={years}
+                        w={w}
+                        scope={global ? 'world' : scope}
+                        id={id}
+                        years={years}
+                      />
+                    )
+                  }
+                  health={page === '医療・健康推移'}
+                  save={period}
+                  scope={global ? 'world' : scope}
+                  id={id}
+                />
+              )}
+              {section === '世界統計' &&
+                page !== '研究・設備推移' &&
+                page !== '人口動態' &&
+                page !== 'サービス' &&
+                page !== '医療・健康' &&
+                page !== '医療・健康推移' &&
+                (page === '国家一覧' || page === '天体一覧' ? (
+                  <Directory
+                    w={w}
+                    byBody={page === '天体一覧'}
+                    inspect={page === '天体一覧' ? goBody : goNation}
+                    goBase={goBase}
+                  />
+                ) : (
+                  <WorldStats
+                    growthInBrief={signals.some(
+                      (s) => s.key === 'growth' && s.level !== 'good',
+                    )}
+                    averaged={averaged}
+                    save={save}
+                    page={page}
+                    years={detail ? 0 : years}
+                    goNation={goNation}
+                    goBody={goBody}
+                  />
+                ))}
+              {base && page === '基本情報' && (
+                <Settlement
+                  save={save}
+                  base={w.bases[base]}
+                  goFacilities={() => go({ page: '施設', base })}
+                  openBase={openBase}
+                  goBody={goBody}
+                  goNation={goNation}
+                />
+              )}
+              {base && page === '人口' && (
+                <BasePopulation save={period} base={w.bases[base]} />
+              )}
+              {(page === '国別' || page === '天体別') && (
+                <Regions
+                  w={w}
+                  bases={relevant()}
+                  market={(key) =>
+                    go({
+                      section: '国別統計',
+                      page: '地域市場',
+                      nation: national ? nation : key,
+                      body: national ? key : body,
+                    })
+                  }
+                  byBody={national}
+                  inspect={national ? goBody : goNation}
+                  goBase={goBase}
+                />
+              )}
+              {(page === '地域市場' || page === '地域市場の推移') && (
+                <RegionalMarket
+                  save={detail ? save : period}
+                  nation={nation}
+                  body={body}
+                  history={!detail}
+                  goBody={(body) => go({ body })}
+                  goBase={goBase}
+                />
+              )}
+              {page === '歴史' && (
+                <Chronicle
+                  w={w}
+                  actor={planetary ? undefined : (base ?? nation)}
+                  location={planetary ? body : undefined}
+                  jump={jump}
+                />
+              )}
+              {national && (
+                <>
+                  {trade && detail && (
+                    <Part name="収支">
+                      <TradeSummary world={w} id={id} scope={scope} />
+                    </Part>
+                  )}
+                  {finance && detail && (
+                    <Part name="収支">
+                      <BudgetBreakdown
+                        f={w.factions[nation]}
+                        rate={w.usdPerCr ?? 1}
+                      />
+                    </Part>
+                  )}
+                  {page === '人口' && (
+                    <Comparison key={nation} save={period} nation={nation} />
+                  )}
+                  {[
+                    '基本情報',
+                    '主要人物',
+                    '領土',
+                    '軍事',
+                    '外交',
+                    '技術',
+                  ].includes(page) && (
+                    <Country
+                      send={send}
+                      save={save}
+                      id={nation}
+                      page={page}
+                      goPage={(page) => go({ page, nation })}
+                      goNation={goNation}
+                      goBody={goBody}
+                    />
+                  )}
+                  {(finance || page === '貿易・関税') && (
+                    <Finance
+                      save={save}
+                      id={nation}
+                      years={years}
+                      mode={finance ? '財政' : '貿易'}
+                      part={part}
+                      goNation={goNation}
+                    />
+                  )}
+                </>
+              )}
+              {planetary && (
+                <>
+                  {page === '天体環境' && (
+                    <section className="an-bodyEnvironment">
+                      <Environment w={w} body={body} />
+                      <Elements body={body} day={w.day} />
+                    </section>
+                  )}
+                  {['基本情報', '人口', '資源'].includes(page) && (
+                    <BodyStats
+                      save={period}
+                      page={page}
+                      body={body}
+                      goPage={(page) => go({ page, body })}
+                      inspectBody={inspectBody}
+                      openBase={goBase}
+                      goNation={goNation}
+                    />
+                  )}
+                  {page === '市場価格推移' && (
+                    <MarketHistory save={period} body={body} />
+                  )}
+                  {page === '市場' && (
+                    <Markets
+                      body={body}
+                      save={period}
+                      openBase={goBase}
+                      openShip={openShip}
+                    />
+                  )}
+                  {page === '拠点' && (
+                    <Bases w={w} body={body} openBase={goBase} />
+                  )}
+                  {page === '衛星比較' && (
+                    <SatelliteAtlas w={w} initial={parent} inspect={goBody} />
+                  )}
+                </>
+              )}
+              {page === '医療・健康' && (
+                <Health
+                  w={w}
+                  bases={global ? Object.values(w.bases) : relevant()}
+                />
+              )}
+              {page === 'サービス' && (
+                <Services
+                  w={liveSave.world}
+                  bases={
+                    global
+                      ? Object.values(liveSave.world.bases)
+                      : relevant().map((b) => liveSave.world.bases[b.id])
+                  }
+                />
+              )}
+              {page === '施設' && (
+                <Businesses
+                  world={w}
+                  bases={relevant()}
+                  openBase={base ? undefined : goBase}
+                />
+              )}
+              {!global &&
+                (economy ||
+                  trade ||
+                  (page === '資源' && openPart !== '備蓄')) && (
+                  <Accounts
+                    current={liveSave.world}
+                    averaged={averaged}
+                    years={detail ? 0 : years}
+                    save={economy ? save : period}
+                    scope={scope}
+                    id={id}
+                    choose={choose}
+                    goNation={goNation}
+                    openBase={openBase}
+                    inventory={page === '資源'}
+                    externalTradeSummary={national && detail && trade}
+                    trade={trade}
+                    part={part}
+                  />
+                )}
+              {labor && !global && (
+                <LaborStats
+                  part={part}
+                  id={id}
+                  save={period}
+                  bases={relevant()}
+                />
+              )}
+              {page === '資源の流れ' && <Flow w={w} series={save.series} />}
+              {page === '艦隊' && <Fleet w={w} openShip={openShip} />}
+              {page === '貨物船の運航' && <FreightReport w={w} />}
+              {page === '定期航路・造船' && (
+                <SupplyBoard
+                  w={w}
+                  goNation={goNation}
+                  goBase={goBase}
+                  openShip={openShip}
+                />
+              )}
+              {page === '打ち上げ適期' && (
+                <Launch day={w.day} grid={grid} send={send} />
+              )}
+              {page === '系統図' && <Ancestry w={w} />}
+              {page === '年表' && <Chronicle w={w} jump={jump} />}
+            </GraphEvents>
+          </OpenPart.Provider>
+        </PartScope.Provider>
+      </ChartScope.Provider>
+    )
+  }
   const average = (next: boolean) => {
     if (next === smooth) return
     remember()
@@ -358,7 +653,7 @@ function Statistics({
           <ArrowLeft size={16} />
           戻る
         </button>
-        <span className="scopeLabel">対象の種類</span>
+
         <nav
           className="tabs analysisTabs"
           aria-label={detail ? '詳細の対象' : '統計の種類'}
@@ -381,6 +676,19 @@ function Statistics({
             )
           })}
         </nav>
+        {!detail && (
+          <Combo
+            aria-label="統計の項目"
+            value={page}
+            onChange={(e) => open(e.target.value)}
+          >
+            {groups.map(({ name, tabs }) => (
+              <option key={name} value={tabs[0].page}>
+                {pageName(name)}
+              </option>
+            ))}
+          </Combo>
+        )}
         {isSubject(section) && (
           <button
             className="an-action goToStatistics"
@@ -396,27 +704,29 @@ function Statistics({
           </button>
         )}
       </div>
-      <div className="analysisBody">
-        <div className="an analysisNav">
-          <nav
-            aria-label={
-              (detail ? labels[section] + 'の詳細' : section) + 'の項目'
-            }
-          >
-            {groups.map(({ name, tabs }) => (
-              <button
-                key={name}
-                data-page={tabs[0].page}
-                aria-pressed={name === topic?.name}
-                onClick={() => {
-                  if (name !== topic?.name) open(tabs[0].page, tabs[0].part)
-                }}
-              >
-                {pageName(name)}
-              </button>
-            ))}
-          </nav>
-        </div>
+      <div className={detail ? 'analysisBody' : 'analysisBody graphBody'}>
+        {detail && (
+          <div className="an analysisNav">
+            <nav
+              aria-label={
+                (detail ? labels[section] + 'の詳細' : section) + 'の項目'
+              }
+            >
+              {groups.map(({ name, tabs }) => (
+                <button
+                  key={name}
+                  data-page={tabs[0].page}
+                  aria-pressed={name === topic?.name}
+                  onClick={() => {
+                    if (name !== topic?.name) open(tabs[0].page, tabs[0].part)
+                  }}
+                >
+                  {pageName(name)}
+                </button>
+              ))}
+            </nav>
+          </div>
+        )}
         <div className="analysisMain">
           <header className="an subjectBar">
             <div className="subjectName">
@@ -557,24 +867,6 @@ function Statistics({
               </div>
             )}
           </header>
-          {topic && topic.tabs.length > 1 && (
-            <nav className="subTabs" aria-label={topic.name + 'の表示'}>
-              {topic.tabs.map((t) => {
-                const now = t.page === page && t.part === openPart
-                return (
-                  <button
-                    key={t.page + '/' + (t.part ?? '')}
-                    data-page={t.page}
-                    data-part={t.part}
-                    aria-pressed={now}
-                    onClick={() => now || open(t.page, t.part)}
-                  >
-                    {t.name}
-                  </button>
-                )
-              })}
-            </nav>
-          )}
           <p className="srOnly" role="status">
             {announce}
           </p>
@@ -583,303 +875,21 @@ function Statistics({
             className={
               detail ? 'analysisContent detailContent' : 'analysisContent'
             }
-            key={[section, page, id].join(':')}
+            key={[section, detail ? topic?.name : page, id].join(':')}
           >
             <div className="an">
-              <ChartScope.Provider value={scopeValue}>
-                <PartScope.Provider value={openPart}>
-                  <OpenPart.Provider value={(name) => open(page, name)}>
-                    <GraphEvents
-                      w={w}
-                      years={years}
-                      enabled={showChart && !global && !planetary}
-                      subject={global ? undefined : id}
-                      jump={jump}
-                    >
-                      <Brief signals={signals} />
-                      {showChart && (
-                        <p className="an-note">
-                          暦年別 ・{' '}
-                          {latest?.annual &&
-                          calendarYear(latest.day) === calendarYear(w.day) ? (
-                            <>
-                              {calendarYear(w.day)}年は
-                              {date(latest.annual.first)}〜{date(latest.day)}
-                              の決算{latest.annual.count}期分
-                              {!latest.annual.complete && '（途中集計）'}
-                            </>
-                          ) : (
-                            '今年は決算前です。'
-                          )}{' '}
-                          金額や件数は年内の合計、人数・残高・価格は最終決算時点です。
-                          {period.series.some(
-                            (s) => s.annual?.legacy || s.annual?.legacyFlows,
-                          ) &&
-                            '旧記録で年計を復元できない指標は表示を省きます。'}
-                        </p>
-                      )}
-                      {(page === '研究・設備推移' ||
-                        page === '人口動態' ||
-                        page === '医療・健康推移') && (
-                        <ResearchHistory
-                          key={page}
-                          population={page === '人口動態'}
-                          migration={
-                            page === '人口動態' && (
-                              <MovementReport
-                                key={years}
-                                w={w}
-                                scope={global ? 'world' : scope}
-                                id={id}
-                                years={years}
-                              />
-                            )
-                          }
-                          health={page === '医療・健康推移'}
-                          save={period}
-                          scope={global ? 'world' : scope}
-                          id={id}
-                        />
-                      )}
-                      {section === '世界統計' &&
-                        page !== '研究・設備推移' &&
-                        page !== '人口動態' &&
-                        page !== 'サービス' &&
-                        page !== '医療・健康' &&
-                        page !== '医療・健康推移' &&
-                        (page === '国家一覧' || page === '天体一覧' ? (
-                          <Directory
-                            w={w}
-                            byBody={page === '天体一覧'}
-                            inspect={page === '天体一覧' ? goBody : goNation}
-                            goBase={goBase}
-                          />
-                        ) : (
-                          <WorldStats
-                            averaged={averaged}
-                            save={save}
-                            page={page}
-                            years={detail ? 0 : years}
-                            goNation={goNation}
-                            goBody={goBody}
-                          />
-                        ))}
-                      {base && page === '基本情報' && (
-                        <Settlement
-                          save={save}
-                          base={w.bases[base]}
-                          goFacilities={() => go({ page: '施設', base })}
-                          openBase={openBase}
-                          goBody={goBody}
-                          goNation={goNation}
-                        />
-                      )}
-                      {base && page === '人口' && (
-                        <BasePopulation save={period} base={w.bases[base]} />
-                      )}
-                      {(page === '国別' || page === '天体別') && (
-                        <Regions
-                          w={w}
-                          bases={relevant()}
-                          market={(key) =>
-                            go({
-                              section: '国別統計',
-                              page: '地域市場',
-                              nation: national ? nation : key,
-                              body: national ? key : body,
-                            })
-                          }
-                          byBody={national}
-                          inspect={national ? goBody : goNation}
-                          goBase={goBase}
-                        />
-                      )}
-                      {(page === '地域市場' || page === '地域市場の推移') && (
-                        <RegionalMarket
-                          save={detail ? save : period}
-                          nation={nation}
-                          body={body}
-                          history={!detail}
-                          goBody={(body) => go({ body })}
-                          goBase={goBase}
-                        />
-                      )}
-                      {page === '歴史' && (
-                        <Chronicle
-                          w={w}
-                          actor={planetary ? undefined : (base ?? nation)}
-                          location={planetary ? body : undefined}
-                          jump={jump}
-                        />
-                      )}
-                      {national && (
-                        <>
-                          {trade && detail && (
-                            <Part name="収支">
-                              <TradeSummary world={w} id={id} scope={scope} />
-                            </Part>
-                          )}
-                          {finance && detail && (
-                            <Part name="収支">
-                              <BudgetPies
-                                f={w.factions[nation]}
-                                rate={w.usdPerCr ?? 1}
-                              />
-                            </Part>
-                          )}
-                          {page === '人口' && (
-                            <Comparison
-                              key={nation}
-                              save={period}
-                              nation={nation}
-                            />
-                          )}
-                          {[
-                            '基本情報',
-                            '主要人物',
-                            '領土',
-                            '軍事',
-                            '外交',
-                            '技術',
-                          ].includes(page) && (
-                            <Country
-                              send={send}
-                              save={save}
-                              id={nation}
-                              page={page}
-                              goPage={(page) => go({ page, nation })}
-                              goNation={goNation}
-                              goBody={goBody}
-                            />
-                          )}
-                          {(finance || page === '貿易・関税') && (
-                            <Finance
-                              save={save}
-                              id={nation}
-                              years={years}
-                              mode={finance ? '財政' : '貿易'}
-                              part={part}
-                              goNation={goNation}
-                            />
-                          )}
-                        </>
-                      )}
-                      {planetary && (
-                        <>
-                          {page === '天体環境' && (
-                            <section className="an-bodyEnvironment">
-                              <Environment w={w} body={body} />
-                            </section>
-                          )}
-                          {['基本情報', '人口', '資源'].includes(page) && (
-                            <BodyStats
-                              save={period}
-                              page={page}
-                              body={body}
-                              goPage={(page) => go({ page, body })}
-                              inspectBody={inspectBody}
-                              openBase={goBase}
-                              goNation={goNation}
-                            />
-                          )}
-                          {page === '市場価格推移' && (
-                            <MarketHistory save={period} body={body} />
-                          )}
-                          {page === '市場' && (
-                            <Markets
-                              body={body}
-                              save={period}
-                              openBase={goBase}
-                              openShip={openShip}
-                            />
-                          )}
-                          {page === '拠点' && (
-                            <Bases w={w} body={body} openBase={goBase} />
-                          )}
-                          {page === '衛星比較' && (
-                            <SatelliteAtlas
-                              w={w}
-                              initial={parent}
-                              inspect={goBody}
-                            />
-                          )}
-                        </>
-                      )}
-                      {page === '医療・健康' && (
-                        <Health
-                          w={w}
-                          bases={global ? Object.values(w.bases) : relevant()}
-                        />
-                      )}
-                      {page === 'サービス' && (
-                        <Services
-                          w={liveSave.world}
-                          bases={
-                            global
-                              ? Object.values(liveSave.world.bases)
-                              : relevant().map(
-                                  (b) => liveSave.world.bases[b.id],
-                                )
-                          }
-                        />
-                      )}
-                      {page === '施設' && (
-                        <Businesses
-                          world={w}
-                          bases={relevant()}
-                          openBase={base ? undefined : goBase}
-                        />
-                      )}
-                      {!global &&
-                        (economy ||
-                          trade ||
-                          (page === '資源' && openPart !== '備蓄')) && (
-                          <Accounts
-                            current={liveSave.world}
-                            averaged={averaged}
-                            years={detail ? 0 : years}
-                            save={economy ? save : period}
-                            scope={scope}
-                            id={id}
-                            choose={choose}
-                            goNation={goNation}
-                            openBase={openBase}
-                            inventory={page === '資源'}
-                            externalTradeSummary={national && detail && trade}
-                            trade={trade}
-                            part={part}
-                          />
-                        )}
-                      {labor && !global && (
-                        <LaborStats
-                          part={part}
-                          id={id}
-                          save={period}
-                          bases={relevant()}
-                        />
-                      )}
-                      {page === '資源の流れ' && (
-                        <Flow w={w} series={save.series} />
-                      )}
-                      {page === '艦隊' && <Fleet w={w} openShip={openShip} />}
-                      {page === '貨物船の運航' && <FreightReport w={w} />}
-                      {page === '定期航路・造船' && (
-                        <SupplyBoard
-                          w={w}
-                          goNation={goNation}
-                          goBase={goBase}
-                          openShip={openShip}
-                        />
-                      )}
-                      {page === '打ち上げ適期' && (
-                        <Launch day={w.day} grid={grid} send={send} />
-                      )}
-                      {page === '系統図' && <Ancestry w={w} />}
-                      {page === '年表' && <Chronicle w={w} jump={jump} />}
-                    </GraphEvents>
-                  </OpenPart.Provider>
-                </PartScope.Provider>
-              </ChartScope.Provider>
+              {detail && topic && topic.tabs.length > 1 ? (
+                <Sections
+                  key={topic.name + id}
+                  tabs={topic.tabs}
+                  page={page}
+                  part={openPart}
+                  open={open}
+                  render={renderPage}
+                />
+              ) : (
+                renderPage(page, openPart)
+              )}
             </div>
           </div>
         </div>
@@ -907,6 +917,7 @@ function samples(save: Save, factions: Faction[]) {
 }
 function Comparison({ save, nation }: { save: Save; nation: string }) {
   const [metric, setMetric] = useState(0)
+  const [split, setSplit] = useState(false)
   const {
     countries: factions,
     picker,
@@ -975,72 +986,106 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
           ))}
         </div>
         {picker}
+        {lines.length > 1 && (
+          <button
+            className="an-action"
+            aria-pressed={split}
+            onClick={() => setSplit(!split)}
+          >
+            {split ? '重ねて表示' : '国別に分割'}
+          </button>
+        )}
       </div>
-      <LineChart
-        title={metrics[metric] + 'の推移'}
-        unit={
-          ['人', '年計 Cr', '段階（最大' + techTotal + '）', '戦力'][metric]
-        }
-        days={days}
-        lines={lines}
-        log={logarithmic}
-        integer={metric === 0}
-        format={format}
-        onHover={(i) => setCursor(i == null ? undefined : start + i)}
-        waiting={
-          hasSpan && !hasData
-            ? 'この期間に選択国の記録はありません。'
-            : '記録が2点そろうと推移を表示します。'
-        }
-        legend={
-          <div className="an-trendLegend" aria-label="推移の表示対象">
-            {shown.map(({ f, values }) => {
-              const n = values[selected]
-              const initial = values[before]
-              const delta =
-                selected === last && n != null && initial != null
-                  ? n - initial
-                  : 0
-              return (
+      {split && lines.length > 1 ? (
+        <div className="smallMultiples">
+          {lines.map((line, i) => (
+            <LineChart
+              key={line.key}
+              title={line.name}
+              days={days}
+              lines={[line]}
+              format={format}
+              log={logarithmic}
+              integer={metric === 0}
+              tools={
                 <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    setCursor(undefined)
-                    remove(f.id)
-                  }}
-                  aria-pressed
-                  title={f.id === nation ? '選択中の国家' : '比較から外す'}
-                  disabled={f.id === nation}
-                  data-main={f.id === nation || undefined}
+                  className="an-action"
+                  disabled={line.key === nation}
+                  onClick={() => remove(shown[i].f.id)}
                 >
-                  <i className="keyLine" style={{ background: f.color }} />
-                  <FlagName f={f} />
-                  {f.id === nation ? <em>選択中</em> : '×'}
-                  <b title={n?.toLocaleString('ja-JP')}>
-                    {n == null
-                      ? rows[selected].day < f.founded
-                        ? '建国前'
-                        : '記録なし'
-                      : format(n)}
-                    {delta !== 0 && (
-                      <small
-                        style={{
-                          display: 'block',
-                          color: delta > 0 ? '#56e8b3' : '#ff9188',
-                        }}
-                      >
-                        介入 {delta > 0 ? '+' : '−'}
-                        {amount(Math.abs(delta))}
-                      </small>
-                    )}
-                  </b>
+                  比較から外す
                 </button>
-              )
-            })}
-          </div>
-        }
-      />
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        <LineChart
+          title={metrics[metric] + 'の推移'}
+          unit={
+            ['人', '年計 Cr', '段階（最大' + techTotal + '）', '戦力'][metric]
+          }
+          days={days}
+          lines={lines}
+          log={logarithmic}
+          integer={metric === 0}
+          format={format}
+          onHover={(i) => setCursor(i == null ? undefined : start + i)}
+          waiting={
+            hasSpan && !hasData
+              ? 'この期間に選択国の記録はありません。'
+              : '記録が2点そろうと推移を表示します。'
+          }
+          legend={
+            <div className="an-trendLegend" aria-label="推移の表示対象">
+              {shown.map(({ f, values }) => {
+                const n = values[selected]
+                const initial = values[before]
+                const delta =
+                  selected === last && n != null && initial != null
+                    ? n - initial
+                    : 0
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setCursor(undefined)
+                      remove(f.id)
+                    }}
+                    aria-pressed
+                    title={f.id === nation ? '選択中の国家' : '比較から外す'}
+                    disabled={f.id === nation}
+                    data-main={f.id === nation || undefined}
+                  >
+                    <i className="keyLine" style={{ background: f.color }} />
+                    <FlagName f={f} />
+                    {f.id === nation ? <em>選択中</em> : '×'}
+                    <b title={n?.toLocaleString('ja-JP')}>
+                      {n == null
+                        ? rows[selected].day < f.founded
+                          ? '建国前'
+                          : '記録なし'
+                        : format(n)}
+                      {delta !== 0 && (
+                        <small
+                          style={{
+                            display: 'block',
+                            color: delta > 0 ? '#56e8b3' : '#ff9188',
+                          }}
+                        >
+                          介入 {delta > 0 ? '+' : '−'}
+                          {amount(Math.abs(delta))}
+                        </small>
+                      )}
+                    </b>
+                  </button>
+                )
+              })}
+            </div>
+          }
+        />
+      )}
       {logarithmic && (
         <p className="an-note">
           対数表示では、0も表示できるように各値に1を加えてから対数を取ります。目盛りと数値は実数です。

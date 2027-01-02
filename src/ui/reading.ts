@@ -1,8 +1,9 @@
+import { compactTable } from './tables'
 import { definitions, termFor } from './glossary'
 import './reading.css'
 const labels =
-  '.bizStaff>span,.bizIncome>div,.bizTotals>div,.living span,.watchPanel>strong,th,dt,.acctKPIs>div,.ctMetrics span,.acctLedger>span,.finHead>div,.pieLegend button,.pieLegend span,.finColumns span,.bondSummary>div,.dutyFactors>div,.dutySteps>div,.pair,aside small,.an h3,.an h4,.an label,.an td:first-child,.an strong,.an span:first-child,.an-tools>span,.an-tools>time,.settlementGrid span'
-const candidates = labels + ',.an-scroll,table'
+  '.bizStaff>span,.bizIncome>div,.bizTotals>div,.living span,.watchPanel>strong,th,dt,.acctKPIs>div,.ctMetrics span,.acctLedger>span,.finHead>div,.budgetRow span:first-child,.finColumns span,.bondSummary>div,.dutyFactors>div,.dutySteps>div,.pair,aside small,.an h3,.an h4,.an label,.an td:first-child,.an strong,.an span:first-child,.an-tools>span,.an-tools>time,.settlementGrid span'
+const candidates = labels + ',.an-scroll,table,.analysisContent p.an-note'
 export function installReading(root: HTMLElement) {
   const tip = document.createElement('div')
   tip.className = 'termPopup'
@@ -86,7 +87,18 @@ export function installReading(root: HTMLElement) {
     }
   })
   function mark(el: HTMLElement) {
+    if (
+      el.matches('p.an-note') &&
+      !el.closest('details') &&
+      !el.querySelector('button,input,a,select') &&
+      (el.textContent?.length ?? 0) > 56
+    ) {
+      el.classList.add('readNote')
+      el.tabIndex = 0
+      return
+    }
     if (el.matches('table,.an-scroll')) {
+      if (el instanceof HTMLTableElement) compactTable(el)
       scroll.observe(el)
       return
     }

@@ -17,13 +17,13 @@ it('offers focus in each detail banner and displays the tracked planet in the sc
         openShip={noop}
         inspectShip={noop}
         clearShip={noop}
-        intervene={noop}
         tab={0}
         setTab={noop}
         fid=""
         setFid={noop}
       />,
     )
+    expect(detail).not.toMatch(/介入する|環境と技術|SATURN|天体の詳細を開く/)
     expect(detail).toContain('天体にフォーカス')
     expect(detail).toContain('aria-keyshortcuts="F"')
   }

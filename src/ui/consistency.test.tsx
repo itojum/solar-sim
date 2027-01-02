@@ -23,8 +23,8 @@ it('keeps integer head counts, three-digit large amounts and tiny positive rates
   expect(creditAmount(1e16)).toBe('1京')
   expect(headcount(19.47)).toBe('19 人')
   expect(headcount(3456.67)).toBe('3,457 人')
-  expect(percentPoints((100 * 19) / 849000000)).toBe('<0.01%')
-  expect(percentPoints(0, true)).toBe('0.00%')
+  expect(percentPoints((100 * 19) / 849000000)).toBe('<0.1%')
+  expect(percentPoints(0, true)).toBe('0.0%')
 })
 it('keeps the household population at opening next to post-recruitment employment for the same scope', () => {
   const world = closed(),
@@ -51,7 +51,7 @@ it('keeps the household population at opening next to post-recruitment employmen
   expect(view.match(/615万 人/g)?.length).toBeGreaterThanOrEqual(2)
   Object.assign(b.labor!, { employed: 848999981, unemployed: 19 })
   expect(html()).toContain('19 人')
-  expect(renderToStaticMarkup(<Living bases={[b]} />)).toContain('&lt;0.01%')
+  expect(renderToStaticMarkup(<Living bases={[b]} />)).toContain('&lt;0.1%')
 })
 it('shows the averaged balance and names its period on both fiscal pages', () => {
   const world = closed()

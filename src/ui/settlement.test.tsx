@@ -27,7 +27,6 @@ it('selecting a settlement replaces the list with just that base and a back acti
         choose={noop}
         openBase={noop}
         openShip={noop}
-        intervene={noop}
         inspectShip={noop}
         clearShip={noop}
       />,

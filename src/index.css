@@ -7,9 +7,12 @@
   color: #f1f6ff;
   background: #060a12;
   --star-field:
-    radial-gradient(circle, #e4f5ff99 0.6px, transparent 1px) 9px 13px / 113px 127px,
-    radial-gradient(circle, #b1d7ff70 0.5px, transparent 1px) 41px 7px / 71px 83px,
-    radial-gradient(circle, #cedfff40 0.6px, transparent 1px) 17px 31px / 47px 59px,
+    radial-gradient(circle, #e4f5ff99 0.6px, transparent 1px) 9px 13px / 113px
+      127px,
+    radial-gradient(circle, #b1d7ff70 0.5px, transparent 1px) 41px 7px / 71px
+      83px,
+    radial-gradient(circle, #cedfff40 0.6px, transparent 1px) 17px 31px / 47px
+      59px,
     radial-gradient(ellipse at 25% 70%, #0c1b32, #030813 70%);
   --panel: #0b1320;
   --muted: #aabcd1;
@@ -97,7 +100,7 @@ em {
 main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(318px, 24vw, 382px);
-  grid-template-rows: 68px minmax(0, 1fr) clamp(164px, 21vh, 224px);
+  grid-template-rows: 68px minmax(0, 1fr) 122px;
   height: 100dvh;
   isolation: isolate;
 }
@@ -137,13 +140,13 @@ h3 {
 }
 .brand {
   font-weight: 700;
-  font-size: 1.22rem;
-  letter-spacing: 0.1em;
+  font-size: 1rem;
+  letter-spacing: 0.06em;
   gap: 12px;
   white-space: nowrap;
 }
 .brand img {
-  width: 37px;
+  width: 26px;
 }
 .timeline {
   gap: 21px;
@@ -219,9 +222,7 @@ header nav button {
   display: block;
 }
 .scene {
-  background:
-    linear-gradient(#02081725, #030c1b15),
-    var(--star-field);
+  background: linear-gradient(#02081725, #030c1b15), var(--star-field);
 }
 .space {
   cursor: grab;
@@ -348,7 +349,7 @@ aside {
 .banner {
   position: relative;
   flex-shrink: 0;
-  height: clamp(96px, 14vh, 150px);
+  height: 90px;
   background-position: center;
   background-size: cover;
   display: flex;
@@ -365,12 +366,6 @@ aside {
 }
 .bodyTitle svg {
   color: #c3d6ea;
-}
-.english {
-  font-size: 0.79rem;
-  color: #b4c9df;
-  letter-spacing: 0.2em;
-  margin-top: 4px;
 }
 .goPlanet {
   position: absolute;
@@ -541,10 +536,6 @@ h3 > span:not(.flag) {
   width: 15px;
   color: #8198b4;
 }
-.asideFoot {
-  padding: 14px 21px 18px;
-  border-top: 1px solid var(--edge);
-}
 .primary {
   width: 100%;
   padding: 12px;
@@ -596,6 +587,53 @@ h3 > span:not(.flag) {
 .return {
   margin-top: 14px;
   color: var(--muted);
+}
+#actions {
+  inset: 60px 16px auto auto;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #101b2b;
+  box-shadow: 0 10px 30px #0008;
+}
+#actions button {
+  width: 100%;
+  justify-content: flex-start;
+  border: none;
+  gap: 10px;
+}
+#actions button:hover,
+#actions button:focus-visible {
+  background: #20364e;
+}
+.foodLife {
+  position: relative;
+  cursor: help;
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 6px 0;
+  text-decoration: underline dotted;
+}
+.foodLife [role='tooltip'] {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: 10px;
+  background: #0b1929;
+  border: 1px solid #46718d;
+  border-radius: 6px;
+  color: #e0ebf6;
+}
+.foodLife:is(:hover, :focus) [role='tooltip'] {
+  display: block;
+}
+.log .events button.event {
+  padding-block: 2px;
+  min-height: 31px;
 }
 .log {
   border-top: 1px solid #28374b;
@@ -762,10 +800,7 @@ h3 > span:not(.flag) {
 }
 @media (max-height: 850px) {
   main {
-    grid-template-rows: 60px minmax(0, 1fr) 164px;
-  }
-  .banner {
-    height: 95px;
+    grid-template-rows: 60px minmax(0, 1fr) 122px;
   }
   .summary {
     padding: 12px 6px;
@@ -778,9 +813,6 @@ h3 > span:not(.flag) {
   }
   .tabs button {
     height: 39px;
-  }
-  .asideFoot {
-    padding: 11px 19px;
   }
   .primary {
     padding: 10px;
@@ -1270,19 +1302,6 @@ main .event {
 .logBar > button:last-child {
   gap: 6px;
   font-size: 0.86rem;
-}
-.interveneButton {
-  width: max-content;
-  margin: 0 0 0 auto;
-  padding: 3px 8px;
-  border-color: transparent;
-  background: none;
-  font-size: 0.86rem;
-  color: #9db1c7;
-}
-.interveneButton svg {
-  width: 15px;
-  height: 15px;
 }
 .factionCard {
   display: grid;
