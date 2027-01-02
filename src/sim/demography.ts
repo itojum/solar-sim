@@ -164,6 +164,10 @@ export function planPopulation(
   d.dailyBirth =
     (b.population * birthRate * (1 + 0.012 * (f.bonuses['指導者'] || 0))) / YEAR
   d.dailyDeath = (b.population * attrition) / YEAR
+  // A death frees an occupied place. Only net additions require spare homes.
+  if (b.kind === 'city' && space < 0.06 && d.dailyBirth > d.dailyDeath) {
+    d.dailyBirth = d.dailyDeath + (d.dailyBirth - d.dailyDeath) * (space / 0.06)
+  }
   d.dailyWar = b.blockade
     ? (b.population * (b.kind === 'city' ? 0.003 : 0.02)) / YEAR
     : 0

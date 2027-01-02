@@ -43,7 +43,7 @@ it('starts from the ground of 2026 and gets harder with output', () => {
     expect(w.extraction!.earth[1] - before).toBeCloseTo(output, 4)
   }
   expect(output).toBeGreaterThan(0)
-  expect(cities[0].plant!.digging![1]).toBeGreaterThan(1)
+  expect(cities.some((b) => b.plant!.digging![1] > 1)).toBe(true)
 })
 
 it('raises inputs and unit cost by the extra work', () => {

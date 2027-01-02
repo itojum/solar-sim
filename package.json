@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "simulate": "node scripts/simulate.mjs",
+    "simulate:millennium": "node scripts/millennium.mjs",
     "cost": "node scripts/cost.mjs",
     "bench": "node scripts/bench.mjs",
     "test:worker": "node scripts/worker.mjs"

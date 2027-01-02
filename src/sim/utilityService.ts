@@ -74,7 +74,7 @@ export function utilityBid(
     !b.population ||
     b.status === 'evacuating' ||
     b.status === 'abandoned' ||
-    b.damage >= 0.65 ||
+    b.damage >= 1 ||
     !f.budget ||
     f.budget.stress ||
     !(f.budget.reserves > 0) ||
