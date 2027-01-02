@@ -15,6 +15,7 @@ import {
   drawEquipment,
 } from './credit'
 import { companyBudget, branchLimit } from './companyCapital'
+import { wholeRights } from './plotRecords'
 import { START_DAY } from './core'
 import { allowed, buyPlots, note, type BranchRight, type Company } from './companies'
 import { products } from './products'
@@ -258,6 +259,7 @@ function industryIndex(live: Company[]) {
 type Investment =
   | { kind: 'stake'; target: Company; price: number }
   | { kind: 'entry'; site: Opportunity; cost: number }
+  | { kind: 'share'; site: Opportunity; units: number }
   | {
       kind: 'extension'
       site: Opportunity
@@ -284,6 +286,8 @@ function reinvest(
   if (!(limit > 0)) return
   let best = 0
   let winner: Investment | undefined
+  let bestShare = 0
+  let share: Investment | undefined
   const canEnter = f.branches.length < branchLimit(f)
   for (const site of sites) {
     const { b, name, item, shop: x, plot: p } = site
@@ -294,11 +298,8 @@ function reinvest(
     let lot: Lot | undefined
     let free: Lot | undefined
     for (const l of p.lots) {
-      if (l.owner === f.id) {
-        lot = l
-        break
-      }
-      if (!free && !l.owner && !l.operating) free = l
+      if (l.owner === f.id) lot = l
+      else if (!free && !l.owner && !l.operating) free = l
     }
     if (lot) {
       let r: BranchRight | undefined
@@ -321,6 +322,24 @@ function reinvest(
         (b.maintenancePaid ?? 1) < 1
       )
         continue
+      // Buy further plots of the same workshop out of cash on hand. At most
+      // doubling the stake keeps growth gradual, and one plot stays cooperative.
+      // A transfer of ownership adds no capacity: it waits for a year without
+      // any other worthwhile investment.
+      if (free) {
+        const plotPrice = p.book * 0.1
+        const more = wholeRights(Math.min(lot.units, free.units - 1, budget / plotPrice))
+        const shareRate =
+          ((0.05 * branchFacts.profit(x)) / plotPrice) *
+          (0.8 + 0.004 * v.expansion) *
+          (b.ownerId === f.country ? 1 : 0.8) *
+          (b.bodyId === w.bases[f.home].bodyId ? 1 : 0.65) *
+          (related ? relatedWeight : 1)
+        if (more > 0 && shareRate > bestShare && shareRate * horizon > 1) {
+          bestShare = shareRate
+          share = { kind: 'share', site, units: more }
+        }
+      }
       // An expansion adds 5% of the original line to this operator alone.
       const increment =
         (extension * lot.result) / (shareOf(p, lot) * (1 + (x.expansion ?? 0)))
@@ -406,13 +425,19 @@ function reinvest(
       winner = { kind: 'stake', target, price }
     }
   }
+  winner ??= share
   if (!winner) return
   if (winner.kind === 'stake') {
     subscribeCompany(w, f, winner.target, winner.price)
     return
   }
-  const { cost, site } = winner
+  const { site } = winner
   const { b, name, shop: x, plot: p } = site
+  if (winner.kind === 'share') {
+    buyPlots(w, f, b, name, winner.units)
+    return
+  }
+  const { cost } = winner
   if (winner.kind === 'entry') {
     if (cost > budget && !drawCompany(w, f, cost - budget, exposure)) return
     buyPlots(w, f, b, name, 1)

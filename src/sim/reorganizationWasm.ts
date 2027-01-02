@@ -2,7 +2,7 @@ import type { liveWorld } from '../wasm/live'
 import { allowed, spinOff, type Company } from './companies'
 import { splitCompany } from './companyDivision'
 import { transferCompany } from './succession'
-import { founder } from './entry'
+import { founder, foundingShare, smallestScale, typicalSales } from './entry'
 import { investable } from './investmentCash'
 import { availableCash } from './branchCash'
 import { shareOf } from './plots'
@@ -152,6 +152,13 @@ export function annualReview(
     const c = w.factions[id]
     rows.push(c.accounts?.gdp ?? 0, +represented.has(id), +!!c.mergedInto)
   }
+  const typical = typicalSales(live, w.day),
+    scales = new Map<Base, number>()
+  let market = 0
+  for (const id of countries)
+    if (!w.factions[id].mergedInto)
+      market += Math.max(0, w.factions[id].accounts?.gdp ?? 0)
+  const monthly = (market * 30) / 365.2425
   for (const b of Object.values(w.bases)) {
     const id = ids.get(b.ownerId)
     if (
@@ -162,6 +169,9 @@ export function annualReview(
       b.status === 'evacuating'
     )
       continue
+    const local = ((w.factions[b.ownerId].accounts?.gdp ?? 0) * 30) / 365.2425
+    const scale = Math.max(typical, smallestScale(monthly, local))
+    scales.set(b, scale)
     const at = rows.length,
       names: string[] = []
     rows.push(id, b.population, counts[b.id] ?? 0, 0, -1)
@@ -200,6 +210,7 @@ export function annualReview(
         years[0] ?? 0,
         years[1] ?? 0,
         years[2] ?? 0,
+        foundingShare(l, scale),
       )
     }
     rows[at + 3] = names.length
@@ -210,8 +221,10 @@ export function annualReview(
     // Founding calls the rights ledger, which reuses the review buffer.
     const chosen = sites.map(({ names, at }) => names[result[at + 4]])
     sites.forEach(({ b }, i) => {
-      if (chosen[i] !== undefined && spinOff(w, b, chosen[i], 2))
-        occupied.add(b.id)
+      const name = chosen[i]
+      if (name === undefined) return
+      const units = foundingShare(founder(b.plots![name])!, scales.get(b)!)
+      if (spinOff(w, b, name, units)) occupied.add(b.id)
     })
   }
   divideBusinesses(api, w, live, counts, occupied)

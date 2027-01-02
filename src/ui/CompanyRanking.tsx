@@ -1,3 +1,4 @@
+import { plotsText } from '../sim/plotRecords'
 import { useMemo, useState } from 'react'
 import type { World } from '../sim/types'
 import { companyRows } from '../sim/companyReports'
@@ -184,7 +185,7 @@ function Profile({ w, row, back }: { w: World; row: Row; back: () => void }) {
           l = b?.plots?.[r.name]?.lots.find((v) => v.owner === f.id)
         return (
           <p key={r.base + '/' + r.name}>
-            {b?.name ?? r.base}・{r.name}　{l?.units ?? 0}区画{' '}
+            {b?.name ?? r.base}・{r.name}　{plotsText(l?.units ?? 0)}{' '}
             {l?.stopped ? '停止中' : ''}
           </p>
         )

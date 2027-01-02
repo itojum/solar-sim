@@ -1,8 +1,16 @@
 import { step } from '../src/sim/index'
-import { headquartersLimit } from '../src/sim/companyDivision'
 import { START_DAY } from '../src/sim/core'
 import { availableCash } from '../src/sim/branchCash'
-import { entryYield, founder, sustainedSales } from '../src/sim/entry'
+import {
+  entryYield,
+  founder,
+  foundingReserve,
+  foundingShare,
+  smallestScale,
+  sustainedSales,
+  typicalSales,
+} from '../src/sim/entry'
+import { foundingUnits } from '../src/sim/plotRecords'
 import { investable } from '../src/sim/investmentCash'
 import { upgradeResearchSave } from '../src/sim/researchSave'
 import { layOutWorld } from '../src/sim/shapes'
@@ -15,17 +23,21 @@ function salesFloor(w: World) {
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
   const monthly = (market * 30) / 365.2425
-  return (owner: string, count: number) => {
-    const local = ((w.factions[owner]?.accounts?.gdp ?? 0) * 30) / 365.2425
+  const country = (owner: string) =>
+    ((w.factions[owner]?.accounts?.gdp ?? 0) * 30) / 365.2425
+  const smallest = (owner: string) => smallestScale(monthly, country(owner))
+  const floor = (owner: string, count: number) => {
+    const local = country(owner)
     return Math.min(
       monthly * (count ? 0.006 : 0.003),
       local > 0 ? local * (count ? 0.02 : 0.01) : Infinity,
     )
   }
+  return { floor, smallest }
 }
 
 // The first condition of the annual review that a large facility fails.
-function obstacle(w: World, b: Base, name: string, minimum: number, full: boolean) {
+function obstacle(w: World, b: Base, name: string, minimum: number, scale: number) {
   const p = b.plots![name],
     x = b.businesses?.[name]
   if (!x) return '事業所なし'
@@ -35,15 +47,15 @@ function obstacle(w: World, b: Base, name: string, minimum: number, full: boolea
   if (!l) return '組合の区画なし・停止'
   if ((p.track?.years.length ?? 0) < 2) return '実績2年未満'
   if (!sustainedSales(p, minimum)) return '過去の売上不足'
-  const cost = p.book * 0.3
+  const cost = p.book * (foundingUnits(foundingShare(l, scale)) / 10)
   if (!(cost > 0)) return '簿価なし'
   const reserves = p.lots.length > 1 ? l.employer!.reserves : x.reserves
   const payroll = (p.lots.length > 1 ? l.employer!.payroll : x.payroll) ?? 0
-  if (reserves < cost + 6 * payroll) return '給与6期分の余力不足'
+  if (reserves < cost + foundingReserve * payroll) return '給与の余力不足'
   if (investable(x) < cost || (p.lots.length > 1 && availableCash(x, l, p) < cost))
     return '出資できる現金不足'
-  if (!(entryYield(b, name, w.day) > 1 / 60)) return '60期で回収不可'
-  return full ? '本社数の上限' : '拠点で年1社の順番待ち'
+  if (!(entryYield(b, name, w.day, scale) > 1 / 60)) return '60期で回収不可'
+  return '拠点で年1社の順番待ち'
 }
 
 export function audit(save: Save, days: number) {
@@ -53,7 +65,6 @@ export function audit(save: Save, days: number) {
   const known = new Set(Object.keys(w.companies ?? {}))
   // First annual review at which a facility met each condition.
   const large = new Map<string, number>()
-  const capped = new Map<string, number>()
   const queued = new Map<string, number>()
   const delays = new Map<string, Record<string, number>>()
   const totals: Record<string, number> = {}
@@ -96,24 +107,24 @@ export function audit(save: Save, days: number) {
         split: !!c.parentCompany,
         population: Math.round(w.bases[c.home].population),
         large: since(large),
-        capped: since(capped),
         queued: since(queued),
         delays: delays.get(key) ?? {},
       })
     }
-    const floor = salesFloor(w)
+    const { floor, smallest } = salesFloor(w)
+    const typical = typicalSales(live(), w.day)
     for (const b of Object.values(w.bases)) {
       const count = before[b.id] ?? 0
       const minimum = floor(b.ownerId, count)
+      const scale = Math.max(typical, smallest(b.ownerId))
       for (const name in b.plots) {
         const key = b.id + '|' + name
         const p = b.plots[name]
         const big = p.last === w.day && p.lots[0]?.sales >= minimum
         const ready =
-          big && sustainedSales(p, minimum) && entryYield(b, name, w.day) > 1 / 60
-        const full = count >= headquartersLimit(b)
+          big && sustainedSales(p, minimum) && entryYield(b, name, w.day, scale) > 1 / 60
         if (big && p.lots.every((l) => !l.owner)) {
-          const why = obstacle(w, b, name, minimum, full)
+          const why = obstacle(w, b, name, minimum, scale)
           const row = delays.get(key) ?? {}
           row[why] = (row[why] ?? 0) + 1
           delays.set(key, row)
@@ -121,8 +132,7 @@ export function audit(save: Save, days: number) {
         } else if (!big) delays.delete(key)
         for (const [map, on] of [
           [large, big],
-          [capped, ready && full],
-          [queued, ready && !full],
+          [queued, ready],
         ] as const)
           if (!on) map.delete(key)
           else if (!map.has(key)) map.set(key, w.day)

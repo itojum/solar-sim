@@ -34,9 +34,17 @@ pub fn capacity(lots: []Lot, installed: f64) f64 {
     return live / 10;
 }
 
+// Same grid as rightsPerPlot in plotRecords.ts.
+pub const rights_per_plot = 1024;
+pub fn whole(units: f64) f64 {
+    return @floor(units * rights_per_plot) / rights_per_plot;
+}
+pub fn founding(units: f64) f64 {
+    return units + @min(1, units / 2);
+}
 pub fn transfer(lots: []Lot, owner: f64, units: f64) bool {
     const seller = find(lots, coop) orelse return false;
-    if (seller.operating != 0 or !(seller.units > units and units >= 1 and @floor(units) == units)) return false;
+    if (seller.operating != 0 or !(seller.units > units and units > 0 and whole(units) == units)) return false;
     const buyer = find(lots, owner) orelse find(lots, empty) orelse return false;
     seller.units -= units;
     buyer.owner = owner;
@@ -91,11 +99,11 @@ pub fn buy(data: []f64) bool {
     const seller = find(lots, coop) orelse return true;
     const spin = p.spin != 0;
     if (spin) {
-        const capital = p.book * ((p.units + 1) / 10);
+        const capital = p.book * (founding(p.units) / 10);
         if (p.streak < 12 or !(capital > 0 and p.shop.available() >= capital and p.profit * 60 > capital)) return true;
         if (lots.len > 2) {
             const available = if (std.math.isNan(seller.reserve)) @max(0, p.shop.available() - p.bridge) else @min(p.shop.liquid(p.bridge), p.staff.available());
-            if (p.units != 2 or available < capital) return true;
+            if (p.units > 2 or available < capital) return true;
         }
         p.cash = capital;
         p.capital = capital;

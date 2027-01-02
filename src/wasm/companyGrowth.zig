@@ -222,9 +222,12 @@ const Bid = struct {
 };
 // Re-evaluate the currently exposed inventory and operating share. Earlier
 // winners have already consumed building materials and local credit.
-fn extensionBid(p: *const Plot, b: *const Site, l: *const Lot, extension: f64, horizon: f64) ?Bid {
+fn steady(p: *const Plot, b: *const Site, l: *const Lot) bool {
     const arrears = if (std.math.isNan(l.arrears)) p.arrears else l.arrears;
-    if (l.eligible == 0 or l.operating != 0 or l.stopped != 0 or l.result <= 0 or arrears != 0 or p.subsidy != 0 or b.damage > 0.1 or b.maintenance < 1) return null;
+    return l.eligible != 0 and l.operating == 0 and l.stopped == 0 and l.result > 0 and arrears == 0 and p.subsidy == 0 and b.damage <= 0.1 and b.maintenance >= 1;
+}
+fn extensionBid(p: *const Plot, b: *const Site, l: *const Lot, extension: f64, horizon: f64) ?Bid {
+    if (!steady(p, b, l)) return null;
     const share = if (p.active == 0) 0 else (if (std.math.isNan(l.weight)) l.units else l.weight) / (10 * p.active);
     var gain = extension * l.result / (share * (1 + p.expansion));
     var units: f64 = 0;
@@ -262,6 +265,8 @@ fn invest(d: Ledger, i: usize) bool {
     if (!(limit > 0)) return true;
     const max_branches = 3 + @floor(2 * @log2(1 + @max(0, f.invested + f.cash - f.debt) / @max(1e-9, f.capital)));
     var best = Bid{};
+    // A transfer of ownership adds no capacity, so it is the last resort.
+    var share = Bid{};
     for (d.plots, 0..) |*p, j| {
         const related = p.name != f.name;
         const b = &d.sites[idx(p.site)];
@@ -274,6 +279,14 @@ fn invest(d: Ledger, i: usize) bool {
         const lots = d.ownership(p);
         const weight = if (related) related_weight else 1;
         if (rights.find(lots, num(i))) |l| {
+            // Further plots of the same workshop, out of cash on hand.
+            if (steady(p, b, l)) if (rights.find(lots, rights.coop)) |seller| if (seller.operating == 0) {
+                const price = p.book * 0.1;
+                const more = rights.whole(@min(l.units, seller.units - 1, budget / price));
+                const rate = 0.05 * p.profit / price * (0.8 + 0.004 * f.values[0]) * @as(f64, if (b.country == f.country) 1 else 0.8) * @as(f64, if (b.body == home.body) 1 else 0.65) * weight;
+                if (more > 0 and rate > share.rate and rate * horizon > 1)
+                    share = .{ .kind = 4, .index = j, .units = more, .rate = rate };
+            };
             var bid = extensionBid(p, b, l, d.extension, horizon) orelse continue;
             const bank = idx(b.country);
             bid.borrow = @max(0, bid.cost - budget);
@@ -300,6 +313,7 @@ fn invest(d: Ledger, i: usize) bool {
         if (price <= budget and gain > best.rate and gain * 120 > 1 and d.allowed(country, &d.sites[idx(t.home)]))
             best = .{ .kind = 3, .index = j, .cost = price, .rate = gain };
     }
+    if (best.kind == 0) best = share;
     if (best.kind == 0) return true;
     if (best.kind == 3) {
         const target = &d.firms[best.index];
@@ -323,9 +337,13 @@ fn invest(d: Ledger, i: usize) bool {
                 f.drawn += best.borrow;
             } else f.repayment = best.borrow / 16 + best.borrow * bank.rate * d.quarter;
         }
-        if (best.kind == 1) {
-            const price = p.book / 10;
-            if (!rights.transfer(lots, num(i), 1)) return false;
+        if (best.kind == 1 or best.kind == 4) {
+            const units: f64 = if (best.kind == 4) best.units else 1;
+            const price = p.book * units / 10;
+            if (f.cash < price) return true;
+            if (!rights.transfer(lots, num(i), units)) return false;
+            // No loan is drawn here, so the repayment column reports the plots.
+            if (best.kind == 4) f.repayment = units;
             f.cash -= price;
             f.invested += price;
             f.purchases += 1;

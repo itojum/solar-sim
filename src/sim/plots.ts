@@ -2,13 +2,14 @@ import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { workingWeight } from './operatorMode'
-import { newLot, cooperative } from './plotRecords'
+import { newLot, cooperative, tradable } from './plotRecords'
 export { cooperative } from './plotRecords'
 import { trackEntry } from './entry'
 import { factoryItems, firstPlant, facilityName } from './factories'
 import type { Base, Business, World } from './types'
 
-// Ten equal rights on an existing workshop, compressed by operator.
+// Ten equal plots on an existing workshop, compressed by operator. An operator
+// may hold a fraction of a plot.
 // Empty owner denotes the local cooperative. No duplicate physical stock.
 export type Lot = {
   operating?: { lender: string; balance: number; missed: number }
@@ -43,8 +44,7 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
   const seller = p.lots.find((x) => x.owner === from)
   if (
     !seller ||
-    !Number.isSafeInteger(units) ||
-    units <= 0 ||
+    !tradable(units) ||
     units > seller.units ||
     from === to ||
     (!from && (p.pledged > 0 || seller.operating))

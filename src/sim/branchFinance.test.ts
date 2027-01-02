@@ -80,11 +80,13 @@ it('finances one expansion at the outlet and assigns its additional output only 
   expect(p.lots[1].equipment!.lines).toBeCloseTo(x.expansion!)
   expect(p.lots[1].equipment!.value).toBeLessThan(29)
 })
-it('does not lend or consume material when the physical order cannot clear', () => {
-  const { w, f, r, plant, bank } = fixture()
+it('does not lend or consume material when the physical order cannot clear, and buys plots for cash instead', () => {
+  const { w, f, r, p, plant, bank } = fixture()
   plant.stock[material] = 18
   growCompanies(w, [f])
-  expect(f.cash).toBe(30)
+  // The existing plots change hands. No capacity is added and no loan is drawn.
+  expect(f.cash).toBe(10)
+  expect(p.lots.map((l) => l.units)).toEqual([3, 5, 2])
   expect(bank.loans).toBe(0)
   expect(r.finance).toBeUndefined()
   expect(plant.stock[material]).toBe(18)

@@ -16,7 +16,7 @@ import { YEAR } from './core'
 import { installed } from './industry'
 import { extension } from './basicCatalog'
 import { material } from './materialId'
-import { newLot } from './plotRecords'
+import { newLot, plotsText } from './plotRecords'
 import { blankLot, lotWidth, postLot, writeLot } from './companyRightsWasm'
 import type { Service } from './services'
 
@@ -70,7 +70,7 @@ export function investCompanies(
       const coop = p.lots.find((l) => !l.owner)
       const count =
         p.lots.length +
-        Math.min(firms.length, Math.max(0, (coop?.units ?? 0) - 1))
+        Math.min(firms.length, Math.max(0, Math.ceil((coop?.units ?? 0) - 1)))
       plots.push({ b, p, x, name, first: slots, count })
       slots += count
     }
@@ -416,7 +416,12 @@ export function investCompanies(
         f.drawn = data[k + 14]
       }
     }
-    if (action === 1) {
+    if (action === 4) {
+      f.purchases = data[k + 90]
+      f.branches.find((t) => t.base === b.id && t.name === name)!.cost += price
+      // Purchases carry no loan, so the repayment column holds the plots.
+      note(w, f, b, name + 'の' + plotsText(data[k + 89]) + 'を取得')
+    } else if (action === 1) {
       f.purchases = data[k + 90]
       f.branches.push({ base: b.id, name, cost: price, losses: 0 })
       note(w, f, b, name + 'の1区画を取得')

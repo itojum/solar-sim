@@ -4,7 +4,7 @@ import type { Company, BranchRight } from './companies'
 import { allowed, note } from './companies'
 import type { Bank } from './credit'
 import type { Lot, Workshop } from './plots'
-import { newLot } from './plotRecords'
+import { newLot, plotsText, tradable } from './plotRecords'
 import { numericRow } from './numericRows'
 import { founder } from './entry'
 import { valuesOf } from './companyValues'
@@ -79,7 +79,7 @@ export function purchase(
 ) {
   const p = b.plots?.[name],
     x = b.businesses?.[name]
-  if (!p || !x || p.last !== w.day || p.pledged || !Number.isSafeInteger(units))
+  if (!p || !x || p.last !== w.day || p.pledged || !tradable(units))
     return
   if (!firm && (!founder(p) || !w.factions[b.ownerId]?.budget)) return
   const f: Company = firm ?? {
@@ -135,7 +135,7 @@ export function purchase(
     valuesOf(w.seed, f)
     registerIdentity(w, f)
   }
-  note(w, f, b, name + 'の' + units + '区画を取得')
+  note(w, f, b, name + 'の' + plotsText(units) + 'を取得')
   if (!firm) {
     p.track = undefined
     ;(w.companies ??= {})[f.id] = f
