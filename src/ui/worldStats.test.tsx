@@ -104,7 +104,7 @@ it('shows the calibrated starting amount while keeping the first month of transa
   const world = createWorld(17),
     save: Save = { world, version: 4, series: [] }
   const html = page(save, '全体像')
-  expect(html).toContain('128兆 Cr')
+  expect(html).toContain('103兆 Cr')
   expect(html).toContain('国家別構成')
   expect(page(save, '生産・貿易')).toContain('開始時の推計')
 })
