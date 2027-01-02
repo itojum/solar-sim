@@ -626,7 +626,7 @@ function produce(w: World, rehearsal: boolean, opened: boolean) {
     accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
     // Keep the calibrated opening accounts independent of the playable calendar.
     if (rehearsal) recruit(b, automation, w.companies)
-    else settleEmployment(b, automation, w.companies, w.day, region)
+    else settleEmployment(b, automation, w.companies, w.day, region, owner.priceTerms?.index)
   }
   for (const sites of areas) {
     const d = sites.length > 1 ? openDistrict(sites, w) : undefined
