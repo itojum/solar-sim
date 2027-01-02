@@ -31,3 +31,16 @@ export function emergencyReasons(b: Base, day: number) {
     ((b.cycles?.oxygenCoverage ?? 1) < 0.95 ? 32 : 0)
   )
 }
+
+// A district shares one plan. The oldest surviving serial sets its quarter,
+// independent of the order in which the sites were collected.
+export function reviewProduction(sites: Base[], day: number) {
+  let lead = sites[0]
+  if (sites.length === 1 && lead.economyTier !== 'city') return true
+  for (const b of sites) {
+    const reasons = b.labor?.settledDay === day ? b.labor.emergencyReasons : undefined
+    if (b.criticalMonths || (reasons ?? emergencyReasons(b, day))) return true
+    if (Number(b.id.slice(1)) < Number(lead.id.slice(1))) lead = b
+  }
+  return onDuty(lead, day, 3)
+}

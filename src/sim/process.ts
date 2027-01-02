@@ -92,7 +92,7 @@ export function replacementDesk() {
     offered = 0
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
-  function order(b: Base, lines: number, reference = Infinity, f?: Faction, equipmentLimit?: number) {
+  function order(b: Base, lines: number, reference = Infinity, f?: Faction, equipmentLimit?: number, review = true) {
     const p = b.plant
     let buyerCount = 0
     let ownerCount = 0
@@ -148,7 +148,8 @@ export function replacementDesk() {
     for (const { name, shop: x } of workplaces(b.businesses)) {
       const id = plans?.ids[name]
       const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
-      if (x.state !== '閉鎖' && !x.arrears && x.reserves > payroll) {
+      const units = id === undefined ? x.robots?.units : plans!.columns.robotUnits[id]
+      if ((review || units) && x.state !== '閉鎖' && !x.arrears && x.reserves > payroll) {
         const wanted = id === undefined
           ? robotOrder(b, name, x)
           : plans!.robotOrder(id, name, methodAutomation(b, name, 1))

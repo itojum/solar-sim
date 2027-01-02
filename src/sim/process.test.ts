@@ -135,6 +135,9 @@ it('sells robots for unfilled posts at a price the firm can earn back, and only 
     reserves: 1e7,
   })
   p.price[26] = 60
+  desk.order(b, 100, 34, undefined, undefined, false)
+  expect(desk.budget[26]).toBe(0)
+  expect(desk.waiting().units).toBe(0)
   desk.order(b, 100, 34)
   const wanted = desk.budget[26]
   expect(wanted).toBeCloseTo(500)
@@ -145,7 +148,7 @@ it('sells robots for unfilled posts at a price the firm can earn back, and only 
   expect(x.reserves).toBeCloseTo(1e7 - 12000)
   // Four years of five wages is 72. Above it the firm waits and says so.
   p.price[26] = 80
-  desk.order(b, 100, 34)
+  desk.order(b, 100, 34, undefined, undefined, false)
   expect(desk.budget[26]).toBe(0)
   expect(desk.waiting().units).toBeGreaterThan(0)
   expect(desk.waiting().worth).toBeCloseTo(72)

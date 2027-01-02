@@ -272,6 +272,20 @@ it('quotes pilot inputs for missing local electronics without stacking export lo
       expect(plant.pilotOrder?.inputs.map(([i]) => i)).toEqual([21, 9, 18])
     return plant.forecast![18]
   }
+  const site = structuredClone(b)
+  const plant = site.plant!
+  plant.price[24] = 100
+  const betweenReviews = () =>
+    manufacture(site, f, plant, false, 0, undefined, 0, undefined, undefined, false)
+  betweenReviews()
+  expect(plant.pilotOrder).toBeUndefined()
+  expect(plant.forecast![18]).toBe(0)
+  manufacture(site, f, plant, false)
+  expect(plant.pilotOrder?.product).toBe(24)
+  plant.pilotOrder!.since = 123
+  betweenReviews()
+  expect(plant.pilotOrder?.since).toBe(123)
+
   const local = resin(100)
   expect(local).toBeGreaterThan(0)
   expect(resin(1)).toBe(0)

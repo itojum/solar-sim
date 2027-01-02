@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { createWorld, START_DAY } from './index'
-import { onDuty, reviewCycle, reviewNow } from './rotation'
+import { onDuty, reviewCycle, reviewNow, reviewProduction } from './rotation'
 import { renewShifts } from './labor'
 
 it('rotates ordinary reviews with a maximum wait of six periods', () => {
@@ -54,4 +54,21 @@ it('pays current employees only and clears last period flows on renewal', () => 
     shops.reduce((sum, s) => sum + (s.workers ?? 0) * (s.wage ?? 0), 0),
   )
   expect(l.incomeTax).toBe(l.payroll * 0.11)
+})
+
+it('shares one quarterly review and responds to emergencies at any port', () => {
+  const day = START_DAY + 720
+  const b = createWorld(2026).bases.b0
+  b.economyTier = 'city'
+  b.founded = START_DAY
+  b.criticalMonths = 0
+  const other = { ...b, id: 'b4' }
+  for (const sites of [[b], [b, other], [other, b]]) {
+    expect([0, 30, 60, 90].map(t => reviewProduction(sites, day + t)))
+      .toEqual([true, false, false, true])
+  }
+  other.blockade = 'f1'
+  expect(reviewProduction([b, other], day + 30)).toBe(true)
+  b.economyTier = 'outpost'
+  expect(reviewProduction([b], day + 30)).toBe(true)
 })

@@ -1,3 +1,4 @@
+import { reviewProduction } from './rotation'
 import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
 import { productionFinance, closeProductionFinance } from './productionFinance'
@@ -740,6 +741,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       extra,
       monthly ? batches.length : undefined,
       equipmentLimits?.get(sites[sites.length - 1]),
+      rehearsal || reviewProduction(sites, w.day),
     )
     if (prepared) batches.push(prepared)
     else finishArea(sites, market, d)

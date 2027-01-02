@@ -582,6 +582,12 @@ const buildRecipes = buildMethods.map((m) =>
   })),
 )
 // Change over only for a clear saving, since moulds and presses are replaced.
+function missingMaterial(b: Base, p: Plant) {
+  for (const [i] of buildMethods[b.buildMethod ?? 0].recipe)
+    if (!p.stock[i] && !p.made[i]) return true
+  return false
+}
+
 function chooseBuildMethod(b: Base, f: Faction) {
   const p = b.plant!
   const level = methodTech(b, '建材工場', f).terraform
@@ -833,6 +839,10 @@ export function normalizeOre(d: District, i: number) {
 }
 const exportPilot = new Float64Array(40)
 
+function hasPilot(site: Base) {
+  return !!site.plant?.pilotOrder
+}
+
 // After operating lines have reported their needs, quote one possible new
 // workshop per missing intermediate. Recipes point to lower product IDs, so
 // ascending order never cascades a tentative purchase into another pilot.
@@ -925,6 +935,7 @@ function forecast(
   reconstruction = 0,
   book?: Book,
   equipmentLimit?: number,
+  review = true,
 ) {
   // The batch retains these exact rows until settlement. The synchronous
   // path alone shares one scratch catalog across markets.
@@ -933,11 +944,11 @@ function forecast(
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
-  desk.order(b, lines, products[26].price, init ? undefined : f, equipmentLimit)
+  desk.order(b, lines, products[26].price, init ? undefined : f, equipmentLimit, review)
   const works = init
     ? 0
     : (district?.worksTotal ?? materialOrders(b) + reconstruction)
-  if (!init) chooseBuildMethod(b, f)
+  if (!init && (review || missingMaterial(b, p))) chooseBuildMethod(b, f)
   // Rebuild from installed sites, then screen in recipe order. A new
   // technology or a reopened business can change eligibility each month.
   installedLines.fill(0)
@@ -982,7 +993,11 @@ function forecast(
     if (i >= 15 && prepare) {
       const level = line.gear?.levels.automation ?? 1
       if (i === 24 && enabled[i] && !init && b.kind === 'colony') {
-        chooseBoard(b, p, level, line.gear?.levels.navigation ?? 1, district)
+        const navigation = line.gear?.levels.navigation ?? 1
+        const unavailable = p.glassBoards
+          ? navigation < 3 || !p.stock[17]
+          : !p.stock[18] && !p.made[18]
+        if (review || unavailable) chooseBoard(b, p, level, navigation, district)
       }
       line.recipe =
         i === 24 && p.glassBoards
@@ -1101,7 +1116,12 @@ function forecast(
     }
   }
   requirements(wanted, running, catalog)
-  if (!init && b.kind === 'colony') localPilots(b, f, district)
+  if (!init && b.kind === 'colony') {
+    // District markets are scratch objects. Check the ports for live pilot orders.
+    if (review || (district ? district.sites.some(hasPilot) : p.pilotOrder))
+      localPilots(b, f, district)
+    else p.pilotOrder = undefined
+  }
   commitments.fill(0)
   const inquiries = init ? undefined : p.inquiries
   if (b.supplyOrders || inquiries) {
@@ -1187,6 +1207,7 @@ export function manufacture(
   reconstruction = 0,
   batchIndex?: number,
   equipmentLimit?: number,
+  review = true,
 ): Prepared | undefined {
   const available = (p.available ??= numericRow(products.length))
   if (b.status === 'abandoned') {
@@ -1224,7 +1245,7 @@ export function manufacture(
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   const priorGlass = !!p.glassBoards
   const batch = !init && engine ? prepareMarket(b) : undefined
-  forecast(b, f, lines, init, region, district, reconstruction, batch, equipmentLimit)
+  forecast(b, f, lines, init, region, district, reconstruction, batch, equipmentLimit, review)
   const estimates = (p.forecast ??= numericRow(products.length))
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && engine) {
