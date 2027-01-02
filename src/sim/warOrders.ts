@@ -8,6 +8,7 @@ type Participant = {
   joined: number
   reason: string
   settled?: number
+  engaged?: number
 }
 type Front = {
   attacker: string
@@ -159,6 +160,20 @@ export function attachDeployment(
 
 export function restoreCampaigns(w: World) {
   const ships = new Set<string>()
+  // A lost ship stays on its home fleet's ledger until the next closing.
+  // A return flight has no combat assignment but is still reserved.
+  const missions = new Set<string>()
+  for (const f of Object.values(w.factions))
+    for (const h of f.fleet?.hulls ?? []) {
+      if (!h.mission) continue
+      const s = w.ships[h.mission]
+      if (
+        missions.has(h.mission) ||
+        (s && (s.kind !== 'warship' || s.ownerId !== f.id))
+      )
+        throw Error('常備艦の二重予約または所属の不一致')
+      missions.add(h.mission)
+    }
   const ids = new Set<string>()
   for (const war of w.wars) {
     const c = (war.campaign ??= openCampaign(w, war))
@@ -220,28 +235,30 @@ export function restoreCampaigns(w: World) {
   }
 }
 
+export function opposed(war: War, a: string, b: string) {
+  const c = war.campaign
+  if (!c)
+    return (
+      (a === war.attacker && b === war.defender) ||
+      (b === war.attacker && a === war.defender)
+    )
+  const first = c.participants.find(
+    (p) => p.country === a && p.settled === undefined,
+  )
+  const second = c.participants.find(
+    (p) => p.country === b && p.settled === undefined,
+  )
+  return !!first && !!second && first.side !== second.side
+}
+
 // Commercial restrictions of a local campaign apply to the associated body.
 // A direct port blockade remains binding even for neutral cargo.
 export function hostileOn(w: World, a: string, b: string, body: string) {
   if (a === b) return false
   for (const war of w.wars) {
-    const c = war.campaign
-    if (!c) {
-      if (
-        (a === war.attacker && b === war.defender) ||
-        (b === war.attacker && a === war.defender)
-      )
-        return true
+    if (war.campaign && !war.campaign.fronts.some((f) => f.body === body))
       continue
-    }
-    if (!c.fronts.some((f) => f.body === body)) continue
-    const first = c.participants.find(
-      (p) => p.country === a && p.settled === undefined,
-    )
-    const second = c.participants.find(
-      (p) => p.country === b && p.settled === undefined,
-    )
-    if (first && second && first.side !== second.side) return true
+    if (opposed(war, a, b)) return true
   }
   return false
 }

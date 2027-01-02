@@ -20,6 +20,8 @@ import { layOutWorld } from './shapes'
 function scenario() {
   const w = coldWorld(2026)
   w.scenario = 'countries'
+  for (const f of Object.values(w.factions))
+    f.budget = { reserves: 1e10, balance: 0 } as NonNullable<typeof f.budget>
   w.factions.f0.countryId = 'jp'
   w.factions.f1.countryId = 'vn'
   w.factions.f2.countryId = 'au'

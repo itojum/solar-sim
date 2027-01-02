@@ -3,12 +3,11 @@ import { localFaction } from './localTech'
 import { canDeploy, canBase } from './armControl'
 import type { Ship } from './types'
 import type { Route } from '../orbit'
-import { baseIndex } from './baseIndex'
 import { slipTonnes } from './industry'
 import { YEAR, empty, resources } from './core'
 import { forces } from './occupationCatalog'
 import { commission, readyDay } from './missionYard'
-import { quoteStores } from './national'
+import { fleetCash, payFleet, quoteStores } from './national'
 import { costForLeg, combine } from './shipCosts'
 import { missionPrice } from './yardBusiness'
 import { yardCapacity } from './shipyard'
@@ -91,16 +90,6 @@ function availableCrew(f: Faction, port: Base) {
   return free
 }
 
-// Outstanding public orders still sit in reserves pending delivery.
-function freeCash(w: World, f: Faction) {
-  let free = f.budget!.reserves
-  for (const b of baseIndex(w).byOwner.get(f.id) ?? []) {
-    const warrant = b.plant?.warrant
-    if (warrant?.owner === f.id) free -= warrant.arms + warrant.works
-  }
-  return free
-}
-
 // Fixed demand supplied by the defence planner. No target ship count.
 export function orderWarship(w: World, port: Base, strength: number) {
   const f = w.factions[port.ownerId]
@@ -153,7 +142,7 @@ export function orderWarship(w: World, port: Base, strength: number) {
         periods[i] -= h.estimate * (h.state === '予備役' ? 0.1 : 1)
   }
   const reason = fleetConstraint(
-    freeCash(w, f),
+    fleetCash(w, f),
     quote.bill,
     periods,
     monthly.bill,
@@ -187,7 +176,7 @@ export function maintainFleet(w: World, f: Faction) {
   const fleet = f.fleet
   if (w.scenario !== 'countries' || !fleet || !f.budget) return
   if (!fleet.hulls.length) return
-  let cash = freeCash(w, f)
+  let cash = fleetCash(w, f)
   let retained = 0
   const seats = new Map<string, number>()
   for (const h of fleet.hulls) {
@@ -279,11 +268,7 @@ export function dispatchStanding(
     )
     for (const r of resources)
       goods[r] = Math.max(0, goods[r] + (h.upkeep[r] * (wait - overlap)) / 30)
-    const quote = quoteStores(w, f.id, goods, 0, 0, [], port, true)
-    if (!quote || quote.bill > freeCash(w, f)) continue
-    quote.take()
-    f.budget.reserves -= quote.bill
-    fleet.bill += quote.bill
+    if (!payFleet(w, f, port, goods)) continue
     const ship = launch(w, 'warship', f, port, route, target.id, goods)
     ship.strength = h.strength
     ship.purpose = cause

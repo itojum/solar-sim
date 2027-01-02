@@ -5,7 +5,7 @@ import { empty, resources } from './core'
 import { takeStock } from './building'
 import { rations } from './materialId'
 import { pantry } from './spoilage'
-import type { Goods, Base, Resource, World } from './types'
+import type { Goods, Base, Resource, Faction, World } from './types'
 
 // Ownership is read at transaction time, so independence transfers inventory
 // immediately. Ships and blockaded depots are excluded from project spending.
@@ -198,4 +198,42 @@ export function quoteStores(
 // Check permission at dispatch and arrival. A destination can change hands in transit.
 export function canTrade(w: World, a: string, b: string) {
   return marketAccess(w, a, b) !== '全面禁輸'
+}
+
+// Outstanding public orders still sit in reserves pending delivery.
+export function fleetCash(w: World, f: Faction) {
+  let free = f.budget!.reserves
+  for (const b of baseIndex(w).byOwner.get(f.id) ?? []) {
+    const warrant = b.plant?.warrant
+    if (warrant?.owner === f.id) free -= warrant.arms + warrant.works
+  }
+  return free
+}
+
+// The yard bills the hull including its metal. The remaining stores are
+// valued at the prices of the depots that actually supplied them.
+export function payFleet(
+  w: World,
+  f: Faction,
+  port: Base,
+  goods: Goods,
+  yardPrice = 0,
+) {
+  if (!f.budget) return false
+  const quote = quoteStores(
+    w,
+    f.id,
+    goods,
+    yardPrice ? goods.metal : 0,
+    yardPrice,
+    [],
+    port,
+    true,
+  )
+  if (!quote || quote.bill > fleetCash(w, f)) return false
+  quote.take()
+  f.budget.reserves -= quote.bill
+  const fleet = (f.fleet ??= { hulls: [], retired: 0, bill: 0 })
+  fleet.bill += quote.bill
+  return true
 }

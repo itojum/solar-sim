@@ -9,7 +9,7 @@ import { environments } from '../data/environments'
 import type { Route } from '../orbit'
 import { empty, resources } from './core'
 import type { Base, TechSource, Goods, Ship, World } from './types'
-import { spendNational } from './national'
+import { payFleet, spendNational } from './national'
 
 type Manifest = {
   hullMass?: number
@@ -209,7 +209,11 @@ export function fundReturn(
   if (unpaid) {
     const depot =
       home.ownerId === f.id && !home.blockade ? home : w.bases[f.capitalId]
-    if (!spendNational(w, f.id, extra, depot)) return false
+    const funded =
+      w.scenario === 'countries' && s.kind === 'warship'
+        ? payFleet(w, f, depot, extra)
+        : spendNational(w, f.id, extra, depot)
+    if (!funded) return false
     s.returnCost = combine(paid, extra)
     s.cost = combine(s.cost ?? empty(), extra)
   }

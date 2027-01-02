@@ -1,6 +1,6 @@
 import { transferCommitments } from './successionContracts'
 import { dispatchStanding } from './standingFleet'
-import { canDeploy } from './armControl'
+import { canDeploy, canBase } from './armControl'
 import { areaOf } from './interestRegions'
 import {
   mobilise,
@@ -20,7 +20,8 @@ import { inheritKnowledge } from './technology'
 import { changeSovereignty } from './sovereignty'
 import { commission, readyDay } from './missionYard'
 import { costForLeg, fundReturn } from './shipCosts'
-import { spendNational } from './national'
+import { missionPrice } from './yardBusiness'
+import { payFleet, spendNational } from './national'
 import { dvLimit } from './core'
 import type { Base, Faction, World, Ship, War } from './types'
 import {
@@ -170,7 +171,12 @@ function commissionExpedition(
   if (!mission) return
   const { origin, route } = mission
   const strength = power(w, f) * (0.45 + 0.3 * roll(w))
-  if (!canDeploy(w, f.id, target, strength)) return
+  if (
+    !canDeploy(w, f.id, target, strength) ||
+    !canBase(w, f.id, origin) ||
+    !canDeploy(w, f.id, origin, 0)
+  )
+    return
   const cost = costForLeg(f, route, 'warship', {
     strength,
     stayDays: 360,
@@ -181,7 +187,9 @@ function commissionExpedition(
   if (
     !ready ||
     !commission(origin, cost.metal, ready, () =>
-      spendNational(w, f.id, cost, origin),
+      w.scenario === 'countries'
+        ? payFleet(w, f, origin, cost, missionPrice(origin, cost.metal))
+        : spendNational(w, f.id, cost, origin),
     )
   )
     return
@@ -338,6 +346,7 @@ function supportAt(w: World, war: War) {
       }
       if (ship.route || ship.bodyId !== w.bases[war.targetId].bodyId) continue
       const member = c.participants.find((p) => p.country === ship.ownerId)
+      if (member && !w.ships[war.shipId].route) member.engaged ??= w.day
       if (member?.side === 'attacker') attack += ship.strength
       else defence += ship.strength
     }
