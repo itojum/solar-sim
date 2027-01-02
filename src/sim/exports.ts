@@ -14,7 +14,7 @@ import { depletion, open, type Port } from './portQuotes'
 import { normal, products, siteRestriction } from './products'
 import { canExport } from './stability'
 import { separation } from './strategy'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import type { World } from './types'
 
 // Merchants ask mining towns for raw material that other bodies are short of. Without
@@ -197,7 +197,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
         if (port.bodyId === from.bodyId) continue
         const freight = roughFreight(from.bodyId, port.bodyId, i)
         if (bid / caution - freight <= cost) continue
-        const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution
+        const duty = (1 + routeTariff(w, from, port, i)) * caution
         const net = bid / duty - freight
         if (!(net > cost)) continue
         gap += buyer.gap

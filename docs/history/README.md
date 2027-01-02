@@ -8,6 +8,7 @@
 - [二国間協定の条項と基本税率](earth-trade-ledger.md)
 - [遠征先での調停と局地停戦](earth-armistice.md)
 - [戦争ごとの戦域と遠征命令](earth-war-orders.md)
+- [戦域別の参戦、援軍、通行と講和](earth-conflicts.md)
 
 - [遠征による外交事件、地域の関心と通商優遇の停止](earth-incidents.md)
 - [共通教育の自律導入と植民地での文化の成立](earth-evolution.md)

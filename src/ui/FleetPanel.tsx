@@ -1,3 +1,4 @@
+import { deploymentFor } from '../sim/warOrders'
 import { splitText } from './FareShares'
 import { boost, cruise } from '../orbit/drive'
 import { creditAmount } from './credits'
@@ -245,7 +246,8 @@ function Selected({
   const rate = w.usdPerCr ?? 1
   const f = w.factions[ship.ownerId]
   const target = ship.targetId && w.bases[ship.targetId]
-  const war = w.wars.find((x) => x.shipId === ship.id)
+  const war = deploymentFor(w, ship.id)
+  const order = war?.campaign?.orders.find(o=>o.ship===ship.id)
   const { icon: Icon, label } = mission(ship)
   return (
     <section className="fp-selected">
@@ -465,14 +467,14 @@ function Selected({
       )}
       {war?.campaign && (
         <>
-          <div className="pair">戦争ID<b>{war.campaign.id}</b></div>
+          <div className="pair">戦争ID<b>{war.campaign.conflict ?? war.campaign.id}</b></div>
           <div className="pair">戦域<b>{bodyNames[war.campaign.fronts[0].body] ?? war.campaign.fronts[0].body}・{war.campaign.fronts[0].orbit ? '軌道' : '地表'}</b></div>
           <div className="pair">作戦目標<b>{w.bases[war.targetId].name}</b></div>
         </>
       )}
       {war && (
         <div className="pair">
-          補給残量<b>{war.supply.toFixed(0)}%</b>
+          補給残量<b>{(order?.supply ?? war.supply).toFixed(0)}%</b>
         </div>
       )}
       <div className="rule" />

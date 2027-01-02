@@ -1,3 +1,4 @@
+import { hostileOn } from './warOrders'
 import { settleParcels } from './commerce'
 import { cancelOrders, restockOrders } from './recall'
 import { baseIndex, regionKey } from './baseIndex'
@@ -57,11 +58,7 @@ export function admits(w: World, ownerId: string, target: Base, trip: Trip) {
     (w.relations[relationKey(ownerId, host)] ?? 0) < (trip === 'tour' ? 20 : 10)
   )
     return false
-  return !w.wars.some(
-    (war) =>
-      (war.attacker === host && war.defender === ownerId) ||
-      (war.defender === host && war.attacker === ownerId),
-  )
+  return !hostileOn(w, ownerId, host, target.bodyId)
 }
 
 // Beds spoken for by travellers, per town. One pass over the fleet serves

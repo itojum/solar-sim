@@ -229,7 +229,7 @@ export function inspectTrade(w: World, ship: Ship, received: number) {
   const from = w.bases[ship.originId!],
     to = w.bases[ship.targetId!]
   const item = resources.indexOf(q.resource)
-  const rate = to ? tariff(w, ship.ownerId, to.ownerId, item) : 0
+  const rate = to ? tariff(w, ship.ownerId, to.ownerId, item, to.bodyId, ship.route?.from) : 0
   const price =
     ship.agreement && Number.isFinite(rate)
       ? q.sellPrice

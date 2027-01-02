@@ -475,6 +475,7 @@ export type Ship = {
   // Residence before a surface connection to a different boarding port.
   passengerHomeId?: Id
   returning?: boolean
+  recalled?: boolean
   trade?: boolean
   unmanned?: boolean
   id: Id

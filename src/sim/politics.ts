@@ -1,4 +1,14 @@
-import {allowExpedition, finishReview} from './armistice'
+import { dispatchStanding } from './standingFleet'
+import { canDeploy } from './armControl'
+import { areaOf } from './interestRegions'
+import {
+  mobilise,
+  planStaging,
+  releaseAllies,
+  reviewPledges,
+  separatePeace,
+} from './warDiplomacy'
+import { allowExpedition, finishReview } from './armistice'
 import { openCampaign, participating } from './warOrders'
 import { recordWarIncident } from './warIncidents'
 import { agreePeace } from './postwar'
@@ -72,6 +82,10 @@ export function secede(w: World, b: Base, f: Faction) {
   b.independence = undefined
   if (local) local.secessions++
   const child = newFaction(w, rebelName(w, b), b.id, rebelColor(w), f)
+  if (w.unionLedger) {
+    const area = areaOf(b)
+    ;(w.unionLedger.homelands ??= {})[child.id] = area ? [area] : []
+  }
   inheritKnowledge(child, b, f)
   w.relations[relationKey(child.id, f.id)] = -90
   b.ownerId = child.id
@@ -90,11 +104,7 @@ export function secede(w: World, b: Base, f: Faction) {
 }
 
 function canFight(w: World, f: Faction) {
-  return (
-    !f.mergedInto &&
-    f.truce < w.day &&
-    !w.wars.some((x) => participating(x, f.id))
-  )
+  return !f.mergedInto && f.truce < w.day
 }
 export function diplomacy(w: World, f: Faction, homes: Base[]) {
   if (
@@ -132,11 +142,7 @@ export function diplomacy(w: World, f: Faction, homes: Base[]) {
   const before = w.relations[key]
   const restraint = before >= -15 ? (w.treaties?.[key]?.restraint ?? 0) : 0
   const after = (w.relations[key] = clamp(
-    before +
-      roll(w) * 16 -
-      8 -
-      grievance +
-      Math.max(0, grievance) * restraint,
+    before + roll(w) * 16 - 8 - grievance + Math.max(0, grievance) * restraint,
     100,
     -100,
   ))
@@ -151,27 +157,18 @@ export function diplomacy(w: World, f: Faction, homes: Base[]) {
   declareWar(w, f, homes, target, cause)
 }
 
-export function declareWar(
+function commissionExpedition(
   w: World,
   f: Faction,
   homes: Base[],
   target: Base,
   cause: string,
 ) {
-  const defender = w.factions[target.ownerId]
-  if (
-    f.overlordId ||
-    defender.overlordId === f.id ||
-    f === defender ||
-    !canFight(w, f) ||
-    !canFight(w, defender)
-  )
-    return
   const mission = deployment(w, f, homes, target.bodyId)
   if (!mission) return
-  if (!allowExpedition(w, f.id, target)) return
   const { origin, route } = mission
   const strength = power(w, f) * (0.45 + 0.3 * roll(w))
+  if (!canDeploy(w, f.id, target, strength)) return
   const cost = costForLeg(f, route, 'warship', {
     strength,
     stayDays: 360,
@@ -190,6 +187,49 @@ export function declareWar(
   ship.readyDay = ready
   ship.strength = strength
   ship.purpose = cause
+  return ship
+}
+
+export function declareWar(
+  w: World,
+  f: Faction,
+  homes: Base[],
+  target: Base,
+  cause: string,
+) {
+  const defender = w.factions[target.ownerId]
+  if (
+    target.status === 'abandoned' ||
+    target.status === 'evacuating' ||
+    f.overlordId ||
+    defender.overlordId === f.id ||
+    f === defender ||
+    !canFight(w, f) ||
+    !canFight(w, defender)
+  )
+    return
+  // Distinct hulls are fully paid and dock space reserved at dispatch.
+  // A second order against an occupied target cannot displace its blockade.
+  if (w.wars.some((x) => x.targetId === target.id)) return
+  let conflict: string | undefined
+  for (const existing of w.wars) {
+    if (!participating(existing, f.id) || !participating(existing, defender.id))
+      continue
+    const c = existing.campaign
+    if (!c || w.bases[existing.targetId].bodyId === target.bodyId) return
+    if (
+      c.participants.find((p) => p.country === f.id)?.side ===
+      c.participants.find((p) => p.country === defender.id)?.side
+    )
+      return
+    conflict = c.conflict ?? c.id
+  }
+  if (!homes.length || !allowExpedition(w, f.id, target)) return
+  const ship =
+    dispatchStanding(w, f, target, cause) ??
+    commissionExpedition(w, f, homes, target, cause)
+  if (!ship) return
+  const origin = w.bases[ship.originId!]
   const war: War = {
     attacker: f.id,
     defender: defender.id,
@@ -202,6 +242,7 @@ export function declareWar(
     cause,
   }
   war.campaign = openCampaign(w, war)
+  if (conflict) war.campaign.conflict = conflict
   finishReview(w, f.id, defender.id)
   w.wars.push(war)
   recordWarIncident(w, war)
@@ -219,6 +260,86 @@ export function declareWar(
     [f.id, defender.id, target.id, ship.id],
     target.bodyId,
   )
+  mobilise(w, war)
+  planStaging(w, ship)
+  dispatchAllies(w, war)
+}
+
+function dispatchAllies(w: World, war: War) {
+  const c = war.campaign
+  if (!c || !c.chain) return
+  const site = w.bases[war.targetId]
+  for (const p of c.participants) {
+    if (
+      p.country === war.attacker ||
+      p.country === war.defender ||
+      p.settled !== undefined ||
+      c.orders.some((o) => o.country === p.country)
+    )
+      continue
+    const f = w.factions[p.country]
+    if (!f || f.mergedInto) continue
+    if (w.day - p.joined >= 360 && (f.budget?.balance ?? 0) < 0) {
+      separatePeace(w, war, p.country)
+      continue
+    }
+    if (p.side === 'attacker' && !allowExpedition(w, p.country, site)) continue
+    // A signatory with no standing force can commission a relief mission.
+    // Reassess funds before construction; never create a free allied hull.
+    const ship =
+      dispatchStanding(w, f, site, p.reason) ??
+      (w.day === p.joined && (f.budget?.balance ?? 0) > 0
+        ? commissionExpedition(
+            w,
+            f,
+            baseIndex(w).byOwner.get(f.id) ?? [],
+            site,
+            p.reason,
+          )
+        : undefined)
+    if (!ship) continue
+    c.orders.push({
+      country: p.country,
+      ship: ship.id,
+      front: 0,
+      supplyFrom: ship.originId,
+      support: true,
+      supply: 100,
+    })
+    if (p.side === 'attacker')
+      recordWarIncident(w, {
+        ...war,
+        attacker: p.country,
+        started: w.day,
+        shipId: ship.id,
+      })
+    planStaging(w, ship)
+  }
+}
+
+// Coalition orders retain their own strength, stores and ETA. A dispatched
+// ship cannot confer protection in a second battle or before arrival.
+function supportAt(w: World, war: War) {
+  const c = war.campaign
+  let attack = 0,
+    defence = 0
+  if (c)
+    for (let i = c.orders.length - 1; i > 0; i--) {
+      const order = c.orders[i],
+        ship = w.ships[order.ship]
+      if (!ship || !order.support) continue
+      if (ship.route && ship.route.depart > w.day) continue
+      order.supply = Math.max(0, (order.supply ?? 100) - (ship.route ? 0.8 : 5))
+      if (!order.supply || ship.strength <= 1) {
+        separatePeace(w, war, ship.ownerId)
+        continue
+      }
+      if (ship.route || ship.bodyId !== w.bases[war.targetId].bodyId) continue
+      const member = c.participants.find((p) => p.country === ship.ownerId)
+      if (member?.side === 'attacker') attack += ship.strength
+      else defence += ship.strength
+    }
+  return { attack, defence }
 }
 function homePort(w: World, ship: Ship) {
   const origin = ship.originId ? w.bases[ship.originId] : undefined
@@ -243,12 +364,15 @@ function returnHome(w: World, ship: Ship) {
 }
 
 export function conflicts(w: World) {
+  reviewPledges(w)
   for (const ship of Object.values(w.ships))
     if (ship.returning && !ship.route) returnHome(w, ship)
   for (let i = w.wars.length - 1; i >= 0; i--) {
     const war = w.wars[i],
       ship = w.ships[war.shipId]
     const target = w.bases[war.targetId]
+    dispatchAllies(w, war)
+    const support = supportAt(w, war)
     if (ship.route) {
       if (ship.route.depart <= w.day) war.supply = Math.max(8, war.supply - 0.8)
       continue
@@ -259,9 +383,10 @@ export function conflicts(w: World) {
       !target.unmanned && target.status !== 'abandoned' && target.population > 0
     const origin = homePort(w, ship)
     const defence =
+      support.defence +
       power(w, d) *
-      (0.3 + 0.3 * roll(w)) *
-      (target.institutions?.ready ? 1.15 : 1)
+        (0.3 + 0.3 * roll(w)) *
+        (target.institutions?.ready ? 1.15 : 1)
     war.supply = Math.max(
       0,
       war.supply -
@@ -282,12 +407,13 @@ export function conflicts(w: World) {
       target.damage + 0.04 * exposed * (target.institutions?.ready ? 0.8 : 1),
       1,
     )
-    war.siege += clamp((7 * ship.strength) / Math.max(defence, 1), 24)
+    war.siege += clamp(
+      (7 * (ship.strength + support.attack)) / Math.max(defence, 1),
+      24,
+    )
     if (war.siege < 100 && war.supply > 0 && ship.strength > 1) continue
     const capture =
-      war.siege >= 100 &&
-      target.kind === 'colony' &&
-      target.id !== d.capitalId
+      war.siege >= 100 && target.kind === 'colony' && target.id !== d.capitalId
     const won = war.siege >= 100
     const vassal = won && target.id === d.capitalId
     const survives = ship.strength > 1
@@ -304,28 +430,27 @@ export function conflicts(w: World) {
         target.bodyId,
       )
     }
-    const result =
-      won ? '停戦協定が成立' : '遠征艦隊の消耗により撤退'
+    const result = won ? '停戦協定が成立' : '遠征艦隊の消耗により撤退'
     record(
       w,
       'peace',
-      a.name +
-        'と' +
-        d.name +
-        'が講和。' +
-        result +
-        agreePeace(w, war, won),
+      a.name + 'と' + d.name + 'が講和。' + result + agreePeace(w, war, won),
       [a.id, d.id, target.id],
       target.bodyId,
     )
     target.blockade = undefined
     refresh(target, w.factions[target.ownerId])
-    w.relations[relationKey(a.id, d.id)] = -12
+    releaseAllies(w, war)
+    if (
+      !w.wars.some(
+        (x) => x !== war && participating(x, a.id) && participating(x, d.id),
+      )
+    )
+      w.relations[relationKey(a.id, d.id)] = -12
     if (survives) returnHome(w, ship)
     else delete w.ships[ship.id]
     w.wars.splice(i, 1)
-    if (vassal)
-      changeSovereignty(w, 'vassalize', d.id, a.id, 'war')
+    if (vassal) changeSovereignty(w, 'vassalize', d.id, a.id, 'war')
   }
 }
 

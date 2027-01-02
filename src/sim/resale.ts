@@ -6,7 +6,7 @@ import { berths, credit } from './lines'
 import { relativeGrade, localFreight, stock, type Port } from './portQuotes'
 import { products, retention } from './products'
 import { canExport } from './stability'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import type { Base, World } from './types'
 
 // A subset of the port's stock, never an additional physical store. Goods
@@ -161,7 +161,7 @@ export function shippingEstimate(
   to: Port,
   i: number,
   ask: number,
-  gross = 1 + tariff(w, from.ownerId, to.ownerId, i),
+  gross = 1 + routeTariff(w, from, to, i),
 ) {
   const grade = relativeGrade(from, to, i)
   return ((ask + roughFreight(from.bodyId, to.bodyId, i)) * gross) / grade
@@ -179,7 +179,7 @@ function resaleValue(
   kept: number,
   rent: number,
 ) {
-  const afterDuty = price / (1 + tariff(w, b.ownerId, outlet.ownerId, i))
+  const afterDuty = price / (1 + routeTariff(w, b, outlet, i))
   const freight =
     b.bodyId === outlet.bodyId && !b.ring && !outlet.ring
       ? localFreight(b, outlet, i, afterDuty)

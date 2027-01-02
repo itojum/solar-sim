@@ -2,7 +2,7 @@ import { rankHosts, remoteSettlements, type Host } from './migrationCandidates'
 import { askPrice, bidPrice, open, stock, surplus } from './portQuotes'
 import { linerHold } from './freighter'
 import { products } from './products'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import { emergencyReasons } from './rotation'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources, START_DAY } from './core'
@@ -82,7 +82,7 @@ function parcelProspect(w: World, port: Base, host: Base, n: number) {
     const bid = bidPrice(host, i)
     if (!(bid > ask)) continue
     const units = Math.min(available, hold.maxMass / products[i].mass, hold.maxVolume / products[i].volume)
-    const net = bid / (1 + tariff(w, port.ownerId, host.ownerId, i)) - ask
+    const net = bid / (1 + routeTariff(w, port, host, i)) - ask
     if (units * net > best) best = units * net
   }
   return best

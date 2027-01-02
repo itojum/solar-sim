@@ -56,7 +56,7 @@ import { canExport } from './stability'
 import { processRecipe, products, retention } from './products'
 import { loadOwners, landOwners, workshop } from './ownerStock'
 import { consign } from './sales'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import type { World } from './types'
 
 export type GroundFlow = {
@@ -155,7 +155,7 @@ export function groundArrivals(w: World) {
       } = parcel
       let received = 0
       const rate = deliverable
-        ? tariff(w, load.seller, load.buyer, i)
+        ? routeTariff(w, from, to, i)
         : Infinity
       if (deliverable && Number.isFinite(rate)) {
         received = Math.min(
@@ -373,7 +373,7 @@ function quote(
       !(terms.unitPrice > floor && terms.unitPrice <= bid))
   )
     return
-  const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
+  const duty = from.ownerId === to.ownerId ? 0 : routeTariff(w, from, to, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   const gross = 1 + duty
   price = agreedPrice(terms, floor, bid / gross)

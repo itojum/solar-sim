@@ -6,6 +6,7 @@ import { clamp, record, relationKey, techs, START_DAY, YEAR } from './core'
 import { refresh } from './economy'
 import type { Faction, World } from './types'
 import type { Accounts } from './accounts'
+import { participating } from './warOrders'
 import { mergeBudget } from './budget'
 
 // A one-year exponential average of actual payments, annualized. Include
@@ -37,7 +38,7 @@ export function updateBilateralTrade(w: World) {
 }
 
 const atWar = (w: World, id: string) =>
-  w.wars.some((x) => x.attacker === id || x.defender === id)
+  w.wars.some((x) => participating(x,id))
 const hasSubjects = (w: World, id: string) =>
   Object.values(w.factions).some((x) => x.overlordId === id && !x.mergedInto)
 function living(w: World, id: string) {
