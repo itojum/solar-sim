@@ -1,3 +1,6 @@
+import { BranchLedger, exportShop } from './branchLedger'
+import type { Branch } from './firmBranches'
+import type { Business } from './types'
 import { dueAgreements, placeOrder } from './agreements'
 import { found } from './economy'
 import { secede } from './politics'
@@ -266,4 +269,23 @@ it('権限委譲に反対した国に限り有力推進国からの圧力を記�
     kind: 'autonomy',
     points: 20,
   })
+})
+
+it('連邦化をまたいでWorkerの企業台帳の利益を引き継ぎ、次の決算に登録できる', () => {
+  const { w, eu } = fixture()
+  eu.level = 5
+  const base = w.bases[w.factions.f0.capitalId]
+  const shop = { profit: 37, losses: 0 } as Business
+  ;(base.businesses ??= {}).probe = shop
+  const before = new BranchLedger()
+  before.record([{ shop } as Branch])
+  before.begin()
+  expect(shop.profit).toBeUndefined()
+  expect(federate(w, { ...eu, level: 6 })).toBe(true)
+  const inherited = w.bases[base.id].businesses!.probe
+  const after = new BranchLedger()
+  after.record([{ shop: inherited } as Branch])
+  after.begin()
+  expect(exportShop(inherited).profit).toBe(37)
+  expect(after.migrated).toBe(1)
 })
