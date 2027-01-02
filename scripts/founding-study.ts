@@ -1,5 +1,4 @@
 import { step } from '../src/sim/index'
-import { headquartersLimit } from '../src/sim/companyDivision'
 import { START_DAY } from '../src/sim/core'
 import { availableCash } from '../src/sim/branchCash'
 import { entryYield, founder, foundingReserve, sustainedSales } from '../src/sim/entry'
@@ -25,7 +24,7 @@ function salesFloor(w: World) {
 }
 
 // The first condition of the annual review that a large facility fails.
-function obstacle(w: World, b: Base, name: string, minimum: number, full: boolean) {
+function obstacle(w: World, b: Base, name: string, minimum: number) {
   const p = b.plots![name],
     x = b.businesses?.[name]
   if (!x) return '事業所なし'
@@ -43,7 +42,7 @@ function obstacle(w: World, b: Base, name: string, minimum: number, full: boolea
   if (investable(x) < cost || (p.lots.length > 1 && availableCash(x, l, p) < cost))
     return '出資できる現金不足'
   if (!(entryYield(b, name, w.day) > 1 / 60)) return '60期で回収不可'
-  return full ? '本社数の上限' : '拠点で年1社の順番待ち'
+  return '拠点で年1社の順番待ち'
 }
 
 export function audit(save: Save, days: number) {
@@ -53,7 +52,6 @@ export function audit(save: Save, days: number) {
   const known = new Set(Object.keys(w.companies ?? {}))
   // First annual review at which a facility met each condition.
   const large = new Map<string, number>()
-  const capped = new Map<string, number>()
   const queued = new Map<string, number>()
   const delays = new Map<string, Record<string, number>>()
   const totals: Record<string, number> = {}
@@ -96,7 +94,6 @@ export function audit(save: Save, days: number) {
         split: !!c.parentCompany,
         population: Math.round(w.bases[c.home].population),
         large: since(large),
-        capped: since(capped),
         queued: since(queued),
         delays: delays.get(key) ?? {},
       })
@@ -111,9 +108,8 @@ export function audit(save: Save, days: number) {
         const big = p.last === w.day && p.lots[0]?.sales >= minimum
         const ready =
           big && sustainedSales(p, minimum) && entryYield(b, name, w.day) > 1 / 60
-        const full = count >= headquartersLimit(b)
         if (big && p.lots.every((l) => !l.owner)) {
-          const why = obstacle(w, b, name, minimum, full)
+          const why = obstacle(w, b, name, minimum)
           const row = delays.get(key) ?? {}
           row[why] = (row[why] ?? 0) + 1
           delays.set(key, row)
@@ -121,8 +117,7 @@ export function audit(save: Save, days: number) {
         } else if (!big) delays.delete(key)
         for (const [map, on] of [
           [large, big],
-          [capped, ready && full],
-          [queued, ready && !full],
+          [queued, ready],
         ] as const)
           if (!on) map.delete(key)
           else if (!map.has(key)) map.set(key, w.day)

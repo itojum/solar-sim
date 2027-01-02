@@ -4,7 +4,7 @@ import { acquireBusinesses, annualReview } from './reorganizationWasm'
 import { leavePlot, purchase } from './companyRightsWasm'
 import { engine } from '../wasm/engine'
 import { closeEnterprises } from './enterpriseWasm'
-import { divideCompany, headquartersLimit } from './companyDivision'
+import { divideCompany } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
@@ -395,8 +395,6 @@ export function closeCompanies(w: World) {
   for (const id in w.bases) {
     const count = counts[id] ?? 0
     const b = w.bases[id]
-    const limit = headquartersLimit(b)
-    if (count >= limit) continue
     const country = w.factions[b.ownerId]
     const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
     const minimum =
