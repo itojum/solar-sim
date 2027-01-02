@@ -2,7 +2,7 @@ import { layOutWorld } from './shapes'
 import { expect, it } from 'vitest'
 import { gdpSnapshot } from './accounts'
 import { createWorld, step, START_DAY } from './index'
-import { EARTH_GDP_2026_USD } from './calibration'
+import { COUNTRIES_GDP_2026_USD, EARTH_GDP_2026_USD } from './calibration'
 
 it.each([1, 2026, 0x7fffffff])(
   'anchors twelve-period opening Earth GDP in Cr for seed %i',
@@ -14,7 +14,7 @@ it.each([1, 2026, 0x7fffffff])(
     expect(w.basePrices).toHaveLength(40)
     expect(w.bodyAccounts!.earth.real / opening.body.earth).toBeCloseTo(1, 10)
     const prices = w.basePrices!.slice()
-    expect(Math.round(opening.body.earth * rate)).toBe(EARTH_GDP_2026_USD)
+    expect(Math.round(opening.body.earth * rate)).toBe(COUNTRIES_GDP_2026_USD)
     expect(
       Object.values(opening.nation).reduce((a, v) => a + v, 0),
     ).toBeCloseTo(opening.body.earth, 3)
@@ -51,6 +51,13 @@ it.each([1, 2026, 0x7fffffff])(
     expect(w.basePrices).toEqual(prices)
   },
 )
+
+it('anchors random nations to the GDP of the whole Earth', () => {
+  const w = createWorld(1, true)
+  expect(Math.round(w.bodyAccounts!.earth.gdp * w.usdPerCr!)).toBe(
+    EARTH_GDP_2026_USD,
+  )
+})
 
 it('replays the first month after restoring the opening accounts from JSON', () => {
   const w = createWorld(17),

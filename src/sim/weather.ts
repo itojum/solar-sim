@@ -1,3 +1,4 @@
+import { environments } from '../data/environments'
 import { conditions } from './environment'
 import { satelliteHazards } from './satellites'
 import { moons } from '../data/moons'
@@ -37,6 +38,37 @@ export function localWeather(
         ? [0, 0]
         : [((index * 47) % 131) - 65, ((index * 137) % 360) - 180]
   return { name: '晴れ', cloud: 0.36, temp: 15, precipitation: 0, lat, lon, daylight: undefined }
+}
+
+const rainThreshold = 0.08
+const vapourLimit = 0.25
+function climateVapour(c: NonNullable<Base['climate']>) {
+  return Math.min(vapourLimit, c.water * 1e-5, Math.sqrt(c.oxygen + c.nitrogen))
+}
+
+// Only the water cycle introduced by global projects supplies rain here.
+// Native precipitation may be methane or acid. Venus sites are aerostats.
+export function surfaceWater(b: Base) {
+  if (b.unmanned || b.ring || b.status === 'abandoned' || b.population < 1)
+    return 0
+  if (b.kind === 'city' && b.bodyId === 'earth') return 1
+  const c = b.climate
+  if (
+    !c ||
+    b.kind !== 'colony' ||
+    !conditions[b.bodyId]?.ground ||
+    b.bodyId === 'venus'
+  )
+    return 0
+  const { temp, precipitation } = b.weather
+  if (temp <= 0 || temp >= 100 || precipitation <= 0) return 0
+  const vapour = climateVapour(c)
+  if (vapour <= rainThreshold) return 0
+  // Approximate saturation pressure over liquid water in bar (Tetens).
+  const pressure = environments[b.bodyId].pressure + c.oxygen + c.nitrogen
+  const saturation = 0.006108 * Math.exp((17.27 * temp) / (temp + 237.3))
+  const rain = (vapour - rainThreshold) / (vapourLimit - rainThreshold)
+  return rain * Math.max(0, 1 - saturation / pressure)
 }
 
 // Separate weather streams leave diplomacy's random sequence unaffected by the number of cities.
@@ -189,14 +221,10 @@ export function weather(b: Base, day: number) {
       45,
       c.warming / Math.max(0.2, (b.grid?.au ?? 1) ** 2),
     )
-    const vapour = Math.min(
-      0.25,
-      c.water * 1e-5,
-      Math.sqrt(c.oxygen + c.nitrogen),
-    )
+    const vapour = climateVapour(c)
     w.temp += Math.round(warmth)
     w.cloud = Math.min(1, w.cloud + vapour)
-    if (vapour > 0.08 && w.temp > 0) {
+    if (vapour > rainThreshold && w.temp > 0) {
       w.precipitation = clamp(vapour * 2, 1)
       w.name = '弱い雨'
     }

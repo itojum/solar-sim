@@ -301,12 +301,18 @@ export function reviewCapacity(b: Base) {
   const load = b.utilization ?? 1
   const paid = b.maintenancePaid ?? 1
   const repair = b.repairs?.due ? b.repairs.used / b.repairs.due : 1
-  if (active > 2 * local && load < 0.55 && (paid < 1 || repair < 0.9)) {
+  // Declining cities can mothball spare districts before missing a bill.
+  // Keep 50% headroom under stress, above the 125% restart threshold.
+  const city = b.kind === 'city'
+  const short = paid < 1 || repair < 0.9
+  const reserve = city && short ? 1.5 : 2
+  const underused = short ? load < 0.55 : city && load < 0.35
+  if (active > reserve * local && underused) {
     // Inquiries are prospective shipments. At severe urban damage the
     // city cannot export. Preserve the local reserve and park idle lines
     // more quickly as fewer of them can deliver anything.
     const emergency = b.kind === 'city' && b.damage >= 0.75
-    let required = 2 * local
+    let required = reserve * local
     const inquiries = b.plant?.inquiries
     if (!emergency && inquiries)
       for (let i = 0; i < resources.length; i++) {
