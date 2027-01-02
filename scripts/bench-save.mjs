@@ -23,6 +23,17 @@ export function restore(sim, { world, info }) {
 
 // Count actual visits, including the item that triggers an early break.
 const probes = {
+  credit: {
+    companyChecks: '  const bank = f.bank!\n  let exposure = 0\n',
+    companyLoans: ['while (book.read < bank.book.length) {', 'else {\n    for (const l of bank.book) {'],
+    indexedLoans: 'while (index.read < book.length) {',
+    debtRows: 'while (id && id <= bank.book.length) {',
+  },
+  paymentPlan: { paymentLines: 'for (const key in w.lines) {' },
+  companyGrowth: {
+    investorSites: 'for (const site of sites) {',
+    investorSuppliers: 'for (const target of suppliers) {',
+  },
   // Count the completed choice of path, so a renewal falling back to
   // recruitment is counted as a full review only.
   labor: {
@@ -60,6 +71,7 @@ const probes = {
 }
 
 const legacy = {
+  companyLoans: 'function companyRoom(f: Faction, c: Company) {',
   groundRoutes: 'for (const id of bucket.ids) {',
   productDirect: 'for (const quote of direct[i]) {',
   occupancy: 'for (const base of baseIndex(w).all) {',
@@ -101,11 +113,16 @@ export function benchPlugin(resume, scans) {
         const targets = legacy[key] && source.includes(legacy[key]) && !markers.some(m => source.includes(m))
           ? [legacy[key]] : markers
         for (const marker of targets) {
-          if (source.split(marker).length !== 2) throw Error('走査箇所を特定できません ' + file + '.' + key)
+          const count = source.split(marker).length - 1
+          // The original payment plan scanned the same routes twice.
+          if (count !== 1 && !(key === 'paymentLines' && count === 2)) throw Error('走査箇所を特定できません ' + file + '.' + key)
           let probe = ' globalThis.__benchScans.' + key + '++;'
+          // This older loop always traverses the entire bank without a break.
+          if (key === 'companyLoans' && marker === legacy.companyLoans)
+            probe = ' globalThis.__benchScans.companyLoans += f.bank!.book.length;'
           for (const [name, condition] of Object.entries(subsets[key] ?? {}))
             probe += ' if (' + condition + ') globalThis.__benchScans.' + name + '++;'
-          source = source.replace(marker, marker + probe)
+          source = source.replaceAll(marker, marker + probe)
         }
       }
       return source
@@ -118,6 +135,10 @@ export function benchPlugin(resume, scans) {
 
 export function scanReport(seed, trial, [a, b]) {
   const labels = {
+    companyChecks: '企業の与信枠計算', companyLoans: '企業与信で読んだ融資行',
+    indexedLoans: '拠点別索引に登録した融資行', debtRows: '事業所の債務集計で読んだ融資行',
+    paymentLines: '入金予定で読んだ航路行', investorSites: '企業投資の事業所候補',
+    investorSuppliers: '企業出資の仕入先候補',
     regionalOffers: '地域の賃金上乗せ率を適用', regionalPrices: '地域の物価を適用',
     firmGroups: '地域の企業集約', sharedWeights: '設備比率を再利用した企業',
     hiringReviews: '採用の詳細審査', renewedShifts: '雇用契約の簡易更新', equipmentQuotes: '設備更新の見積もり',

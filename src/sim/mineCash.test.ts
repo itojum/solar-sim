@@ -677,3 +677,17 @@ it('keeps the invoice bridge for a producer owing wages', () => {
   draw()
   expect(x.advanced).toBe(1080)
 })
+
+it('uses the earliest pickup only until a dated order supersedes it', () => {
+  const { w, b } = waitingMine()
+  const route = { from: b.id, to: 'b1', cycle: 120, item: copper,
+    seller: b.ownerId, buyer: w.bases.b1.ownerId, next: w.day + 12 }
+  w.lines = { a: route, b: { ...route, next: w.day + 6 } } as unknown as typeof w.lines
+  const row = () => paymentPlan(w).get(b)?.get(copper)
+  expect(row()?.days).toBe(6)
+  b.supplyOrders![copper] = 20
+  w.agreements = { a: { ...route, state: '有効', next: w.day + 30,
+    quantity: 20, interval: 30, expires: w.day + 360, unitPrice: 4 } } as unknown as typeof w.agreements
+  expect(row()?.days).toBe(30)
+  expect(row()?.waiting).toBeUndefined()
+})
