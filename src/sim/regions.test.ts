@@ -5,7 +5,6 @@ import { factoryFor } from './factories'
 import { addPerson, baseline, resources } from './core'
 import { createWorld, step, type World } from './index'
 import { arrivals, launch, transfer } from './logistics'
-import { migrateSettlements } from './migrate'
 import { secede } from './politics'
 import { completed, research, selectProject } from './technology'
 
@@ -132,12 +131,11 @@ it('keeps the founding language through settlement, independence and reload', ()
   )
 })
 
-it('keeps unassigned nations and their naming rules in old saves', () => {
+it('keeps unassigned nations and their naming rules', () => {
   const w = createWorld(0)
   const f = w.factions.f0
   delete f.region
   f.name = '旧連邦'
-  migrateSettlements(w)
   expect(f.name).toBe('旧連邦')
   expect(regionOf(f)).toBeUndefined()
   expect(addPerson(w, f, '提督').name).toContain('・')
@@ -157,17 +155,6 @@ it('applies identical project selection and research progress to every regional 
   const standard = simulate(undefined)
   for (const other of Object.values(w.factions))
     expect(simulate(other.region)).toEqual(standard)
-})
-
-it('removes the obsolete focus explanation without losing saved work', () => {
-  const w = createWorld(0)
-  const f = w.factions.f0
-  const k = f.knowledge!
-  const reason = k.reason
-  const before = structuredClone(k)
-  k.reason = '地域重点・' + reason
-  migrateSettlements(w)
-  expect(k).toEqual(before)
 })
 
 it('reproduces fictional countries and redistributes the full set of starting technologies', async () => {

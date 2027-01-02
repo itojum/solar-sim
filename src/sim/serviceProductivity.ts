@@ -1,5 +1,5 @@
 // The previous settlement's paid share of required work saves staff time.
-// No order history, including old saves, means no saving.
+// No order history means no saving.
 export function serviceProductivity(coverage?: number, tools = 0) {
   // Digital workflows can delegate more routine tasks. A higher invoice
   // alone never buys extra productivity.

@@ -14,7 +14,6 @@ import {
   extractionPlan,
   gravityPenalty,
 } from './frontier'
-import { migrateSettlements } from './migrate'
 import { settlement } from './environment'
 import { found, refresh } from './economy'
 import { habitatLimit } from './habitat'
@@ -147,11 +146,6 @@ it('leaves a habitat in orbit around a giant where it is when a save is loaded',
   b.ring = newRing(2000, w.bases.b0.id, 4)
   const saved = JSON.stringify(w)
   const copy = JSON.parse(saved) as typeof w
-  migrateSettlements(copy)
   expect(copy.bases[b.id].bodyId).toBe('jupiter')
   expect(copy.bases[b.id].name).toBe(b.name)
-  // A claim on the planet itself dates from an early version and moves.
-  delete copy.bases[b.id].ring
-  migrateSettlements(copy)
-  expect(copy.bases[b.id].bodyId).toBe('ganymede')
 })

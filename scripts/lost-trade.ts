@@ -20,7 +20,6 @@ import {
 import { products } from '../src/sim/products'
 import { shippingEstimate } from '../src/sim/resale'
 import { exportable } from '../src/sim/regionalPolicy'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import { layOutWorld } from '../src/sim/shapes'
 import { tariff } from '../src/sim/tariff'
 import type { Base, World } from '../src/sim/types'
@@ -123,7 +122,6 @@ function incomingGoods(w: World) {
 export function audit(save: Save, days: number) {
   const w = save.world
   layOutWorld(w)
-  upgradeResearchSave(w, save.version)
   const cr = w.usdPerCr ?? 1
   const trade = { space: {} as any, ground: {} as any }
   const countries: Record<string, number[]> = {}

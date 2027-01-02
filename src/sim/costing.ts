@@ -15,7 +15,7 @@ import { recordFreight, diluteFreight } from './landed'
 import type { Base, Business, Faction } from './types'
 
 // Prices and inventory cost are independent. Quote changes never revalue
-// existing lots. Old saves have current prices and, sometimes, direct freight.
+// existing lots. A new plant starts from its quotes.
 export function initializeCosts(p: Plant) {
   const n = products.length
   if (
@@ -150,7 +150,7 @@ function payrollRate(
     payrollBase(name) *
     throughputAt(b, name) *
     (scale ?? installed(b)) *
-    plantLines(b, shop) *
+    plantLines(shop) *
     Math.max(0.1, shop.rate)
   return basis > 0 ? shop.payroll / basis : 0
 }

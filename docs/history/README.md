@@ -9,6 +9,7 @@
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)
 - [地球25か国の初期加盟と条項の判定](earth-treaties.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
+- [旧セーブの互換コードの削除](save-compat-removal.md)
 - [一時データの再利用による計算削減](ported-savings.md)
 - [Zig・Wasm版の削除](wasm-removal.md)
 - [200年時点の負荷削減と見送った間引き](late-game-cadence.md)
