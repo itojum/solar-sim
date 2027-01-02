@@ -14,7 +14,10 @@ const routes = defineTable({
   position: Uint32Array,
 })
 type Route = { agreement: Agreement; groundId?: number }
-type Bucket = { ids: number[]; added: number[]; removed: boolean; due: number }
+// Record at most a small batch of due IDs. Once the batch overflows,
+// visiting the already sorted bucket avoids sorting the whole book again.
+const smallBatch = 8
+type Bucket = { ids: number[]; added: number[]; removed: boolean; due: number; batch: number[] }
 const lexical = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Lifetime follows the ledger's live entries. Neither IDs nor depot
@@ -34,6 +37,7 @@ export class GroundIndex {
       added: [],
       removed: false,
       due: 0,
+      batch: [],
     }))
   }
 
@@ -67,7 +71,13 @@ export class GroundIndex {
       this.buckets[a.item].added.push(id)
     }
     const c = this.table.columns
-    this.buckets[a.item].due = this.round
+    const bucket = this.buckets[a.item]
+    if (bucket.due !== this.round) {
+      bucket.due = this.round
+      bucket.batch.length = 0
+    }
+    if (bucket.batch.length <= smallBatch && c.due[id] !== this.round)
+      bucket.batch.push(id)
     c.due[id] = this.round
     c.position[id] = position
   }
@@ -142,8 +152,12 @@ export class GroundIndex {
     const c = this.table.columns
     const bucket = this.buckets[item]
     if (bucket.due !== this.round) return
-    for (const id of bucket.ids) {
-      if (c.due[id] !== this.round) continue
+    const batch = bucket.batch
+    const sparse = batch.length <= smallBatch && 8 * batch.length < bucket.ids.length
+    if (sparse && batch.length > 1) batch.sort(this.compare)
+    const candidates = sparse ? batch : bucket.ids
+    for (const id of candidates) {
+      if (c.due[id] !== this.round || !this.terms[id]) continue
       const to = ports[c.to[id]]
       if (!to?.order || to.order.resale || !(to.order.columns.left[to.order.id] > 0)) continue
       const from = ports[c.from[id]]

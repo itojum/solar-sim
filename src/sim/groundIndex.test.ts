@@ -162,3 +162,25 @@ it('keeps cash-only owners separate and rejects recycled orders', () => {
   } as Request
   expect(noSpotFunds(order, lot(5) as Supply, 2, second.revision)).toBe(false)
 })
+
+it('keeps contractual precedence in a sparse round and ignores retired and repeated IDs', () => {
+  const index = new GroundIndex(2)
+  const rows = Array.from({ length: 64 }, (_, i) => entry('s' + i, 'b', i % 2))
+  const nodes = market(['b', ...rows.map(r => r.agreement.from)])
+  index.begin()
+  rows.forEach((r, i) => index.mark(r, i))
+  index.resolve(nodes)
+  index.begin()
+  for (const i of [7, 4, 2, 6, 4, 1]) index.mark(rows[i], i)
+  index.retire(rows[2])
+  const seen: string[] = []
+  index.visit(1, index.resolve(nodes), (_, a) => seen.push(a.from))
+  expect(seen).toEqual(['s4', 's6', 's1', 's7'])
+  index.begin()
+  const replacement = entry('new', 'b', 0)
+  nodes.set('new', market(['new']).get('new')!)
+  index.mark(replacement, 65)
+  index.visit(1, index.resolve(nodes), (_, a) => seen.push(a.from))
+  expect(seen.at(-1)).toBe('new')
+  expect(seen).toHaveLength(5)
+})
