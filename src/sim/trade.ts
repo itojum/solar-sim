@@ -29,7 +29,7 @@ import {
 } from './haul'
 import { loadRatio, maxQuantity, cargoSize } from './freighter'
 import { retention } from './products'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import { marketPrices, tradeQuote, type TradeQuote } from './market'
 import { canExport } from './stability'
 import type { Base, Resource, World, Goods } from './types'
@@ -108,7 +108,7 @@ function offer(
     if (deficit < 0.04) continue
     // Only a viable spot offer needs to look up the route's contract key.
     if (item === undefined && w.lines?.[lineKey(source, dest, i)]) continue
-    const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
+    const bid = remote[r] / (1 + routeTariff(w, source, dest, i))
     if (local[r] >= bid) continue
     const quantity = Math.min(
       limit,
@@ -250,7 +250,7 @@ function quote(
   projection.cost += plan.crewCr + plan.depotCr
   projection.fuel += plan.depotCr
   projection.wages += plan.crewCr
-  const gross = 1 + tariff(w, origin.ownerId, target.ownerId, item)
+  const gross = 1 + routeTariff(w, origin, target, item)
   const bid = projection.sellPrice / gross
   const accepted = quantity * retention(item, route.arrive - route.depart)
   const floor =

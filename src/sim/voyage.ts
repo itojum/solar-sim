@@ -1,3 +1,5 @@
+import { releaseAllies } from './warDiplomacy'
+import { deploymentFor, participating } from './warOrders'
 import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
 import { voyageCalendar, voyageIds } from './shipIds'
@@ -88,7 +90,9 @@ function loseShip(w: World, s: Ship) {
     const { attacker, defender, targetId } = w.wars[index]
     const a = w.factions[attacker],
       b = w.factions[defender]
-    w.relations[relationKey(attacker, defender)] = -12
+    releaseAllies(w,w.wars[index])
+    if(!w.wars.some((x,i)=>i!==index && participating(x,attacker)&&participating(x,defender)))
+      w.relations[relationKey(attacker, defender)] = -12
     const terms = agreePeace(w, w.wars[index], false)
     w.wars.splice(index, 1)
     record(
@@ -98,6 +102,9 @@ function loseShip(w: World, s: Ship) {
       [attacker, defender, targetId],
       r.to,
     )
+  } else if(s.kind==='warship'){
+    const c=deploymentFor(w,s.id)?.campaign
+    if(c)c.orders=c.orders.filter(o=>o.ship!==s.id)
   }
   if (home) landSavings(w.bases[s.passengerHomeId!] ?? home, s)
   settleParcels(w, s, false)

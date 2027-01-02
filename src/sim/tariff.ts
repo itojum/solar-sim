@@ -8,9 +8,10 @@ import {
   expireSafeguards,
   reviewDelay,
 } from './safeguard'
+import { hostileOn } from './warOrders'
 import { assessDuties, nationalCapacity } from './dutyPolicy'
 import { relationKey, record, START_DAY } from './core'
-import type { World, Faction } from './types'
+import type { Base, World, Faction } from './types'
 const policies = [
   '自由貿易',
   '輸出主導',
@@ -178,7 +179,23 @@ export function tariffRates(w: World, seller: string, buyer: string) {
   return auction?.world === w ? schedule(auction, seller, buyer).rates : undefined
 }
 
-export function tariff(w: World, seller: string, buyer: string, item: number) {
+export function routeTariff(w: World, from: Base, to: Base, item: number) {
+  return tariff(w, from.ownerId, to.ownerId, item, to.bodyId, from.bodyId)
+}
+
+export function tariff(
+  w: World,
+  seller: string,
+  buyer: string,
+  item: number,
+  toBody?: string,
+  fromBody?: string,
+) {
+  // Keep this outside the country-pair cache: neighbouring routes can be open.
+  if (w.wars.length && seller !== buyer && (
+    (toBody && hostileOn(w,seller,buyer,toBody)) ||
+    (fromBody && fromBody !== toBody && hostileOn(w,seller,buyer,fromBody))
+  )) return Infinity
   if (seller === buyer) return 0
   if (auction?.world === w) {
     const row = schedule(auction, seller, buyer)

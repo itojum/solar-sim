@@ -1,3 +1,4 @@
+import { transferWars } from './warDiplomacy'
 import { reviewUnionPolitics } from './unionPolitics'
 import { reviewArmament } from './armament'
 import { restoreIncidents, reviewSuspensions } from './warIncidents'
@@ -347,7 +348,7 @@ function closeMonth(w: World, cycle: number) {
   if (w.scenario === 'countries') evolveCultures(w)
   if (w.unionLedger) reviewArmament(w)
   if (w.unionLedger && (w.day - START_DAY) % 360 === 0)
-    reviewUnionPolitics(w, (id, region) => belonging(w, id, region))
+    reviewUnionPolitics(w, (id, region) => belonging(w, id, region), transferWars)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {

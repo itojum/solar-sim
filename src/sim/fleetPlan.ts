@@ -6,7 +6,7 @@ import { cargoRoute } from './haul'
 import type { SupplyLine } from './lines'
 import { askPrice, bidPrice, open, type Port } from './portQuotes'
 import { requestFreighter } from './shipyard'
-import { tariff } from './tariff'
+import { routeTariff } from './tariff'
 import type { World } from './types'
 
 // A hull bound for another planet is away for years. A port that looks for one
@@ -103,7 +103,7 @@ function orderAhead(w: World, from: Port, trades: Trade[], short: number) {
       const to = w.bases[l.to]
       if (!open(to)) continue
       const bid =
-        bidPrice(to, item) / (1 + tariff(w, from.ownerId, to.ownerId, item))
+        bidPrice(to, item) / (1 + routeTariff(w, from, to, item))
       // One hull collects a few months of output, and is no larger than the gap.
       const quantity = Math.min(
         maxQuantity(f, item),

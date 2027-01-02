@@ -1,3 +1,4 @@
+import { hostileOn } from './warOrders'
 import { migrationFriction } from './belonging'
 import { syncCultures } from './cultureLedger'
 import { shipIds } from './shipIds'
@@ -166,11 +167,7 @@ export function crossBorder(
   const relation = w.relations[relationKey(a, b)] ?? 0
   if (
     relation < -20 ||
-    w.wars.some(
-      (v) =>
-        (v.attacker === a && v.defender === b) ||
-        (v.attacker === b && v.defender === a),
-    )
+    hostileOn(w, a, b, from.bodyId) || hostileOn(w, a, b, to.bodyId)
   )
     return 0
   const host = w.factions[b]

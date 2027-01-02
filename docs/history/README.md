@@ -10,6 +10,7 @@
 - [二国間協定の条項と基本税率](earth-trade-ledger.md)
 - [遠征先での調停と局地停戦](earth-armistice.md)
 - [戦争ごとの戦域と遠征命令](earth-war-orders.md)
+- [戦域別の参戦、援軍、通行と講和](earth-conflicts.md)
 
 - [締めた期の取引表を連続した配列で読む](trade-rows.md)
 - [地球25か国を既定の開始条件にする](earth-default.md)

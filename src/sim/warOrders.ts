@@ -1,3 +1,4 @@
+import type { ChainState } from './treatyChain'
 import type { Base, War, World } from './types'
 
 type Side = 'attacker' | 'defender'
@@ -6,6 +7,7 @@ type Participant = {
   side: Side
   joined: number
   reason: string
+  settled?: number
 }
 type Front = {
   attacker: string
@@ -19,9 +21,21 @@ type Assignment = {
   front: number
   country: string
   supplyFrom?: string
+  support?: boolean
+  arrived?: number
+  supply?: number
+  transit?: {
+    port: string
+    owner: string
+    decision: '許可' | '迂回' | '強行'
+    entered?: number
+  }
 }
 export type Campaign = {
   id: string
+  // The same conflict may have independently settled fronts on several bodies.
+  conflict?: string
+  chain?: ChainState
   participants: Participant[]
   fronts: Front[]
   orders: Assignment[]
@@ -74,7 +88,9 @@ export function participating(war: War, country: string) {
   return (
     war.attacker === country ||
     war.defender === country ||
-    !!war.campaign?.participants.some((p) => p.country === country)
+    !!war.campaign?.participants.some(
+      (p) => p.country === country && p.settled === undefined,
+    )
   )
 }
 
@@ -87,7 +103,7 @@ export function deploymentFor(w: World, ship: string) {
   )
 }
 
-// The simulation still opens a single front. Validate additional orders
+// Validate additional orders
 // independently of alliance policy, before changing any of the three lists.
 export function attachDeployment(
   w: World,
@@ -116,7 +132,8 @@ export function attachDeployment(
   if (
     !opposing ||
     opposing.side === member?.side ||
-    w.wars.some((x) => x !== war && participating(x, country))
+    member?.settled !== undefined ||
+    opposing.settled !== undefined
   )
     return false
   const side = opposing.side === 'attacker' ? 'defender' : 'attacker'
@@ -164,6 +181,16 @@ export function restoreCampaigns(w: World) {
       sides.get(war.defender) !== 'defender'
     )
       throw Error('参戦国の重複または陣営の不一致')
+    if (
+      c.chain &&
+      (c.chain.warId !== c.id ||
+        c.chain.attacker !== war.attacker ||
+        c.chain.defender !== war.defender ||
+        new Set(c.chain.processed).size !== c.chain.processed.length ||
+        new Set(c.chain.entries.map((e) => e.id)).size !==
+          c.chain.entries.length)
+    )
+      throw Error('参戦の事件記録が不正です')
     for (const f of c.fronts) {
       const target = w.bases[f.target]
       if (
@@ -182,10 +209,39 @@ export function restoreCampaigns(w: World) {
         ships.has(order.ship) ||
         s?.kind !== 'warship' ||
         s.ownerId !== order.country ||
-        c.fronts[order.front]?.attacker !== order.country
+        !c.fronts[order.front] ||
+        !sides.has(order.country) ||
+        (!order.support && c.fronts[order.front].attacker !== order.country) ||
+        (order.support && s.targetId !== c.fronts[order.front].target)
       )
         throw Error('艦隊の二重予約または命令の不一致')
       ships.add(order.ship)
     }
   }
+}
+
+// Commercial restrictions of a local campaign apply to the associated body.
+// A direct port blockade remains binding even for neutral cargo.
+export function hostileOn(w: World, a: string, b: string, body: string) {
+  if (a === b) return false
+  for (const war of w.wars) {
+    const c = war.campaign
+    if (!c) {
+      if (
+        (a === war.attacker && b === war.defender) ||
+        (b === war.attacker && a === war.defender)
+      )
+        return true
+      continue
+    }
+    if (!c.fronts.some((f) => f.body === body)) continue
+    const first = c.participants.find(
+      (p) => p.country === a && p.settled === undefined,
+    )
+    const second = c.participants.find(
+      (p) => p.country === b && p.settled === undefined,
+    )
+    if (first && second && first.side !== second.side) return true
+  }
+  return false
 }

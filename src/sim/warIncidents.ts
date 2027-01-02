@@ -95,7 +95,7 @@ function vote(
 }
 
 // 既存の遠征は一拠点を対象とする局地戦。出航を却下した命令は記録しない。
-export function recordWarIncident(w: World, war: War) {
+export function recordWarIncident(w: World, war: War, crossing?: string) {
   const ledger = w.incidents
   if (!ledger) return
   const target = w.bases[war.targetId]
@@ -108,9 +108,9 @@ export function recordWarIncident(w: World, war: War) {
       target.kind === 'city' &&
       !!target.cityId?.startsWith(w.factions[war.defender].countryId + '-'),
   }
-  const actionId = 'expedition:' + war.started + ':' + war.shipId
+  const actionId = crossing ?? 'expedition:' + war.started + ':' + war.shipId
   if (ledger.processed['action:' + actionId]) return
-  const violations: Violation[] = [{ kind: 'localWar', war: actionId }]
+  const violations: Violation[] = crossing ? [{kind:'neutrality'}] : [{ kind: 'localWar', war: actionId }]
   const guarantors = new Set<string>()
   const clauses: string[] = []
   const councils = new Map<string, string[]>()
@@ -187,7 +187,7 @@ export function recordWarIncident(w: World, war: War) {
       report.points +
       '上昇（' +
       target.name +
-      'への先制攻撃）' +
+      (crossing ? 'の中立侵害）' : 'への先制攻撃）') +
       (adopted.length
         ? '。' + adopted.join('・') + 'が通商優遇を360日間停止'
         : ''),

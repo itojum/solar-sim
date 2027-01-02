@@ -56,7 +56,7 @@ import { canExport } from './stability'
 import { processRecipe, products, retention } from './products'
 import { loadOwners, landOwners, workshop } from './ownerStock'
 import { consign } from './sales'
-import { tariff, tariffRates } from './tariff'
+import { routeTariff, tariffRates } from './tariff'
 import type { World } from './types'
 
 export type GroundFlow = {
@@ -155,7 +155,7 @@ export function groundArrivals(w: World) {
       } = parcel
       let received = 0
       const rate = deliverable
-        ? tariff(w, load.seller, load.buyer, i)
+        ? routeTariff(w, from, to, i)
         : Infinity
       if (deliverable && Number.isFinite(rate)) {
         received = Math.min(
@@ -377,7 +377,7 @@ function quote(
       !(terms.unitPrice > floor && terms.unitPrice <= bid))
   )
     return
-  const duty = customs ?? tariff(w, from.ownerId, to.ownerId, i)
+  const duty = customs ?? routeTariff(w, from, to, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   const gross = 1 + duty
   price = agreedPrice(terms, floor, bid / gross)
@@ -420,8 +420,10 @@ type Region = {
 function customsDuty(w: World, from: Region, to: Region, item: number) {
   const seller = from.sites[0].b.ownerId, buyer = to.sites[0].b.ownerId
   if (seller === buyer) return 0
+  // 戦域の通行制限は国ペアのキャッシュに含めない。
+  if (w.wars.length) return routeTariff(w, from.sites[0].b, to.sites[0].b, item)
   const rates = (to.customs[from.index] ??= tariffRates(w, seller, buyer))
-  return rates?.[item] ?? tariff(w, seller, buyer, item)
+  return rates?.[item] ?? routeTariff(w, from.sites[0].b, to.sites[0].b, item)
 }
 
 // The regional stock target already includes every site's share. Applying

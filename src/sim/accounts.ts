@@ -424,7 +424,7 @@ export function bookSale(
   direct = 0,
   // Immediate surface deliveries settle under the same owner pair and
   // tariff as the winning quote. In-transit cargo pays the arrival rate.
-  rate = tariff(w, seller, to.ownerId, item),
+  rate = tariff(w, seller, to.ownerId, item, to.bodyId, from.bodyId),
 ) {
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
