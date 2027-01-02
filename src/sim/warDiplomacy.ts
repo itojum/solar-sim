@@ -19,7 +19,7 @@ import {
 import { canDeploy } from './armControl'
 import { recordWarIncident } from './warIncidents'
 import { infamyAt } from './diplomaticIncidents'
-import { deploymentFor, participating } from './warOrders'
+import { deploymentFor, participating, opposed } from './warOrders'
 import { record, relationKey, START_DAY } from './core'
 import type { World, War, Base, Ship } from './types'
 
@@ -62,7 +62,10 @@ export function reviewPledges(w: World) {
     ) => {
       if (
         u.clauses.some(
-          (c) => c.name === name && (c.until === undefined || c.until > w.day),
+          (c) =>
+            c.name === name &&
+            !!c.defence?.intervention === !!extra.defence?.intervention &&
+            (c.until === undefined || c.until > w.day),
         )
       )
         return
@@ -92,6 +95,15 @@ export function reviewPledges(w: World) {
     if (u.level >= 3 && friends.length >= 2)
       offer('参戦理由を指定した同盟国援助', friends, {
         defence: { causes: ['独立保証', '中立保証', '限定防衛'] },
+      })
+    if (
+      u.level >= 3 &&
+      trust(w, pair[0], pair[1]) >= 80 &&
+      pair.every((id) => w.factions[id].values.military >= 65)
+    )
+      offer('参戦理由を指定した同盟国援助', pair, {
+        targets: [...pair],
+        defence: { intervention: true, offensive: true },
       })
     if (u.level >= 4 && friends.length >= 2)
       offer('相手を限定しない共同防衛審議', [home, ...friends])
@@ -312,12 +324,13 @@ export function planStaging(w: World, ship: Ship) {
       (c) =>
         c.name === '独立・中立保証' &&
         c.targets?.includes(port.ownerId) &&
+        c.defence?.guarantee !== '独立保証' &&
         covers(c.scope, theater(w, port)) &&
         eligibleParties(u, c, w.day).includes(port.ownerId),
     ),
   )
   const risk =
-    (guaranteed ? 30 : 0) +
+    (guaranteed ? 10 : 0) +
     (w.incidents ? infamyAt(w.incidents, ship.ownerId, w.day) : 0)
   const gain =
     w.factions[ship.ownerId].values.military +
@@ -326,7 +339,9 @@ export function planStaging(w: World, ship: Ship) {
     w,
     ship,
     port,
-    gain > 90 + risk && allowExpedition(w, ship.ownerId, port),
+    !passageAllowed(w, ship.ownerId, port) &&
+      gain > 85 + risk &&
+      allowExpedition(w, ship.ownerId, port),
   )
 }
 
@@ -373,7 +388,48 @@ function recall(w: World, shipId: string) {
   else ship.returning = true
 }
 
+// The leaders already sign their own peace. Include the other combatants
+// who fought in this theatre, skipping pledges that never went into action.
+function settleCombatants(w: World, war: War, leaving?: string) {
+  if (!war.campaign || !w.unionLedger) return
+  const parties = war.campaign.participants.filter(
+    (p) =>
+      p.settled === undefined &&
+      (p.country === war.attacker ||
+        p.country === war.defender ||
+        p.country === leaving ||
+        p.engaged !== undefined),
+  )
+  for (const a of parties) {
+    if (a.side !== 'attacker') continue
+    for (const b of parties) {
+      if (
+        b.side !== 'defender' ||
+        (a.country === war.attacker && b.country === war.defender)
+      )
+        continue
+      if (leaving && a.country !== leaving && b.country !== leaving) continue
+      if (
+        w.wars.some(
+          (x) =>
+            x !== war &&
+            opposed(x, a.country, b.country) &&
+            w.bases[x.targetId].bodyId === w.bases[war.targetId].bodyId,
+        )
+      )
+        continue
+      agreeArmistice(w, {
+        ...war,
+        attacker: a.country,
+        defender: b.country,
+        shipId: war.shipId + '-' + a.country + '-' + b.country,
+      })
+    }
+  }
+}
+
 export function releaseAllies(w: World, war: War) {
+  settleCombatants(w, war)
   for (const order of war.campaign?.orders ?? [])
     if (order.ship !== war.shipId) {
       const front = war.campaign!.fronts[order.front]
@@ -389,17 +445,19 @@ export function separatePeace(w: World, war: War, country: string) {
   if (!c || country === war.attacker || country === war.defender) return false
   const p = c.participants.find((x) => x.country === country)
   if (!p || p.settled !== undefined) return false
+  settleCombatants(w, war, country)
   p.settled = w.day
   const rival = p.side === 'attacker' ? war.defender : war.attacker
   for (const order of c.orders)
     if (order.country === country) recall(w, order.ship)
   c.orders = c.orders.filter((o) => o.country !== country)
-  agreeArmistice(w, {
-    ...war,
-    attacker: country,
-    defender: rival,
-    shipId: war.shipId + '-' + country,
-  })
+  if (!w.unionLedger)
+    agreeArmistice(w, {
+      ...war,
+      attacker: country,
+      defender: rival,
+      shipId: war.shipId + '-' + country,
+    })
   record(
     w,
     'diplomacy',
@@ -429,9 +487,11 @@ export function transferWars(w: World, from: string, to: string): boolean {
     const c = war.campaign!
     war.attacker = replace(war.attacker)
     war.defender = replace(war.defender)
-    if (c.participants.some((p) => p.country === to))
+    const dst = c.participants.find((p) => p.country === to)
+    if (dst) {
+      dst.engaged ??= c.participants.find((p) => p.country === from)?.engaged
       c.participants = c.participants.filter((p) => p.country !== from)
-    else for (const p of c.participants) p.country = replace(p.country)
+    } else for (const p of c.participants) p.country = replace(p.country)
     for (const f of c.fronts) {
       f.attacker = replace(f.attacker)
       f.defender = replace(f.defender)

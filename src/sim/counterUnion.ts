@@ -50,8 +50,14 @@ function enemies(w: World, a: string, b: string) {
         (war.attacker === a && war.defender === b) ||
         (war.attacker === b && war.defender === a)
       )
-    const first = all.find((p) => p.country === a)
-    return first && all.some((p) => p.country === b && p.side !== first.side)
+    const first = all.find((p) => p.country === a && p.settled === undefined)
+    return (
+      first &&
+      all.some(
+        (p) =>
+          p.country === b && p.settled === undefined && p.side !== first.side,
+      )
+    )
   })
 }
 
@@ -296,8 +302,10 @@ export function counterReview(
     respond(w, interests)
     book.lastIncident = last
   }
-  if (!annual) return
-  book.nextCouncil = w.day + 360
+  // An ultimatum may be withdrawn before the yearly review. Discuss it
+  // monthly during active wars as well as at regular sessions.
+  if (!annual && !w.wars.length) return
+  if (annual) book.nextCouncil = w.day + 360
   const invitations = new Map<
     string,
     { purpose: Purpose; target: string; region: string; ids: string[] }
@@ -314,6 +322,8 @@ export function counterReview(
         req.ids.push(id)
         invitations.set(key, req)
       }
+      if (threat.canSeekMediation) invite('政治圧力', home.bodyId)
+      if (!annual) continue
       const deployment = threat.reasons.find(
         (r) => r.kind === 'deployment' && r.points === threat.score,
       )
@@ -329,7 +339,6 @@ export function counterReview(
         threat.reasons.some((r) => r.kind === 'supply' && r.points >= 10)
       )
         invite('輸入依存', home.bodyId)
-      if (threat.canSeekMediation) invite('政治圧力', home.bodyId)
     }
   }
   for (const { purpose, target, region, ids } of invitations.values()) {

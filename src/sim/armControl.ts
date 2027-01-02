@@ -24,7 +24,11 @@ export type ArmsAccord = {
   rate: number
   reports: Record<string, Inventory>
   inspection?: number
-  // Signed declarations override automatic reports only for their date.
+  // Country submissions precede combat. The same month's inspection
+  // independently counts ships after combat and before dismantling.
+  retention?: Record<string, { since: number; reviewed: number }>
+  refused?: Record<string, number>
+  differences?: Record<string, number>
   filings?: Record<string, { day: number; report: Inventory }>
   dispute: Record<string, number>
 }
@@ -181,6 +185,100 @@ export function ratifyArms(
   return a
 }
 
+// The public report and the inspected inventory are separate snapshots.
+// Do not backdate a filing when a save predates the reporting rule.
+export function submitArmsReports(w: World) {
+  for (const a of w.armament?.controls ?? []) {
+    for (const id of a.members) {
+      if (!bound(w, a, id, '軍備の集計報告')) continue
+      const filings = (a.filings ??= {})
+      if (filings[id]?.day === w.day) continue
+      filings[id] = { day: w.day, report: inventory(w, id) }
+    }
+  }
+}
+
+// Called after the legal succession of memberships and the actual transfer
+// of fleet assets. Keep the agreed cap, not the heir's inflated inventory.
+// A declaration, suspected breach or policy choice is personal to its author.
+export function inheritArms(w: World, from: string, to: string) {
+  const book = w.armament
+  if (!book || !w.unionLedger || from === to) return
+  const unions = w.unionLedger.unions
+  book.controls = book.controls.filter((a) => {
+    if (!a.members.includes(from)) return true
+    const u = unions.find((u) => u.id === a.id)
+    const c = u?.clauses.find((c) => c.name === '軍備の集計報告')
+    const parties = u && c ? eligibleParties(u, c, w.day) : []
+    if (parties.length < 2) return false
+    if (parties.includes(to)) {
+      a.baseline[to] = (a.baseline[to] ?? 0) + a.baseline[from]
+      a.limits[to] = (a.limits[to] ?? 0) + a.limits[from]
+      a.reports[to] = inventory(w, to)
+    }
+    a.members = parties
+    delete a.limits[from]
+    delete a.baseline[from]
+    delete a.reports[from]
+    delete a.dispute[from]
+    delete a.retention?.[from]
+    delete a.refused?.[from]
+    delete a.differences?.[from]
+    delete a.filings?.[from]
+    delete a.filings?.[to]
+    return true
+  })
+  for (const a of book.counters) {
+    if (!a.parties.includes(from)) continue
+    const u = unions.find((u) => u.id === a.union)
+    const key = [a.purpose, a.region, a.target, a.since].join('-')
+    const c = u?.clauses.find((c) => c.counter === key)
+    a.parties = u && c ? eligibleParties(u, c, w.day) : []
+  }
+}
+
+// A government can explicitly prioritize its own offensive operation over
+// dismantling available active hulls. Never infer intent from missing reports,
+// a ship under construction, a defensive deployment or a cash shortfall.
+function retainForOffence(w: World, id: string, shortfall: number) {
+  const f = w.factions[id]
+  if (
+    shortfall <= 0 ||
+    !f.fleet ||
+    f.course?.name !== '軍備増強' ||
+    f.course.until <= w.day ||
+    !f.budget ||
+    f.budget.balance < 0 ||
+    f.budget.reserves <= 0 ||
+    !w.wars.some((war) => war.attacker === id) ||
+    w.wars.some(
+      (war) =>
+        war.defender === id ||
+        war.campaign?.participants.some(
+          (p) =>
+            p.side === 'defender' &&
+            p.country === id &&
+            p.settled === undefined,
+        ),
+    )
+  )
+    return false
+  let eligible = 0
+  for (const h of f.fleet.hulls) {
+    const port = w.bases[h.port]
+    if (
+      !h.mission &&
+      h.state === '現役' &&
+      port?.ownerId === id &&
+      !port.blockade &&
+      port.status !== 'evacuating' &&
+      port.status !== 'abandoned'
+    )
+      eligible += h.strength
+  }
+  return eligible >= shortfall
+}
+
 export function armsReview(w: World) {
   const book = w.armament!
   for (const a of book.controls) {
@@ -190,11 +288,11 @@ export function armsReview(w: World) {
       const inspect =
         bound(w, a, id, '共同査察') && w.day >= (a.inspection ?? a.since) + 90
       const observed = inventory(w, id)
-      // The report and inspection are for the same date, before retirement orders.
       const filed = a.filings?.[id]
-      const report = filed?.day === w.day ? filed.report : observed
+      const report = filed?.day === w.day ? filed.report : undefined
       const mismatch =
         inspect &&
+        report &&
         (report.strength !== observed.strength ||
           report.building !== observed.building ||
           report.bases.join() !== observed.bases.join() ||
@@ -203,6 +301,7 @@ export function armsReview(w: World) {
           Object.keys(report.deployed).some(
             (body) => observed.deployed[body] !== report.deployed[body],
           ))
+      if (mismatch) (a.differences ??= {})[id] = w.day
       const cut = bound(w, a, id, '相互軍縮')
       const progress =
         w.day >= a.deadline ? 1 : w.day >= (a.since + a.deadline) / 2 ? 0.5 : 0
@@ -211,9 +310,12 @@ export function armsReview(w: World) {
         a.zone && bound(w, a, id, '局地的な非武装区域') && w.day >= a.since + 90
       // Only uncommitted completed vessels may be dismantled. Standby alone
       // never counts toward the reduction. Retire reserve ships first.
+      let retain = false
       if (fleet && (cut || zone)) {
         let total = observed.strength
         for (const reserve of [true, false]) {
+          if (!reserve && cut && progress > 0)
+            retain = retainForOffence(w, id, total - a.limits[id])
           for (let i = fleet.hulls.length - 1; i >= 0; i--) {
             const h = fleet.hulls[i]
             if (
@@ -223,7 +325,11 @@ export function armsReview(w: World) {
             )
               continue
             if (
-              !(cut && total > a.limits[id]) &&
+              !(
+                cut &&
+                total > a.limits[id] &&
+                !(retain && h.state === '現役')
+              ) &&
               !(zone && w.bases[h.port] && inside(a, w.bases[h.port]))
             )
               continue
@@ -254,6 +360,39 @@ export function armsReview(w: World) {
           record(w, 'diplomacy', '軍備管理協定の是正協議を開始', [id], a.zone)
         }
       } else delete a.dispute[id]
+      if (
+        retain &&
+        after.strength > a.limits[id] &&
+        retainForOffence(w, id, after.strength - a.limits[id])
+      ) {
+        const retention = (a.retention ??= {})
+        const prior = retention[id]
+        if (!prior || prior.reviewed + 30 < w.day) {
+          retention[id] = { since: w.day, reviewed: w.day }
+          record(
+            w,
+            'diplomacy',
+            w.factions[id].name + 'が進行中の攻勢を優先し、軍縮案の修正を要求',
+            [id],
+          )
+        } else {
+          prior.reviewed = w.day
+          if (w.day >= prior.since + 60 && !a.refused?.[id]) {
+            const incident = confirmRefusal(w, a, id)
+            if (incident) {
+              ;(a.refused ??= {})[id] = w.day
+              record(
+                w,
+                'diplomacy',
+                w.factions[id].name +
+                  'が攻勢用の現役艦を維持するため軍縮の是正を拒否。悪名+' +
+                  incident.points,
+                [id, incident.victim],
+              )
+            }
+          }
+        }
+      } else delete a.retention?.[id]
     }
     if (
       w.day >= (a.inspection ?? a.since) + 90 &&
@@ -274,7 +413,7 @@ export function armsReview(w: World) {
 }
 
 // A shortage or a late inspection is not in itself proof of refusal.
-export function confirmRefusal(w: World, accord: ArmsAccord, actor: string) {
+function confirmRefusal(w: World, accord: ArmsAccord, actor: string) {
   const victim = accord.members.find((id) => id !== actor)
   if (
     !w.incidents ||

@@ -1,3 +1,4 @@
+import { transferCommitments } from './successionContracts'
 import { inheritUnionRights } from './unionSuccession'
 import { aidRow, observeAid, tryAid } from './aidStudy'
 import { invalidateBases } from './baseIndex'
@@ -215,6 +216,9 @@ export function absorb(w: World, old: Faction, heir: Faction) {
   invalidateBases(w)
   for (const b of Object.values(w.bases)) {
     b.ownerId = inherit(b.ownerId)
+    const warrant = b.plant?.warrant
+    if (warrant) warrant.owner = inherit(warrant.owner)
+    if (b.merchantCredit) b.merchantCredit.owner = inherit(b.merchantCredit.owner)
     for (const h of b.parked ?? []) h.ownerId = inherit(h.ownerId)
     for (const order of b.shipOrders ?? []) {
       order.buyer = inherit(order.buyer)
@@ -247,11 +251,7 @@ export function absorb(w: World, old: Faction, heir: Faction) {
       s.delivery.hull.ownerId = inherit(s.delivery.hull.ownerId)
     }
   }
-  for (const key in w.lines) {
-    const l = w.lines[key]
-    l.buyer = inherit(l.buyer)
-    l.seller = inherit(l.seller)
-  }
+  transferCommitments(w, old.id, heir.id)
   // A posted deal and a pending invoice can share the same object until
   // JSON round-trip. Copy the invoice rather than mutating both records.
   if (w.unposted)
