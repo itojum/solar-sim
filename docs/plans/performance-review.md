@@ -11,6 +11,9 @@
 - [#491](https://github.com/itojum/solar-sim/pull/491) は年代別診断、[#492](https://github.com/itojum/solar-sim/pull/492) は同一版比較・対ごとの記録・局所診断。[#493](https://github.com/itojum/solar-sim/pull/493) は地域企業の実装整理、[#494](https://github.com/itojum/solar-sim/pull/494) は固定単価の局所短縮案。**この4件から全体の高速化は確認していない。**
 - [200年診断](https://github.com/itojum/solar-sim/actions/runs/53123026003) では、進行側の1日当たりCPUが4シード平均で最初の20年の2.422msから最後の20年の4.367msに増加。自己時間の増分上位10関数で増加分の13.65%しか説明できない。小さな関数の修正を重ねるだけでは多くの増分が残る。
 
+- [#528](https://github.com/itojum/solar-sim/pull/528) で[レコードの内部レイアウトを揃え](../history/record-layouts.md)、新規開始から200年の総CPU時間が4シードで13.2〜14.7%減った。月別8指標と最終世界は一致。以降の比較元はこの版を含む main とし、上の年代別の値は旧版の記録として扱う。
+- 処理ごとの参照時点・順序と、TSで維持する範囲、並列化できる範囲、Zigへ移す候補は[月次決算の順序と分担](../investigations/closing-order.md)にまとめた。
+
 ## 次の作業と終了条件
 
 |順|調べること|判断に必要な成果|

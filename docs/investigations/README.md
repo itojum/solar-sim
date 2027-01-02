@@ -3,6 +3,7 @@
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
 - [人口別の本社数上限の維持・緩和・撤廃（#421）](headquarters.md)
+- [月次決算の参照時点・順序とエンジンの分担（#452）](closing-order.md)
 - [月次処理の負荷と当月依存の調査（#452・第8段階）](monthly-soa.md)
 - [独立後の相互補給（#216・比較試作）](aid-study.md)
 - [移民と生活経験による自治志向の比較（#218）](autonomy-study.md)
