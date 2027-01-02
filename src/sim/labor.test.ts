@@ -2,9 +2,7 @@ import { it, expect } from 'vitest'
 import { createWorld, coldWorld } from './index'
 import {
   recruit,
-  renewShifts,
   reconcileWorkforce,
-  retrain,
   laborSnapshot,
   workforce,
 } from './labor'
@@ -12,6 +10,7 @@ import { livingStandard } from './living'
 import { closeBudget } from './budget'
 import { initializeAccounts } from './accounts'
 import { YEAR } from './core'
+import { withWorkplaces } from './workplaces'
 import { incomeRate } from './tax'
 
 it('reallocates a finite local workforce to better wage offers', () => {
@@ -38,6 +37,24 @@ it('reallocates a finite local workforce to better wage offers', () => {
   expect(b.businesses!.浄水施設.workers).toBeGreaterThan(
     other.businesses!.浄水施設.workers!,
   )
+})
+it('reserves scarce qualifications afresh after a market changes size', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const academy = b.academy!
+  for (const scarce of [true, false, true]) {
+    academy.skilled = scarce ? 2 : Math.floor(academy.force / 4)
+    academy.engineers = scarce ? 1 : Math.floor(academy.force / 8)
+    academy.scientists = scarce ? 0 : Math.floor(academy.force / 20)
+    for (const x of Object.values(b.businesses!)) {
+      x.state = scarce && x !== b.businesses!.製鋼所 ? '休止' : '稼働'
+    }
+    const fresh = structuredClone(b)
+    recruit(b, 1)
+    recruit(fresh, 1)
+    expect(b.labor).toEqual(fresh.labor)
+    expect(b.businesses).toEqual(fresh.businesses)
+  }
 })
 it('tracks layoffs, income and unemployment without clawing back earned wages', () => {
   const b = coldWorld(2026).bases.b0
@@ -139,125 +156,6 @@ it('shares local automation gains more strongly when workers can switch jobs', (
   expect(gain(0, 0.15)).toBeCloseTo(gain(0, 0.6))
 })
 
-it('clears each Zig job market in one pass and preserves contracts between reviews', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  for (const kind of ['city', 'colony'] as const) {
-    setEngine(undefined)
-    const ref = coldWorld(2026).bases.b0
-    ref.kind = kind
-    if (kind === 'colony') {
-      ref.population = 2000
-      ref.industry = 5
-    }
-    const actual = structuredClone(ref)
-    for (const step of [recruit, recruit, renewShifts, recruit, renewShifts]) {
-      for (const b of [ref, actual]) {
-        setEngine(b === ref ? undefined : e)
-        const water = b.businesses?.浄水施設
-        if (water?.wage) {
-          water.wage *= 2
-          water.arrears = water.payroll
-          water.delinquent = 3
-        }
-        step(b, 1)
-      }
-      expect(actual.labor).toEqual(ref.labor)
-      expect(actual.businesses).toEqual(ref.businesses)
-      expect(actual.plots).toEqual(ref.plots)
-    }
-  }
-  expect(e.world!.counts[43]).toBe(6)
-  expect(e.world!.counts[44]).toBe(4)
-  expect(e.world!.counts[86]).toBe(0)
-  expect(e.world!.counts[67]).toBe(4)
-  expect(e.world!.counts[68]).toBe(6)
-})
-
-it('carries employment and pay across Zig shift batches', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const ref = coldWorld(2026).bases.b0
-  recruit(ref, 1)
-  const job = ref.businesses!.浄水施設
-  for (let i = 0; i < 1050; i++)
-    ref.businesses!['job' + i] = {
-      ...job,
-      workers: 100,
-      wage: 0.13 + i / 1000,
-      arrears: 20,
-      payroll: 20,
-      delinquent: 3,
-    }
-  const actual = structuredClone(ref)
-  renewShifts(ref, 1)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  setEngine(e)
-  renewShifts(actual, 1)
-  expect(e.world!.counts[85]).toBe(1)
-  expect(e.world!.counts[44]).toBe(3)
-  expect(actual.labor).toEqual(ref.labor)
-  expect(actual.businesses).toEqual(ref.businesses)
-})
-
-it('quotes automated jobs, applies course credits and reconciles a shrinking workforce in Zig', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const ref = createWorld(2026).bases.b0
-  const water = ref.businesses!.浄水施設
-  ref.equipment!.浄水施設.levels.automation = 5
-  water.robots = { units: 20, value: 10, share: 0.01 }
-  water.openings = (water.workers ?? 0) + 250
-  water.turnoverTrend = 20
-  water.earningsTrend = -10
-  water.newHire = false
-  ref.labor!.unemployed = 120
-  const actual = structuredClone(ref)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  for (const b of [ref, actual]) {
-    setEngine(b === ref ? undefined : e)
-    retrain(b, 17.25)
-    recruit(b, 5)
-    reconcileWorkforce(b, Math.floor(b.labor!.force / 2))
-  }
-  expect(e.world!.counts[69]).toBeGreaterThan(0)
-  expect(e.world!.counts[67]).toBe(1)
-  expect(actual.academy).toEqual(ref.academy)
-  expect(actual.labor).toEqual(ref.labor)
-  expect(actual.businesses).toEqual(ref.businesses)
-})
-
-it('clears oversized Zig offers without splitting competition for the last worker', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const ref = coldWorld(2026).bases.b0
-  ref.kind = 'colony'
-  ref.population = 100
-  ref.factories = Array.from({ length: 190 }, (_, i) => 'plant' + i)
-  const actual = structuredClone(ref)
-  recruit(ref, 1)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  setEngine(e)
-  recruit(actual, 1)
-  expect(e.world!.counts[86]).toBe(1)
-  expect(e.world!.counts[43]).toBe(0)
-  expect(actual.labor).toEqual(ref.labor)
-  expect(actual.businesses).toEqual(ref.businesses)
-})
-
 it('retains enterprise order after a same-size factory replacement', () => {
   const b = coldWorld(2026).bases.b0
   b.factories = ['製鋼所', 'ガラス工場']
@@ -293,4 +191,34 @@ it('refreshes inactive jobs on every review and follows replacement shops', () =
   recruit(fresh, 1)
   expect(b.labor).toEqual(fresh.labor)
   expect(b.businesses).toEqual(fresh.businesses)
+})
+
+it('clears a replaced inactive business even with an unchanged list of vacancies', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const books = b.businesses!
+  books.旧工場 = { ...books.浄水施設, workers: 10 }
+  recruit(b, 1)
+  expect(books.旧工場.workers).toBe(0)
+  books.旧工場 = { ...books.旧工場, workers: 4 }
+  recruit(b, 1)
+  expect(books.旧工場.workers).toBe(0)
+  expect(books.旧工場.departures).toBe(4)
+})
+
+it('refreshes the tools and employer behind an unchanged job roster', () => {
+  const b = createWorld(2026).bases.b0
+  const review = () => withWorkplaces(() => recruit(b, 1))
+  review()
+  const name = '製鋼所'
+  const gear = b.equipment![name]
+  b.equipment![name] = { ...gear, tools: 0 }
+  for (let i = 0; i < 2; i++) {
+    if (i) b.businesses![name] = { ...b.businesses![name], wage: 0.7 }
+    const fresh = structuredClone(b)
+    review()
+    recruit(fresh, 1)
+    expect(b.labor).toEqual(fresh.labor)
+    expect(b.businesses).toEqual(fresh.businesses)
+  }
 })

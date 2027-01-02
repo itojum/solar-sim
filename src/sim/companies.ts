@@ -1,9 +1,5 @@
 import { reviewGroups } from './companyGroups'
 import * as branchFacts from './branchFacts'
-import { acquireBusinesses, annualReview } from './reorganizationWasm'
-import { leavePlot, purchase } from './companyRightsWasm'
-import { engine } from '../wasm/engine'
-import { closeEnterprises } from './enterpriseWasm'
 import { divideCompany, headquartersLimit } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
@@ -112,7 +108,6 @@ export function buyPlots(
   name: string,
   units: number,
 ) {
-  if (engine?.world) return !!purchase(engine.world, w, b, name, units, f)
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -148,7 +143,6 @@ export function buyPlots(
   return true
 }
 export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
-  if (engine?.world) return purchase(engine.world, w, b, name, units)
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -197,7 +191,7 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
 }
-export function withdraw(
+function withdraw(
   w: World,
   f: Company,
   i: number,
@@ -206,7 +200,6 @@ export function withdraw(
   l: Lot,
   proceeds: number,
 ) {
-  if (engine?.world) return leavePlot(engine.world, w, f, i, b, p, l, proceeds)
   const r = f.branches[i], x = b.businesses?.[r.name]
   if (x) postCash(x, -proceeds, l)
   const residual = releaseBranch(
@@ -224,7 +217,7 @@ export function withdraw(
   note(w, f, b, r.name + 'から撤退し組合へ返還')
 }
 
-function settleBranchesTS(w: World, f: Company) {
+function settleBranches(w: World, f: Company) {
   for (let i = f.branches.length - 1; i >= 0; i--) {
     const r = f.branches[i],
       b = w.bases[r.base],
@@ -327,7 +320,7 @@ function settle(w: World, f: Company, sales: number) {
     f.fees += fee
     f.lastIncome -= fee
   }
-  settleBranchesTS(w, f)
+  settleBranches(w, f)
   if (!f.branches.length) liquidateOrbitalShares(w, f)
   else shareProfit(w, f, payable ? fee : 0)
   // Return excess cash to the founding cooperative, not to the treasury.
@@ -352,8 +345,7 @@ export function closeCompanies(w: World) {
   w.companyDay = w.day
   const live: Company[] = []
   const counts: Record<string, number> = {}
-  if (engine?.world) closeEnterprises(engine.world, w, live, counts)
-  else for (const id in w.companies) {
+  for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
     valuesOf(w.seed, f)
@@ -376,11 +368,6 @@ export function closeCompanies(w: World) {
   growCompanies(w, live)
   const age = w.day - START_DAY
   if (age % 90 === 0) reviewGroups(w, live, age % 360 === 0)
-  if (engine?.world) {
-    if (age % 90 === 0) acquireBusinesses(engine.world, w, live)
-    if (age % 360 === 0) annualReview(engine.world, w, live, counts)
-    return
-  }
   if ((w.day - START_DAY) % 90 === 0) reviewSuccession(w, live)
   const annual = (w.day - START_DAY) % 360 === 0
   if (!annual) return

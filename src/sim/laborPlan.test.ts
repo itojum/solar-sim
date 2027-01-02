@@ -1,9 +1,5 @@
-import { productionMonth } from './accounts'
 import { mobilityRate } from './laborPlan'
-import { reviewCycle } from './rotation'
 import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import { dismiss } from './employment'
 import { coldWorld } from './index'
 import { settleEmployment } from './labor'
@@ -77,18 +73,12 @@ it('keeps exhausted quotas, arrears and the salary calendar independent', () => 
   expect(x.laborPlan?.hiringDay).toBe(270)
 })
 
-it('matches the live Wasm auction across a saved quarter and salary review', ({
-  onTestFinished,
-}) => {
+it('resumes the auction across a saved quarter and salary review', () => {
   const b = coldWorld(3).bases.b0
   month(b, 30)
   const copy = JSON.parse(JSON.stringify(b)) as Base
-  const wasm = testEngine()
-  onTestFinished(() => setEngine(undefined))
   for (let day = 60; day <= 210; day += 30) {
-    setEngine(undefined)
     month(b, day)
-    setEngine(wasm)
     month(copy, day)
     expect(copy.labor).toEqual(b.labor)
     for (const [name, shop] of Object.entries(b.businesses!)) {
@@ -96,22 +86,6 @@ it('matches the live Wasm auction across a saved quarter and salary review', ({
       expect(other.laborPlan).toEqual(shop.laborPlan)
       expect(other.exitRemainder).toBe(shop.exitRemainder)
       expect(other.laborPlan?.remaining ?? 0).toBeGreaterThanOrEqual(0)
-    }
-  }
-})
-
-it('settles identical employment with one or six month investment rotations', () => {
-  const small = coldWorld(2026)
-  small.day += 30
-  const large = structuredClone(small)
-  productionMonth(small, reviewCycle(1))
-  productionMonth(large, reviewCycle(72))
-  for (const b of Object.values(small.bases)) {
-    const other = large.bases[b.id]
-    expect(other.labor).toEqual(b.labor)
-    for (const [name, shop] of Object.entries(b.businesses ?? {})) {
-      expect(other.businesses![name].exitRemainder).toBe(shop.exitRemainder)
-      expect(other.businesses![name].laborPlan).toEqual(shop.laborPlan)
     }
   }
 })
@@ -178,24 +152,16 @@ it('accelerates the semiannual raise only for profitable vacancies without arrea
   expect(raised.laborPlan!.hourly).toBeGreaterThan(ordinary.laborPlan!.hourly)
 })
 
-it('matches full wage quotes for protected jobs with losses and overdue pay', ({ onTestFinished }) => {
+it('pays the contracted hourly rate to protected jobs despite losses or overdue pay', () => {
   const b = coldWorld(2026).bases.b0
   const shop = month(b, 30)
   expect(shop.laborPlan!.hourly).toBeGreaterThan(0)
   shop.laborPlan!.hourly *= 2
-  const live = testEngine()
-  onTestFinished(() => setEngine(undefined))
+  const hourly = shop.laborPlan!.hourly
   for (const [losses, delinquent] of [[0, 0], [3, 0], [0, 2]]) {
     const site = structuredClone(b)
     Object.assign(site.businesses!.浄水施設, { losses, delinquent })
-    const copy = structuredClone(site)
-    setEngine(undefined)
     const actual = month(site, 60)
-    setEngine(live)
-    const expected = month(copy, 60)
-    expect(actual.hours).toBe(expected.hours)
-    expect(actual.wage).toBe(expected.wage)
-    expect(actual.payroll).toBe(expected.payroll)
-    expect(site.labor).toEqual(copy.labor)
+    expect(actual.wage).toBe(hourly * actual.hours!)
   }
 })

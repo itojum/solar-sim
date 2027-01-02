@@ -48,7 +48,7 @@ export function leavesGroundReserves(port: Base, bill: Goods) {
   })
 }
 
-export function commissioningDepot(
+function commissioningDepot(
   port: Base,
   quote: NonNullable<ReturnType<typeof orbitalDelivery>>,
 ): OrbitalDepot {

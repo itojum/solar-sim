@@ -148,8 +148,15 @@ it('can export solar panels from a site making glass, without credit for importe
   surveyExports(w)
   expect(p.inquiries?.[i] ?? 0).toBe(0)
   p.made[17] = 1000
+  // Another product's bids and orders must not carry into this one.
+  const withoutGlassOrder = structuredClone(w)
+  withoutGlassOrder.bases[buyer.id].plant!.target[glass] = 0
   surveyExports(w)
+  surveyExports(withoutGlassOrder)
+  const control = withoutGlassOrder.bases[source.id].plant!
   expect(p.inquiries![i]).toBeGreaterThan(0)
+  expect(p.inquiries![i]).toBe(control.inquiries![i])
+  expect(p.netback![i]).toBe(control.netback![i])
 })
 
 it('funds a viable local batch from supplier surplus and records an equal claim', () => {
@@ -236,11 +243,7 @@ it('accepts a working machinery line supplied by imported parts without creating
   expect(p.inquiries?.[item] ?? 0).toBe(0)
 })
 
-it('surveys factories and mines once per ledger, including the active manifest', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('surveys factories and mines once per ledger, including the active manifest', async () => {
   const { w, buyer, source, rival } = market()
   rival.bodyId = 'moon'
   rival.plant.made[silica] = 1e9
@@ -255,67 +258,8 @@ it('surveys factories and mines once per ledger, including the active manifest',
   } as unknown as Ship
   const expected = structuredClone(w)
   surveyExports(expected)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   surveyExports(w)
-  for (const rule of [80, 81, 83]) expect(e.world!.counts[rule]).toBe(1)
   expect(source.plant.afloat![glass]).toBeGreaterThanOrEqual(23)
   for (const port of [source, rival, buyer])
     expect(port.plant).toEqual(expected.bases[port.id].plant)
-})
-
-it('uses the cargo advance before requesting supplier capital in one production ledger', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { openBank, withLoanIndex, fundUntilPayment } = await import('./credit')
-  const { productionFinance } = await import('./productionFinance')
-  const { w, source } = market()
-  const f = w.factions[source.ownerId]
-  f.bank = openBank()
-  f.bank.cash = f.bank.equity = 1e6
-  const p = source.plant
-  const row = () => Array<number>(40).fill(0)
-  p.price.fill(1)
-  p.inquiries = row()
-  p.netback = row()
-  p.inquiries[glass] = 100
-  p.productionCost![glass] = 2
-  p.netback[glass] = 5
-  source.stock.energy = source.reserves.energy = 10000
-  const active = {
-    state: '稼働' as const, rate: 1, capacity: 20, profit: 1,
-    reserves: 109, losses: 0, reason: '',
-  }
-  source.businesses = {
-    ケイ石鉱山: { ...active },
-    [name]: { ...active, reserves: 0, payroll: 100 },
-  }
-  const aboard = row()
-  aboard[glass] = 100
-  source.enterpriseStock = {
-    quantity: row(), value: row(), shipped: row(), aboard, transit: aboard.slice(),
-  }
-  w.ships = {
-    cargo: {
-      originId: source.id,
-      route: { arrive: w.day + 90 },
-      contract: { item: glass, goodsCr: 1000, seller: f.id },
-    } as Ship,
-  }
-  w.lines = {}
-  const expected = structuredClone(w)
-  const copy = expected.bases[source.id]
-  const owner = expected.factions[source.ownerId]
-  const withoutLoan = structuredClone(copy)
-  fundProcessing(withoutLoan)
-  expect(withoutLoan.businesses![name].raised).toBeGreaterThan(0)
-  withLoanIndex(() => fundUntilPayment(copy, owner), expected)
-  fundProcessing(copy)
-  expect(copy.businesses![name].advanced).toBeGreaterThan(0)
-  expect(copy.businesses![name].raised).toBeUndefined()
-  const live = testEngine().world!
-  withLoanIndex(() => productionFinance(live, w, [source]), w)
-  expect(live.counts[245]).toBe(1)
-  expect(source.businesses).toEqual(copy.businesses)
-  expect(f.bank).toEqual(owner.bank)
 })

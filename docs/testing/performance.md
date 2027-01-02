@@ -27,7 +27,7 @@ gh workflow run bench.yml --ref main -f base="$sha" -f branch="$sha" -f aa=true
 
 比較元・変更後はリモートから取得可能なコミットを指定する。測定を繰り返すときはワークフローの版も固定する。10年では試行ごとに両プロセスを起動し直し、先頭シードで暖機する。200年は1シード1ジョブの同時実行で暖機なし。10年と200年で測定方式が異なるため、方向の違いを年代差だけに帰属させない。
 
-TSの各ジョブは bench-pairs-* に bench-pairs.json を保存する。ローカルのGit作業ツリーでは scripts/bench.mjs に --pairs 出力先 を渡す。A/Aはさらに --aa を付ける。SHAはHEADを表すので、未コミット変更のない比較元・変更後を使う。既存の200年詳細統計 --output とは別ファイルを使う。Wasmは対象外。
+TSの各ジョブは bench-pairs-* に bench-pairs.json を保存する。ローカルのGit作業ツリーでは scripts/bench.mjs に --pairs 出力先 を渡す。A/Aはさらに --aa を付ける。SHAはHEADを表すので、未コミット変更のない比較元・変更後を使う。既存の200年詳細統計 --output とは別ファイルを使う。
 
 - schema 1 は env に両版と実行スクリプトのSHA、Node、V8、CPU、並列度、実行IDを収録。settings は方式・日数・試行数など、seeds は指定順。
 - pairs は計測順。round、position、seed、order、暖機条件を記録。a が比較元、b が変更後。各側の総CPU、進行CPU、実経過はµs。ピークRSSはプロセス起動以来のKiB。Workerの送信・バッファ検査回数、返信、再利用も記録。equal は月別系列と最終世界の両ハッシュ一致。セーブ本体は含めない。

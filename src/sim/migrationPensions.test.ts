@@ -1,15 +1,11 @@
 import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import { createWorld, relationKey, step } from './index'
 import { migrate } from './migration'
 import { census } from './demography'
 import { careers } from './pension'
 import { serveStations } from './station'
 
-it('keeps legacy pension keys lazy and ordered during ground migration', ({
-  onTestFinished,
-}) => {
+it('keeps legacy pension keys lazy and ordered during ground migration', () => {
   const w = createWorld(2026),
     a = w.bases.b0,
     b = w.bases.b1
@@ -36,8 +32,6 @@ it('keeps legacy pension keys lazy and ordered during ground migration', ({
     'f1',
     a.ownerId,
   ])
-  setEngine(testEngine())
-  onTestFinished(() => setEngine(undefined))
   migrate(copy)
   for (const p of [a, b])
     expect(JSON.stringify(copy.bases[p.id].demography)).toBe(
@@ -45,9 +39,7 @@ it('keeps legacy pension keys lazy and ordered during ground migration', ({
     )
 })
 
-it('uses the returned crew’s pension mix for the replacement station crew', ({
-  onTestFinished,
-}) => {
+it('uses the returned crew’s pension mix for the replacement station crew', () => {
   const w = createWorld(0)
   for (let i = 0; i < 60; i++) step(w)
   const station = Object.values(w.bases).find((b) => b.kind === 'station')!
@@ -66,8 +58,6 @@ it('uses the returned crew’s pension mix for the replacement station crew', ({
   serveStations(w)
   expect(station.population).toBeCloseTo(12)
   expect(station.demography!.pensionOrigins).not.toEqual(origins)
-  setEngine(testEngine())
-  onTestFinished(() => setEngine(undefined))
   serveStations(copy)
   for (const p of Object.values(w.bases)) {
     const d = copy.bases[p.id].demography

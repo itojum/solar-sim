@@ -69,9 +69,9 @@ it('pools purchasing power but retains each city’s deposits and public entitle
   )
 })
 
-it.for([false, true])(
-  'settles deposits, wages, insurance and delivered purchases once across members (Zig %s)',
-  async (zig, { onTestFinished }) => {
+it(
+  'settles deposits, wages, insurance and delivered purchases once across members',
+  () => {
     const { a, b, market, sites, prepare } = fixture()
     prepare()
     // Repairs and wage repayments happen between the order and settlement.
@@ -89,16 +89,6 @@ it.for([false, true])(
     market.plant!.essentialPaid = 0
     b.plant!.household = goods
     const stock = sum(a, 'durables') + sum(b, 'durables')
-    if (zig) {
-      const { testEngine } = await import('../test/wasm')
-      const { setEngine } = await import('../wasm/engine')
-      const e = testEngine()
-      setEngine(e)
-      onTestFinished(() => {
-        setEngine(undefined)
-        expect(e.world!.counts[31]).toBe(1)
-      })
-    }
     settleRegionalHouseholds(market, sites)
     const spent = (goods + b.serviceSales) * (1 + consumptionRate)
     const net = 70 - a.insurance!.premiums - b.insurance!.premiums

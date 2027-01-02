@@ -1,4 +1,3 @@
-import { engine } from '../wasm/engine'
 import { available, fundImport } from './importFunds'
 import type { Base, Ship, World } from './types'
 import type { TradeQuote } from './market'
@@ -196,7 +195,6 @@ export function reviewSlots(
 ) {
   const book = w.slots
   if (!book) return
-  if (engine?.world) return settleSlots(w, book, demand, booked)
   for (const key in book.routes) {
     const t = book.routes[key],
       l = w.lines?.[key],
@@ -310,84 +308,4 @@ export function settleSlot(
   if (received > 0) book.arrived++
   else book.failed++
   if (book.arrived + book.failed === book.loaded) book.inTransit = 0
-}
-
-function settleSlots(
-  w: World,
-  book: SlotBook,
-  demand: (b: Base, item: number) => number,
-  booked: Set<SupplyLine>,
-) {
-  const keys = Object.keys(book.routes)
-  if (!keys.length) return
-  // Route payments can refer to lost ports. Resolve the target account once,
-  // including two payments redirected to the very same treasury.
-  const refs = new Map<object, number>(),
-    funds: number[] = [],
-    payees: ((v: number) => void)[] = []
-  function account(id: string, owner: string) {
-    const b = w.bases[id]
-    const budget =
-      !b || b.ownerId !== owner || b.status === 'abandoned'
-        ? w.factions[owner]?.budget
-        : undefined
-    const ref = budget ?? b ?? {}
-    let k = refs.get(ref)
-    if (k === undefined) {
-      k = refs.size
-      refs.set(ref, k)
-      funds.push(budget ? budget.reserves : (b?.merchants ?? 0), 0)
-      payees.push((v) => {
-        if (budget) budget.reserves = v
-        else if (b) b.merchants = v
-      })
-    }
-    return k
-  }
-  const rows: number[] = []
-  for (const key of keys) {
-    const t = book.routes[key],
-      l = w.lines?.[key],
-      a = w.bases[t.from],
-      b = w.bases[t.to]
-    const market =
-      !!l &&
-      !!a &&
-      !!b &&
-      !a.blockade &&
-      !b.blockade &&
-      a.ownerId === t.seller &&
-      b.ownerId === t.buyer
-    rows.push(
-      account(t.from, t.seller),
-      account(t.to, t.buyer),
-      +market,
-      +(b?.businesses?.商社?.state === '閉鎖'),
-      market ? demand(b, l.item) : 0,
-      +(a?.businesses?.商社?.state === '閉鎖'),
-      t.next,
-      t.until,
-      t.count,
-      t.fee,
-      0,
-    )
-  }
-  const at = 5 + funds.length
-  const out = engine!.world!.ledger(191, at + rows.length, (d) => {
-    d.set([w.day, book.returned, book.penalties, book.cancelled, refs.size])
-    d.set(funds, 5)
-    d.set(rows, at)
-  })
-  book.returned = out[1]
-  book.penalties = out[2]
-  book.cancelled = out[3]
-  for (let j = 0; j < payees.length; j++)
-    if (out[6 + 2 * j]) payees[j](out[5 + 2 * j])
-  for (let j = 0; j < keys.length; j++)
-    if (out[at + 11 * j + 10]) {
-      const key = keys[j],
-        line = w.lines?.[key]
-      if (line) booked.delete(line)
-      remove(book, key)
-    }
 }

@@ -77,11 +77,7 @@ it('moves residents without creating or losing any', () => {
   expect(f.settlementBill!).toBeGreaterThan(bill)
 })
 
-it('matches the monthly Wasm ferry manifest and cash transfer', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('keeps the monthly ferry manifest and cash transfer', async () => {
   const w = createWorld(0)
   advance(w, 2)
   const b = station(w)
@@ -90,11 +86,7 @@ it('matches the monthly Wasm ferry manifest and cash transfer', async ({
   w.bases.b0.plant!.stock[5] = 1
   const reference = structuredClone(w)
   serveStations(reference)
-  const wasm = testEngine()
-  setEngine(wasm)
-  onTestFinished(() => setEngine(undefined))
   serveStations(w)
-  expect(wasm.world!.counts[232]).toBeGreaterThan(0)
   expect(b.population).toBeCloseTo(12)
   expect(b.cycles).toEqual(reference.bases[b.id].cycles)
   expect(b.plant!.stock).toEqual(reference.bases[b.id].plant!.stock)
@@ -104,11 +96,7 @@ it('matches the monthly Wasm ferry manifest and cash transfer', async ({
   )
 })
 
-it('rechecks a second rotation against the same treasury and leaves an unfuelled shuttle on the ground', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('rechecks a second rotation against the same treasury and leaves an unfuelled shuttle on the ground', async () => {
   const w = createWorld(0)
   advance(w, 2)
   const first = station(w)
@@ -140,11 +128,7 @@ it('rechecks a second rotation against the same treasury and leaves an unfuelled
   serveStations(ref)
   expect(ref.bases[first.id].population).toBeCloseTo(12)
   expect(ref.bases[second.id].population).toBe(6)
-  const wasm = testEngine()
-  setEngine(wasm)
-  onTestFinished(() => setEngine(undefined))
   serveStations(w)
-  expect(wasm.world!.counts[232]).toBe(2)
   expect(w.factions[first.ownerId].budget).toEqual(
     ref.factions[first.ownerId].budget,
   )

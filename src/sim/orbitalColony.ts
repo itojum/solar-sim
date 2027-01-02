@@ -1,6 +1,5 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { orbitFunding, fundColonies, type ColonyOffer } from './orbitalFunding'
+import { orbitFunding } from './orbitalFunding'
 import { orbitWage as wages } from './orbitalIndustry'
 import { systemOf } from '../orbit/kepler'
 import { empty, record, resources } from './core'
@@ -80,35 +79,6 @@ function announce(w: World, p: Base, text: string) {
   )
 }
 
-type RunPlan = {
-  fee: number
-  margin: number
-  surplus: number
-  idle: number
-  jobs: number
-  wage: number
-  supply: boolean
-  expand: boolean
-  target: number
-  add: boolean
-  hardware: number
-  water: number
-  food: number
-  retire: boolean
-}
-function market(p: Base, active: boolean) {
-  return [0, 1, 2, 3, 4]
-    .map((i) => (p.plant ? price(p, i) : 0))
-    .concat(
-      p.labor?.reference ?? 0.15,
-      p.housing?.rent ?? 0,
-      p.housing?.vacant ?? 0,
-      p.grid?.fuel ?? 0,
-      p.grid?.au ?? 1,
-      active ? (customer(p)?.reserves ?? 0) : 0,
-    )
-}
-
 function available(w: World, d: OrbitalDepot, p: Base) {
   return (
     !!(d.project ?? w.factions[d.ownerId]?.budget) &&
@@ -121,80 +91,16 @@ function available(w: World, d: OrbitalDepot, p: Base) {
   )
 }
 
-function runColonies(w: World, depots: OrbitalDepot[]) {
-  const live = engine?.world
-  if (!live || !depots.length) return
-  // Plans depend on the customer and the project's own reserve only.
-  // Apply charters and actual cross-project payments in the original order.
-  const plans = live.ledger(90, 40 * depots.length, (data) => {
-    let i = 0
-    for (const d of depots) {
-      const p = w.bases[d.builderId],
-        a = d.colony!,
-        h = d.habitat
-      const active = available(w, d, p)
-      data.set(
-        [
-          ...market(p, active),
-          Number(active),
-          a.residents,
-          h?.people ?? 0,
-          p.orbitalLink?.gridFuel ?? a.metered,
-          a.metered,
-          w.day - a.since,
-          a.construction ?? 0,
-          a.trialNet ?? 0,
-          a.surplus,
-          a.idle,
-          a.modules,
-          Number(!!d.flight),
-          Number(!!d.project),
-          d.project?.reserves ?? 0,
-          d.project?.target ?? 0,
-          h?.arrears ?? 0,
-          Number(!!(p.plots && p.population && !p.unmanned)),
-        ],
-        i,
-      )
-      i += 40
-    }
-  })
-  for (let k = 0; k < depots.length; k++) {
-    const i = k * 40
-    operate(w, depots[k], {
-      fee: plans[i + 28],
-      margin: plans[i + 29],
-      surplus: plans[i + 19],
-      idle: plans[i + 20],
-      jobs: plans[i + 30],
-      wage: plans[i + 31],
-      supply: !!plans[i + 32],
-      expand: !!plans[i + 33],
-      target: plans[i + 34],
-      add: !!plans[i + 35],
-      hardware: plans[i + 36],
-      water: plans[i + 37],
-      food: plans[i + 38],
-      retire: !!plans[i + 39],
-    })
-  }
-}
-
 // One project per country and planetary system. Compare local demand
 // against 60 closings of capital recovery, never a scripted year.
 export function planColonies(w: World) {
-  const live = engine?.world
-  const depots: OrbitalDepot[] = []
   const occupied = new Set<string>()
   for (const d of Object.values(w.orbitalDepots ?? {})) {
     if (!d.retired) occupied.add(d.ownerId + '/' + systemOf(d.bodyId))
     if (d.colony && !d.retired) {
-      if (!live) operate(w, d)
-      else if (w.bases[d.builderId]) depots.push(d)
+      operate(w, d)
     }
   }
-  runColonies(w, depots)
-  if (live) return planSites(w, occupied)
   const bids = new Map<
     string,
     { p: Base; net: number; cost: number; run: number }
@@ -287,93 +193,6 @@ function startColony(
   announce(w, p, '建設を開始')
 }
 
-function planSites(w: World, occupied: Set<string>) {
-  const live = engine!.world!
-  const sites: {
-    p: Base
-    f: World['factions'][string]
-    buyer: NonNullable<Base['businesses']>[string]
-    key: string
-  }[] = []
-  for (const id in w.bases) {
-    const p = w.bases[id],
-      f = w.factions[p.ownerId],
-      buyer = p.businesses?.太陽光パネル群
-    if (!f?.budget || !p.plant || !p.grid || !buyer) continue
-    const site = orbitalSite(p.bodyId)
-    if (!site) continue
-    sites.push({ p, f, buyer, key: p.ownerId + '/' + site.system })
-  }
-  if (!sites.length) return
-  const qualified = live.ledger(205, 18 * sites.length, (data) => {
-    let i = 0
-    for (const { p, f, buyer, key } of sites) {
-      data.set(
-        [
-          Number(!!f.mergedInto),
-          f.tech.life,
-          f.tech.shipbuilding,
-          f.tech.energy,
-          p.population,
-          Number(!!p.unmanned),
-          Number(!!p.ring),
-          Number(p.kind === 'station'),
-          Number(p.status === 'abandoned' || p.status === 'evacuating'),
-          Number(!!w.orbitalDepots?.[p.id]),
-          Number(canExport(w, p)),
-          localTech(p, f).life,
-          Number(occupied.has(key)),
-          Number(buyer.state === '稼働'),
-          Number(!!buyer.arrears),
-          buyer.reserves,
-          p.grid!.fuel,
-        ],
-        i,
-      )
-      i += 18
-    }
-  })
-  const offers: ColonyOffer[] = []
-  for (const [i, { p, key }] of sites.entries()) {
-    if (!qualified[i * 18 + 17]) continue
-    const kit = { ...empty(), metal: 102, energy: 4 }
-    const delivery = orbitalDelivery(w, p, p.bodyId, kit)
-    if (delivery) offers.push({ p, key, kit, delivery })
-  }
-  if (!offers.length) return
-  const rows = live.ledger(89, 34 * offers.length, (data) => {
-    let i = 0
-    for (const { p, kit, delivery } of offers) {
-      data.set(market(p, true), i)
-      i += 11
-      for (const goods of [kit, delivery.cost, p.stock, p.reserves])
-        for (const r of resources) data[i++] = goods[r]
-      i += 3
-    }
-  })
-
-  const profitable = []
-  for (const [j, offer] of offers.entries()) {
-    const i = j * 34 + 31
-    if (rows[i + 2] > 0)
-      profitable.push({
-        ...offer,
-        cost: rows[i],
-        run: rows[i + 1],
-        net: rows[i + 2],
-      })
-  }
-  if (!profitable.length) return
-  for (const { p, d, construction, propellant } of fundColonies(
-    w,
-    profitable,
-  )) {
-    const depots: Record<string, OrbitalDepot> = (w.orbitalDepots ??= {})
-    depots[p.id] = d
-    startColony(w, p, d, construction, propellant)
-  }
-}
-
 function canFund(w: World, p: Base, cost: number, run: number) {
   const budget = w.factions[p.ownerId].budget!
   // Cash for the first consolidated supply flight as well as a year of operation.
@@ -397,7 +216,7 @@ function canFund(w: World, p: Base, cost: number, run: number) {
   if (budget.reserves >= cost + 12 * run) return { funding: undefined }
 }
 
-function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
+function operate(w: World, d: OrbitalDepot) {
   const p = w.bases[d.builderId],
     a = d.colony!,
     budget = d.project ?? w.factions[d.ownerId]?.budget
@@ -408,16 +227,14 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
   const active = available(w, d, p)
   const buyer = active ? customer(p) : undefined
   const link = p.orbitalLink
-  const delta = !plan && link ? Math.max(0, link.gridFuel - a.metered) : 0
+  const delta = link ? Math.max(0, link.gridFuel - a.metered) : 0
   if (link) a.metered = link.gridFuel
   const recovery =
-    !plan && w.day - a.since <= 60 * 30 ? (a.construction ?? 0) / 60 : 0
-  const run = !plan && active ? monthly(p, old) : 0
-  const fee = plan
-    ? plan.fee
-    : buyer
-      ? Math.min(buyer.reserves * 0.1, tariff(p, delta, run, recovery))
-      : 0
+    w.day - a.since <= 60 * 30 ? (a.construction ?? 0) / 60 : 0
+  const run = active ? monthly(p, old) : 0
+  const fee = buyer
+    ? Math.min(buyer.reserves * 0.1, tariff(p, delta, run, recovery))
+    : 0
   let serviceFee = 0
   if (buyer && fee > 0) {
     serviceFee = payOrbitService(w, d, fee, buyer)
@@ -426,62 +243,50 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
     a.sales += fee
   }
 
-  let supply: boolean
-  if (plan) {
-    a.lastMargin = plan.margin
-    a.trialNet = 0
-    a.surplus = plan.surplus
-    a.idle = plan.idle
-    supply = plan.supply
-  } else {
-    a.lastMargin = active
-      ? fee - serviceFee + (a.trialNet ?? 0) - run - recovery
-      : 0
-    a.trialNet = 0
-    a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
-    const viable =
-      active &&
-      (!d.project ||
-        people ||
-        d.flight ||
-        d.project.reserves >= monthly(p, complement)) &&
-      buyer &&
-      !h?.arrears &&
-      forecast(p) > monthly(p, complement)
-    supply = !!viable && !d.flight
-    if (!viable || (old && a.lastMargin < 0) || (old && people < old)) a.idle++
-    else a.idle = 0
-  }
+  a.lastMargin = active
+    ? fee - serviceFee + (a.trialNet ?? 0) - run - recovery
+    : 0
+  a.trialNet = 0
+  a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
+  const viable =
+    active &&
+    (!d.project ||
+      people ||
+      d.flight ||
+      d.project.reserves >= monthly(p, complement)) &&
+    buyer &&
+    !h?.arrears &&
+    forecast(p) > monthly(p, complement)
+  const supply = !!viable && !d.flight
+  if (!viable || (old && a.lastMargin < 0) || (old && people < old)) a.idle++
+  else a.idle = 0
   if (h && a.idle >= 2)
-    h.offer.jobs = plan?.jobs ?? Math.max(0, people - complement)
+    h.offer.jobs = Math.max(0, people - complement)
   if (h && !a.idle) {
     h.offer.jobs = people
-    h.offer.wage = (plan?.wage ?? wages(p)) + h.offer.rent
+    h.offer.wage = wages(p) + h.offer.rent
   }
-  if ((plan?.retire ?? (!people && a.idle >= 6)) && retireOrbit(w, p)) {
+  if (!people && a.idle >= 6 && retireOrbit(w, p)) {
     if (link) connectOrbit(p, 0, 0)
     announce(w, p, '操業を終了し在庫を回収')
     return
   }
   if (supply && budget && !a.idle) {
-    const expand = plan
-      ? plan.expand
-      : !people ||
-        (a.surplus > monthly(p, people) * 3 && people < maxModules * complement)
-    const target = plan
-      ? plan.target
-      : expand
-        ? Math.min(maxModules * complement, people + complement)
-        : people
-    const add = plan?.add ?? target > a.modules * complement
+    const expand =
+      !people ||
+      (a.surplus > monthly(p, people) * 3 && people < maxModules * complement)
+    const target = expand
+      ? Math.min(maxModules * complement, people + complement)
+      : people
+    const add = target > a.modules * complement
     // Buy one panel and control package per new module in addition to the ring.
-    const hardware = plan?.hardware ?? (add ? 5 : 0)
+    const hardware = add ? 5 : 0
     if (expand && d.stock.metal >= hardware) {
       d.stock.metal -= hardware
       if (
         staffOrbit(w, p, {
           jobs: target,
-          wage: (plan?.wage ?? wages(p)) + 0.05,
+          wage: wages(p) + 0.05,
           rent: 0.05,
         })
       ) {
@@ -490,8 +295,8 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
       } else d.stock.metal += hardware
     }
     // Consolidate up to four periods of provisions on one local flight.
-    const water = plan?.water ?? 0.24 * target,
-      food = plan?.food ?? 0.12 * target
+    const water = 0.24 * target,
+      food = 0.12 * target
     const cargo = {
       ...empty(),
       metal: Math.max(0, 20 - d.stock.metal),

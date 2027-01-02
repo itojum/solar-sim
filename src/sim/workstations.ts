@@ -29,7 +29,7 @@ export const farmTools = [
 ] as const
 export type ToolLevel = 0 | 1 | 2 | 3 | 4 | 5
 const farmOutput = [0.16, 0.19, 1, 2, 4, 8]
-export const toolOutput = [0.25, 0.5, 1, 1.5, 2.5, 4]
+const toolOutput = [0.25, 0.5, 1, 1.5, 2.5, 4]
 export function toolsAt(
   b: Base,
   name: string,
@@ -46,8 +46,12 @@ export function toolsAt(
 
 // Farmland has a fixed capacity. Mechanisation changes openings instead
 // of multiplying harvests or dividing payroll per tonne a second time.
-export function throughputAt(b: Base, name: string) {
-  return name === '農場' ? 1 : toolsAt(b, name)
+export function throughputAt(
+  b: Base,
+  name: string,
+  level?: ToolLevel | null,
+) {
+  return name === '農場' ? 1 : toolsAt(b, name, level)
 }
 
 // Before the first payroll, infer prior earnings from the three kinds
