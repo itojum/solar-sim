@@ -13,7 +13,8 @@ import { boost, cruise, thrustLimit, type Drive } from './drive'
 import type { Route } from './index'
 import { Memo } from './cache'
 
-export const solarExclusionAU = 0.1
+// Thermal margin for interplanetary routes. Keep in sync with wasm/transfer.zig.
+export const solarExclusionAU = 0.3
 export type Knot = { t: number; p: Vec3; v: Vec3 }
 export type Cruise = {
   solver?: 'zig'

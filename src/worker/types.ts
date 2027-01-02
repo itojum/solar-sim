@@ -58,6 +58,8 @@ export type Save = {
   // A missing plant in a current save can be awaiting its first closing.
   preserveAccounts?: boolean
   techFields?: number
+  // Missing on saves made before the 0.3 AU booking rule.
+  solarExclusionAU?: number
   fraction?: number
   // `npm run simulate` が書き出したときの、計算コードの識別子。
   code?: string

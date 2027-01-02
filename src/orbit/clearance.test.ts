@@ -55,8 +55,8 @@ it('marks unsafe dates as infeasible in both fixed-date booking and chart genera
   expect(window.dv[row * 60 + col]).toBe(Infinity)
 })
 
-it('guards a 0.1 AU thermal exclusion zone before booking or loading a flight', () => {
-  expect(solarExclusionAU).toEqual(0.1)
+it('guards a 0.3 AU thermal exclusion zone before booking or loading a flight', () => {
+  expect(solarExclusionAU).toEqual(0.3)
   const g = grid('earth', 'mars', 9496.5)
   let rejected = 0,
     accepted = 0
