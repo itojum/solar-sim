@@ -118,7 +118,7 @@ export function aspirations(b: Base, owner: Faction) {
 const servicePerResident = 0.028
 const usefulLife = 96 // 30-day periods
 const initialStock = [7, 12, 4, 6]
-const initialSavings = [0.18, 0.46, 0.075, 0.11].map((v) => v * 1.000001)
+const initialSavings = [0.18, 0.46, 0.075, 0.11].map((v) => v * 0.999999)
 const initialWages = [0.085, 0.19, 0.028, 0.046]
 const assetWeights = [1, 3, 0.2, 0.6]
 const propensity = [0.88, 0.76, 0.95, 0.9]
