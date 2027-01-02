@@ -1,3 +1,4 @@
+import { earthCountries } from '../data/earthCountries'
 import type { Service } from './services'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
@@ -16,6 +17,11 @@ import type { World } from './types'
 // IMF WEO, NGDPD / WEOWORLD, 2026, expressed here in whole US dollars.
 // This fixed conversion is for presentation. Budgets and ledgers stay in Cr.
 export const EARTH_GDP_2026_USD = 128_003_776_000_000
+
+export const COUNTRIES_GDP_2026_USD = earthCountries.reduce(
+  (sum, country) => sum + country.gdpMillion * 1_000_000,
+  0,
+)
 
 function estimate(source: Accounts): Accounts {
   return {
@@ -257,7 +263,9 @@ export function calibrateOpening(
   // Use the same price basis for the backcast and the subsequent periods.
   sim.basePrices = sim.basePrices!.map((v) => v * adjust)
   sim.serviceBasePrices = sim.serviceBasePrices!.map((v) => v * adjust)
-  w.usdPerCr = EARTH_GDP_2026_USD / earth
+  w.usdPerCr =
+    (w.scenario === 'countries' ? COUNTRIES_GDP_2026_USD : EARTH_GDP_2026_USD) /
+    earth
   openingAccounts(w, sim)
   setConsumerBase(w)
   postCpi(w)

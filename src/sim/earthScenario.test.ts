@@ -1,0 +1,52 @@
+import { expect, it } from 'vitest'
+import { earthCountries } from '../data/earthCountries'
+import { createWorld, step } from './index'
+import { layOutWorld } from './shapes'
+
+it.each([2026, 0])(
+  '地球25か国で人口、船、決算と保存後の進行を照合する seed %i',
+  (seed) => {
+    const w = createWorld(seed, 'countries')
+    const bases = Object.values(w.bases)
+    expect(w.scenario).toBe('countries')
+    expect(Object.keys(w.factions)).toHaveLength(25)
+    expect(bases).toHaveLength(59)
+    expect(bases.reduce((sum, b) => sum + b.population, 0)).toBe(5_494_959_736)
+    const station = bases.find((b) => b.kind === 'station')!
+    expect(station.population).toBe(12)
+    expect(w.factions[station.ownerId].countryId).toBe('us')
+    expect(w.bodyAccounts!.earth.gdp * w.usdPerCr!).toBeCloseTo(
+      103_207_318_000_000,
+      0,
+    )
+    for (const country of earthCountries) {
+      const f = Object.values(w.factions).find(
+        (f) => f.countryId === country.id,
+      )!
+      const owned = bases.filter((b) => b.ownerId === f.id)
+      expect(owned.reduce((sum, b) => sum + (b.parked?.length ?? 0), 0)).toBe(4)
+      expect(w.bases[f.capitalId].cityId).toBe(country.cities[0].id)
+      for (const city of country.cities) {
+        expect(owned.find((b) => b.cityId === city.id)?.population).toBe(
+          city.population - (city.id === 'us-washington' ? 12 : 0),
+        )
+      }
+      const a = f.accounts!
+      expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
+      expect(a.gdp).toBeGreaterThan(0)
+    }
+    const loaded = JSON.parse(JSON.stringify(w)) as typeof w
+    layOutWorld(loaded)
+    expect(loaded.factions.f0.countryId).toBe('us')
+    expect(loaded.bases.b0.cityId).toBe('us-washington')
+    expect(loaded.usdPerCr).toBe(w.usdPerCr)
+    for (let i = 0; i < 30; i++) {
+      step(w)
+      step(loaded)
+    }
+    expect(JSON.stringify(loaded) === JSON.stringify(w)).toBe(true)
+    expect(loaded.bodyAccounts).toEqual(w.bodyAccounts)
+    expect(Number.isFinite(w.bodyAccounts!.earth.gdp)).toBe(true)
+  },
+  30000,
+)

@@ -1,6 +1,6 @@
 import { inject, vi } from 'vitest'
 import { deserialize, shared } from '../../scripts/world-store.mjs'
-import type { World } from '../sim/types'
+import type { OpeningMode, World } from '../sim/types'
 
 // 開始時の世界は、市場と企業の状態を落ち着かせる計算に1回2秒前後かかる。
 // 多くの試験が同じシードの世界を作るため、シードごとに1回だけ作り、以後は複製を渡す。
@@ -20,11 +20,14 @@ vi.mock('../sim/index', async (importOriginal) => {
   const worlds = (cache.testWorlds ??= new Map())
   const reuse = (
     kind: string,
-    make: (seed: number, randomNations?: boolean) => World,
+    make: (seed: number, mode?: OpeningMode) => World,
   ) => {
-    return (seed: number, randomNations = false) => {
-      const key = kind + seed + (randomNations ? '-random' : '')
-      const create = () => make(seed, randomNations)
+    return (seed: number, mode: OpeningMode = false) => {
+      const key =
+        kind +
+        seed +
+        (mode === 'countries' ? '-countries' : mode ? '-random' : '')
+      const create = () => make(seed, mode)
       let bytes = worlds.get(key)
       if (!bytes) {
         bytes = shared(inject('worldStore'), key, create)

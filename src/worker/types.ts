@@ -66,7 +66,7 @@ export type Save = {
 export type SlotHead = { day: number; seed: number; version?: number }
 export type Request =
   | { type: 'export' }
-  | { type: 'start'; seed: number; save?: Save; randomNations?: boolean }
+  | { type: 'start'; seed: number; save?: Save; randomNations?: boolean; scenario?: 'countries' }
   | { type: 'speed'; speed: number }
   | { type: 'policy'; policy: Policy }
   | { type: 'command'; command: Command }

@@ -3,6 +3,8 @@ import type { Resource, Tech } from '../sim/types'
 
 // Scenario weights in millions. Each city represents a wider catchment.
 export type City = {
+  shipyard?: boolean
+  capitalShare?: number
   name: string
   coordinates: [number, number]
   officeTools?: ToolLevel
