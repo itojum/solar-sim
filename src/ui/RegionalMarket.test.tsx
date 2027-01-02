@@ -48,7 +48,7 @@ it('links the country and body breakdowns to one market with a separate chart an
   const save: Save = {
     regionDetail: regionKey(japan.id, 'earth'),
     world,
-    version: 3,
+    version: 4,
     series: recordClosing(world, [], []),
   }
   const country = visit(start, {

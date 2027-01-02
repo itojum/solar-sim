@@ -71,7 +71,7 @@ it('transfers once per closing, excludes escrow and preserves both GDP and total
   settlePeace(w)
   expect(c.paid).toBe(0.5)
 })
-it('retains the prewar floor across a mid-war save, handles occupations and legacy wars', () => {
+it('retains the prewar floor across a mid-war save, handles occupations', () => {
   const { w, b, war } = scenario()
   delete w.postwar
   w.wars = [war]
@@ -84,9 +84,6 @@ it('retains the prewar floor across a mid-war save, handles occupations and lega
     host: b.ownerId,
     floor: 0.02,
   })
-  delete war.prewarDamage
-  agreePeace(w, war, false)
-  expect(w.postwar![0].remainingDamage).toBe(0)
 })
 it('reserves ordinary maintenance and books only paid repairs above the pre-war floor', () => {
   const { w, b, a, c } = scenario()
@@ -201,32 +198,4 @@ it('records the same cross-border transfer in both ledgers without changing GDP 
     payer.reparationsPaid,
   )
   expect([a, d].map((f) => f.accounts!.audit!.expenditure)).toEqual(before)
-})
-
-it('settles concurrent peace terms in agreement order with the Zig ledger', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, b, a, war } = scenario()
-  agreePeace(w, war, false)
-  b.plant!.warrant = { owner: a.id, arms: 280, works: 200 }
-  const ref = structuredClone(w)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  for (let month = 1; month <= 24; month++) {
-    for (const x of [ref, w]) {
-      setEngine(x === ref ? undefined : e)
-      x.day += 30
-      if (month === 3) x.wars.push(war)
-      if (month === 4) x.wars = []
-      settlePeace(x)
-      settlePeace(x)
-    }
-    expect(w.postwar).toEqual(ref.postwar)
-    expect(w.factions[a.id].budget).toEqual(ref.factions[a.id].budget)
-    expect(w.factions.f1.budget).toEqual(ref.factions.f1.budget)
-  }
-  expect(w.chronicle).toEqual(ref.chronicle)
-  expect(e.world!.counts[116]).toBe(47)
 })

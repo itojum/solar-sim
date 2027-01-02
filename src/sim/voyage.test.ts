@@ -7,7 +7,7 @@ import { arrivals, launch, transfer } from './logistics'
 import { checkVoyages, voyageRisk } from './voyage'
 
 function scenario() {
-  const w = createWorld(55)
+  const w = createWorld(77)
   const b = w.bases.b0,
     f = w.factions[b.ownerId]
   const r = transfer(w, 'earth', 'moon', f)!
@@ -102,6 +102,7 @@ it.each(['cargo', 'migration', 'tour', 'return', 'warship'] as const)(
         supply: 70,
         siege: 0,
         cause: 'test',
+        prewarDamage: 0,
       })
     } else if (kind !== 'cargo') {
       s.travel = kind
@@ -122,52 +123,6 @@ it.each(['cargo', 'migration', 'tour', 'return', 'warship'] as const)(
   },
 )
 
-import { renewBookings } from './migrate'
-import { closestSolarAU, isRouteSafe, position, lambert } from '../orbit'
-it('updates a legacy pending Sun-crossing booking before departure', () => {
-  const { w, s, f } = scenario()
-  f.tech.propulsion = 5
-  delete s.engine // Legacy saves did not track the installed propulsion unit.
-  const depart = 9920.5,
-    arrive = depart + 6
-  const r1 = position('earth', depart),
-    r2 = position('mars', arrive)
-  s.route = {
-    from: 'earth',
-    to: 'mars',
-    r1,
-    v1: lambert(r1, r2, 6)!.v1,
-    depart,
-    arrive,
-    dv: 99,
-  }
-  expect(isRouteSafe(s.route)).toBe(false)
-  renewBookings(w)
-  expect(w.ships[s.id]).toBeDefined()
-  expect(isRouteSafe(s.route)).toBe(true)
-})
-
-it('preserves launched legacy routes and replaces future bookings inside 0.3 AU', () => {
-  const { w, s, f } = scenario()
-  f.tech.propulsion = 5
-  delete s.engine
-  const depart = 20000
-  const r1 = position('earth', depart)
-  const old = {
-    from: 'earth', to: 'venus', depart, arrive: depart + 62, r1,
-    v1: lambert(r1, position('venus', depart + 62), 62)!.v1, dv: 75,
-  }
-  expect(closestSolarAU(old)).toBeCloseTo(0.154, 3)
-  s.route = structuredClone(old)
-  w.day = depart + 1
-  renewBookings(w)
-  expect(s.route).toEqual(old)
-  w.day = depart - 1
-  renewBookings(w, 0.1)
-  expect(w.ships[s.id]).toBe(s)
-  expect(isRouteSafe(s.route)).toBe(true)
-  expect(s.route.to).toBe('venus')
-})
 
 it('keeps transit in manifests, wakes for losses and rebuilds at closing', () => {
   const { w, b, f, r, s } = scenario()
@@ -213,29 +168,20 @@ it('keeps transit in manifests, wakes for losses and rebuilds at closing', () =>
   )
 })
 
-it('quotes without drawing and consumes the departure draw once in Zig', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('quotes without drawing and consumes the departure draw once', () => {
   const { w, s } = scenario()
   const initial = w.rngState
   const risk = voyageRisk(w, s)
   const ref = structuredClone(w)
   checkVoyages(ref)
-  const e = testEngine()
-  setEngine(e)
-  try {
-    expect(voyageRisk(w, s)).toBeCloseTo(risk, 12)
-    expect(w.rngState).toBe(initial)
-    checkVoyages(w)
-    expect(w.rngState).toBe(ref.rngState)
-    expect(s.failureDay).toBe(ref.ships[s.id]?.failureDay)
-    const state = w.rngState
-    checkVoyages(w)
-    expect(w.rngState).toBe(state)
-    expect(e.world!.counts[25]).toBeGreaterThanOrEqual(2)
-  } finally {
-    setEngine(undefined)
-  }
+  expect(voyageRisk(w, s)).toBeCloseTo(risk, 12)
+  expect(w.rngState).toBe(initial)
+  checkVoyages(w)
+  expect(w.rngState).toBe(ref.rngState)
+  expect(s.failureDay).toBe(ref.ships[s.id]?.failureDay)
+  const state = w.rngState
+  checkVoyages(w)
+  expect(w.rngState).toBe(state)
 })
 
 it('keeps live colony missions in launch order through additions and deletion', () => {
@@ -293,5 +239,34 @@ it('wakes a checked leg for loss or arrival and preserves daily freight dates', 
     }, slot)
     w.day++
     reference.day++
+  }
+})
+
+it('wakes arrivals in launch order across 32-ship boundaries and new launches', () => {
+  const { w, s, r, f, b } = scenario()
+  w.day++
+  const day = w.day
+  const due = new Set([0, 31, 32, 63])
+  const expected: string[] = []
+  for (let i = 0; i < 64; i++) {
+    const id = i === 0 ? s.id : 'test' + i
+    const route = { ...r, arrive: day + (due.has(i) ? 3 : 12) }
+    w.ships[id] = {
+      ...s, id, route,
+      checkedLeg: r.from + '/' + r.to + '/' + r.depart,
+    }
+    if (due.has(i)) expected.push(id)
+  }
+  for (let slot = 1; slot <= 4; slot++, w.day++) {
+    withShipIds(w, () => {
+      if (slot === 2) {
+        const extra = launch(w, 'cargo', f, b, { ...r, arrive: day + 3 }, b.id)
+        extra.checkedLeg = s.checkedLeg ?? r.from + '/' + r.to + '/' + r.depart
+        expected.push(extra.id)
+      }
+      const { ports } = checkVoyages(w)
+      expect(ports).toEqual(slot === 4 ? expected : [])
+      expect(f.lastFreightDay).toBe(w.day)
+    }, slot)
   }
 })

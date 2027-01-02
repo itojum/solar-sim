@@ -1,5 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
 import { workplaces } from './workplaces'
 import { clamp, record, YEAR } from './core'
 import type { Base, Business, Faction, World } from './types'
@@ -29,6 +28,36 @@ function holder(registry: Registry, key: string) {
     registry.set(key, row)
   }
   return row
+}
+
+// The same groups and businesses bid every month. Reuse only the
+// registry address, not a bid, a balance or the recipient of a coupon.
+type Addresses = {
+  registry: Registry
+  site: string
+  households: Holder[]
+  businesses: Map<string, Holder>
+}
+const addresses = new WeakMap<Base, Addresses>()
+function addressesFor(b: Base, registry: Registry) {
+  let current = addresses.get(b)
+  if (!current || current.registry !== registry || current.site !== b.id) {
+    current = { registry, site: b.id, households: [], businesses: new Map() }
+    addresses.set(b, current)
+  }
+  return current
+}
+
+function householdAddress(local: Addresses, i: number) {
+  return (local.households[i] ??= holder(local.registry, 'H/' + local.site + '/' + i))
+}
+function businessAddress(local: Addresses, name: string) {
+  let owner = local.businesses.get(name)
+  if (!owner) {
+    owner = holder(local.registry, 'C/' + local.site + '/' + name)
+    local.businesses.set(name, owner)
+  }
+  return owner
 }
 
 // A lot's subscribers and principal are fixed at issue until a haircut.
@@ -85,7 +114,7 @@ const vector = (): Sector => [0, 0, 0]
 const sector = (key: string) => (key === 'bank' ? 2 : key[0] === 'H' ? 0 : 1)
 const sum = (row: Sector) => row[0] + row[1] + row[2]
 
-// Preserve the principal on legacy saves. Do not credit anyone with cash
+// Preserve a principal that has no matching lots. Do not credit anyone with cash
 // when recognizing an existing liability as a fixed-rate instrument.
 function opening(last: Budget | undefined, day: number): Lot[] {
   const lots = last?.finance?.lots ?? []
@@ -100,7 +129,7 @@ function opening(last: Budget | undefined, day: number): Lot[] {
   return [{ due: day + term, rate: 0.024, claims: { bank: debt } }]
 }
 
-// Legacy withdrawals and a takeover can change the investor's country.
+// Withdrawals and a takeover can change the investor's country.
 // Lot ownership follows the site, not the issuer. Claims whose holder no
 // longer exists are held in escrow and are never recycled into new bids.
 function credit(w: World, owner: Holder, amount: number, book: Treasury) {
@@ -162,27 +191,7 @@ export function openAuction(
     leverage = prior / Math.max(1, trend)
   const real = f.accounts?.real ?? 0,
     nominal = f.accounts?.gdp ?? 0
-  const live = engine?.world
   function terms() {
-    if (live)
-      return live.run(
-        39,
-        [
-          prior,
-          trend,
-          real,
-          nominal,
-          +!!previous,
-          previous?.deflator ?? 1,
-          previous?.inflation ?? 0,
-          previous?.scar ?? 0,
-          unemployment,
-          last?.balance ?? 0,
-          +war,
-          last?.stress ?? 0,
-        ],
-        6,
-      )
     const deflator =
       real > 0 && nominal > 0 ? nominal / real : (previous?.deflator ?? 1)
     const inflation = previous
@@ -291,24 +300,7 @@ export function openAuction(
   const appeal = clamp(0.65 + 14 * book.rate, 1.25, 0.6) * confidence
   const bank = account(holder(registry, 'bank'))
   let bids = 0
-  const pending: Claim[] = []
-  const rows = [book.rate, confidence, trend, 0]
-  const flush = () => {
-    if (!live || !pending.length) return
-    rows[3] = bids
-    const result = live.run(40, rows, pending.length + 1)
-    bids = result[0]
-    for (let i = 0; i < pending.length; i++) pending[i].bid = result[i + 1]
-    pending.length = 0
-    rows.length = 4
-  }
   function bid(a: Claim, cash: number, kind: number) {
-    if (live) {
-      if (rows.length + 3 > 4096) flush()
-      rows.push(cash, a.held, kind)
-      pending.push(a)
-      return
-    }
     if (kind === 2) a.bid = Math.min(Math.max(0, cash), trend * 0.012 * appeal)
     else if (kind === 0)
       a.bid = Math.min(
@@ -326,12 +318,13 @@ export function openAuction(
   }
   bid(bank, book.cash, 2)
   for (const b of homes) {
+    const local = addressesFor(b, registry)
     const groups = b.households?.groups
     if (groups)
       for (let i = 0; i < groups.length; i++) {
         const cash = groups[i].savings
         if (!(cash > 0)) continue
-        const a = account(holder(registry, 'H/' + b.id + '/' + i))
+        const a = account(householdAddress(local, i))
         bid(a, cash, 0)
       }
     const eligible = bidders?.get(b)
@@ -339,11 +332,10 @@ export function openAuction(
       if (!eligible && !eligibleBidder(x, branchFacts.profit(x))) continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (!(cash > 0)) continue
-      const a = account(holder(registry, 'C/' + b.id + '/' + name))
+      const a = account(businessAddress(local, name))
       bid(a, cash, 1)
     }
   }
-  flush()
   return { book, investors, interest, confidence, bids }
 }
 
@@ -358,81 +350,43 @@ export function clearAuction(
 ) {
   const { book, investors, interest, confidence, bids } = auction
   const old = f.budget
-  const live = engine?.world
-  const payments = live ? new Float64Array(investors.length * 6) : undefined
   let executed: number,
     reserves: number,
     fill = 0,
     rollover = 0,
     coupon = 0,
     repayment = 0
-  if (live && payments) {
-    const rows = [
-      old?.reserves ?? 0,
-      revenue,
-      interest,
-      trend,
-      book.maturity,
-      subsidy,
-      planned,
-      confidence,
-      bids,
-    ]
-    const limit = Math.floor((4096 - 8) / 6)
-    let first = 0
-    do {
-      rows.length = 9
-      const end = Math.min(investors.length, first + limit)
-      for (let i = first; i < end; i++) {
-        const a = investors[i]
-        rows.push(a.bid, a.maturing, a.coupon, a.held)
-      }
-      const out = live.run(41, rows, 8 + 6 * (end - first))
-      book.refinanced = out[0]
-      book.issued = out[1]
-      book.shortfall = out[2]
-      book.advance = out[3]
-      book.paid = out[4]
-      executed = out[5]
-      reserves = out[6]
-      book.missed = out[7]
-      payments.set(out.subarray(8), 6 * first)
-      first = end
-    } while (first < investors.length)
-    book.cash -= book.advance
-  } else {
-    const treasury = (old?.reserves ?? 0) + revenue * period
-    const due = interest * period
-    // Keep a modest cash buffer independently of gross debt. Never create
-    // a financing crisis just because a target reserve was not reached.
-    const buffer = Math.min(trend * 0.012, revenue * 0.1)
-    const need = book.maturity + due + (subsidy + planned) * period - treasury
-    const requested = Math.max(0, need + buffer)
-    book.refinanced = Math.min(requested, book.maturity * confidence)
-    const borrowed = Math.min(requested - book.refinanced, bids)
-    book.issued = borrowed + book.refinanced
-    book.shortfall = Math.max(0, need - book.issued)
-    rollover = book.maturity ? book.refinanced / book.maturity : 0
-    fill = bids ? borrowed / bids : 0
-    // The enterprise ledger has already distributed subsidies this month.
-    // A shortage here is an explicit treasury overdraft, not a bond sale.
-    let cash = treasury + borrowed - subsidy * period
-    if (cash < 0) {
-      book.advance = -cash
-      book.cash += cash
-      cash = 0
-    }
-    book.paid = Math.min(cash, due)
-    cash -= book.paid
-    const principalDue = book.maturity - book.refinanced
-    const repaid = Math.min(principalDue, cash)
-    cash -= repaid
-    executed = Math.min(planned, cash / period)
-    reserves = Math.max(0, cash - executed * period)
-    repayment = book.maturity ? repaid / book.maturity : 0
-    coupon = due ? book.paid / due : 0
-    book.missed = due - book.paid + (principalDue - repaid) + book.advance
+  const treasury = (old?.reserves ?? 0) + revenue * period
+  const due = interest * period
+  // Keep a modest cash buffer independently of gross debt. Never create
+  // a financing crisis just because a target reserve was not reached.
+  const buffer = Math.min(trend * 0.012, revenue * 0.1)
+  const need = book.maturity + due + (subsidy + planned) * period - treasury
+  const requested = Math.max(0, need + buffer)
+  book.refinanced = Math.min(requested, book.maturity * confidence)
+  const borrowed = Math.min(requested - book.refinanced, bids)
+  book.issued = borrowed + book.refinanced
+  book.shortfall = Math.max(0, need - book.issued)
+  rollover = book.maturity ? book.refinanced / book.maturity : 0
+  fill = bids ? borrowed / bids : 0
+  // The enterprise ledger has already distributed subsidies this month.
+  // A shortage here is an explicit treasury overdraft, not a bond sale.
+  let cash = treasury + borrowed - subsidy * period
+  if (cash < 0) {
+    book.advance = -cash
+    book.cash += cash
+    cash = 0
   }
+  book.paid = Math.min(cash, due)
+  cash -= book.paid
+  const principalDue = book.maturity - book.refinanced
+  const repaid = Math.min(principalDue, cash)
+  cash -= repaid
+  executed = Math.min(planned, cash / period)
+  reserves = Math.max(0, cash - executed * period)
+  repayment = book.maturity ? repaid / book.maturity : 0
+  coupon = due ? book.paid / due : 0
+  book.missed = due - book.paid + (principalDue - repaid) + book.advance
   const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
   const householdClaims: {
     group: import('./households').Household
@@ -443,21 +397,15 @@ export function clearAuction(
     const a = investors[j],
       key = a.owner.key,
       i = sector(key)
-    const at = j * 6
-    const buy = payments ? payments[at] : a.bid * fill,
-      roll = payments ? payments[at + 1] : a.maturing * rollover,
-      pay = payments ? payments[at + 2] : a.coupon * coupon,
-      redeem = payments ? payments[at + 3] : a.maturing * repayment
+    const buy = a.bid * fill,
+      roll = a.maturing * rollover,
+      pay = a.coupon * coupon,
+      redeem = a.maturing * repayment
     let late: number, principal: number
-    if (payments) {
-      late = payments[at + 4]
-      principal = payments[at + 5]
-    } else {
-      const arrears =
-        Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
-      late = arrears > 1e-12 * Math.max(1, a.held) ? arrears : 0
-      principal = a.held - a.maturing + buy + roll + late
-    }
+    const arrears =
+      Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
+    late = arrears > 1e-12 * Math.max(1, a.held) ? arrears : 0
+    principal = a.held - a.maturing + buy + roll + late
     if (buy || roll) sales.claims[key] = buy + roll
     if (late) overdue.claims[key] = late
     book.principal[i] += principal
@@ -572,135 +520,4 @@ export function mergeTreasuries(
   for (const lot of out.lots)
     for (const key in lot.claims) out.principal[sector(key)] += lot.claims[key]
   return out
-}
-
-// Preserve the registry across closings, but use a dense local index in
-// this month's ledger. Issue order and the order of bids are independent.
-export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
-  let registry = registries.get(f)
-  if (!registry) registries.set(f, (registry = new Map()))
-  const positions: number[] = []
-  const owners: Holder[] = []
-  const remaining: Lot[] = []
-  const lots: { rate: number; mature: boolean; entries: Subscribers }[] = []
-  const requests: number[] = []
-  let words = 0
-  function add(owner: Holder) {
-    const prior = positions[owner.slot]
-    if (prior !== undefined) return prior
-    positions[owner.slot] = owners.length
-    return owners.push(owner) - 1
-  }
-  for (const lot of opening(f.budget, w.day)) {
-    const mature = lot.due <= w.day
-    if (!mature) remaining.push(lot)
-    const entries = holders(lot, registry)
-    lots.push({ rate: lot.rate, mature, entries })
-    words += 3 + 2 * entries.rows.length
-    for (const owner of entries.rows) add(owner)
-  }
-  requests.push(add(holder(registry, 'bank')), 0)
-  for (const b of homes) {
-    const groups = b.households?.groups
-    if (groups)
-      for (let i = 0; i < groups.length; i++) {
-        const cash = groups[i].savings
-        if (cash > 0)
-          requests.push(add(holder(registry, 'H/' + b.id + '/' + i)), cash)
-      }
-    for (const { name, shop: x } of workplaces(b.businesses)) {
-      if (!eligibleBidder(x, branchFacts.profit(x))) continue
-      const cash = x.reserves - (x.payroll ?? 0) * 2
-      if (cash > 0)
-        requests.push(add(holder(registry, 'C/' + b.id + '/' + name)), cash)
-    }
-  }
-  return { owners, positions, remaining, lots, requests, words }
-}
-
-type Issue = ReturnType<typeof fiscalIssue>
-
-export function enterClaims(issue: Issue, d: Float64Array, k: number) {
-  for (const owner of issue.owners) d[k++] = sector(owner.key)
-  d.set(issue.requests, k)
-  return k + issue.requests.length
-}
-
-export function enterLots(issue: Issue, d: Float64Array, k: number) {
-  for (const { rate, mature, entries } of issue.lots) {
-    d[k++] = rate
-    d[k++] = Number(mature)
-    d[k++] = entries.rows.length
-    for (let i = 0; i < entries.rows.length; i++) {
-      d[k++] = issue.positions[entries.rows[i].slot]
-      d[k++] = entries.amounts[i]
-    }
-  }
-  return k
-}
-
-export function postIssue(
-  w: World,
-  f: Faction,
-  issue: Issue,
-  book: Treasury,
-  data: Float64Array,
-  k: number,
-  failed: boolean,
-  writeOff: number,
-  keep: number,
-  debt: number,
-) {
-  const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
-  const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
-  for (const owner of issue.owners) {
-    const key = owner.key
-    const purchase = data[k],
-      flow = data[k + 1],
-      coupon = data[k + 2],
-      late = data[k + 4],
-      principal = data[k + 5]
-    if (purchase) sales.claims[key] = purchase
-    if (late) overdue.claims[key] = late
-    // Bank cash has already funded pensions in the ledger. Other accounts
-    // can receive coupons from several issuers, in national settlement order.
-    if (key !== 'bank' && (flow || key[0] === 'H')) {
-      const h = credit(w, owner, flow, book)
-      if (h) {
-        h.capitalIncome = (h.capitalIncome ?? 0) + coupon
-        h.bonds = (h.bonds ?? 0) + principal * keep
-      }
-    }
-    k += 6
-  }
-  if (book.advance)
-    overdue.claims.bank = (overdue.claims.bank ?? 0) + book.advance
-  if (book.issued > 0) book.lots.push(sales)
-  if (Object.keys(overdue.claims).length) book.lots.push(overdue)
-  const location = w.bases[f.capitalId]?.bodyId
-  if (failed)
-    record(
-      w,
-      'crisis',
-      f.name + 'で国債の引受不足が発生し、政府の支払いが延滞',
-      [f.id],
-      location,
-    )
-  if (writeOff) {
-    for (const lot of book.lots) {
-      subscribers.delete(lot.claims)
-      for (const key in lot.claims) lot.claims[key] *= keep
-    }
-    if (!debt) book.lots = []
-    record(
-      w,
-      'crisis',
-      f.name +
-        'が債務を再編し、元本を' +
-        Math.round(writeOff * (w.usdPerCr ?? 1)).toLocaleString('ja-JP') +
-        ' Cr 減免',
-      [f.id],
-      location,
-    )
-  }
 }

@@ -14,7 +14,6 @@ import {
   extractionPlan,
   gravityPenalty,
 } from './frontier'
-import { migrateSettlements } from './migrate'
 import { settlement } from './environment'
 import { found, refresh } from './economy'
 import { habitatLimit } from './habitat'
@@ -42,7 +41,7 @@ it('distinguishes local refining, towing, mining and freight losses at high grad
   expect(extractionPlan(0.95, 2, 4, 0.1, 5).method).toBe('撤退')
 })
 it('pays for exploration and uses actual transfer conditions to reject poor sites', () => {
-  const w = createWorld(50),
+  const w = createWorld(77),
     p = w.bases.b0,
     f = w.factions[p.ownerId]
   const metal = p.stock.metal
@@ -65,7 +64,7 @@ it('pays for exploration and uses actual transfer conditions to reject poor site
   )
 })
 it('only extracts what fits in a real store and abandons exhausted ore', () => {
-  const w = createWorld(30),
+  const w = createWorld(77),
     p = w.bases.b0,
     f = w.factions[p.ownerId]
   const b = found(w, f, 'colony', 'eros', '鉱区', 0)
@@ -147,11 +146,6 @@ it('leaves a habitat in orbit around a giant where it is when a save is loaded',
   b.ring = newRing(2000, w.bases.b0.id, 4)
   const saved = JSON.stringify(w)
   const copy = JSON.parse(saved) as typeof w
-  migrateSettlements(copy)
   expect(copy.bases[b.id].bodyId).toBe('jupiter')
   expect(copy.bases[b.id].name).toBe(b.name)
-  // A claim on the planet itself dates from an early version and moves.
-  delete copy.bases[b.id].ring
-  migrateSettlements(copy)
-  expect(copy.bases[b.id].bodyId).toBe('ganymede')
 })

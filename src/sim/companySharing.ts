@@ -1,6 +1,3 @@
-import { engine } from '../wasm/engine'
-import { payWorkplaces } from './servicePayWasm'
-import { emergencyAid } from './companyWasm'
 import { trustBook } from './companyTrust'
 import { companyBudget } from './companyCapital'
 import { valuesOf } from './companyValues'
@@ -38,7 +35,6 @@ export function shareProfit(w: World, f: Company, fee: number) {
   for (const r of f.branches) total += r.remitted ?? 0
   if (!total) return
   const v = valuesOf(w.seed, f)
-  if (engine?.world) return emergencyAid(engine.world.run, w, f, base, total, v.publicGood)
   let aid = 0
   for (const r of f.branches) {
     if (!r.remitted) continue
@@ -60,7 +56,6 @@ export function shareProfit(w: World, f: Company, fee: number) {
 // Set before financing and settlement. The regular payroll path then
 // charges the operator and accounts for any missed wages, tax and insurance.
 export function supplementWages(w: World, b: Base) {
-  if (engine?.world) return payWorkplaces(engine.world, w, [[b]])
   const labor = b.labor
   if (!labor || !w.companies) return
   let total = 0

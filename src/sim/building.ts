@@ -1,6 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { buildPayment } from './buildPayment'
 import { upkeepFactor } from './vintage'
 import { resources, YEAR } from './core'
 import {
@@ -29,17 +27,8 @@ export function materialUnits(design: Goods) {
   for (const r of resources) value += design[r] * raw[r]
   return (prefab * value) / finished
 }
-// Turn stored raw goods into finished material of the same reference value.
-export function convertStores(b: Base, units: number) {
-  const goods = ['metal', 'energy'] as const
-  let value = 0
-  for (const r of goods) value += b.stock[r] * raw[r]
-  const share = value > 0 ? Math.min(0.5, (units * finished) / value) : 0
-  for (const r of goods) b.stock[r] -= share * b.stock[r]
-  return (share * value) / finished
-}
 type Job = { cost: Goods; units?: number }
-// Projects saved by older versions carry only the raw design.
+// A fresh design has no unit count until work is planned.
 export const jobUnits = (job: Job) => job.units ?? materialUnits(job.cost)
 
 // A bankrupt plant leaves its building behind. It decays from the day it
@@ -91,7 +80,6 @@ export function buyMaterial(
   client: Client,
   units: number,
 ) {
-  if (engine?.world) return buildPayment(engine.world, w, b, f, client, units)
   const p = b.plant!
   // Settlers build with what they brought before they buy anything.
   const brought = Math.min(units, b.kit ?? 0)

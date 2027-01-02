@@ -232,28 +232,8 @@ it('keeps issue order and per-holder totals when registry order differs after lo
     ['C/b0/製造業', 9, 0],
   ])
   expect(inspect(w)).toEqual(first)
+  // Keep the same households and firms but change the issuer's registry.
+  // The new issue order must not inherit the former slot numbers.
+  expect(inspect({ ...w, factions: { [f.id]: structuredClone(f) } })).toEqual(first)
   expect(inspect(structuredClone(w))).toEqual(first)
-})
-
-it('matches each investor across issuance, interest, maturity and a revenue shock in Zig', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const sample = country()
-  const ref = structuredClone(sample.w)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  for (let month = 0; month < 60; month++) {
-    for (const w of [ref, sample.w]) {
-      setEngine(w === ref ? undefined : e)
-      w.day += 30
-      if (month === 39) w.factions.f0.accounts!.customs = 0
-      closeBudget(w)
-    }
-    const actual = sample.w.factions.f0.budget!
-    expect(actual).toEqual(ref.factions.f0.budget)
-    expect(sample.w.bases.b0.households).toEqual(ref.bases.b0.households)
-  }
-  expect(e.world!.counts[114]).toBe(60)
 })

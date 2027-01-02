@@ -1,6 +1,4 @@
 import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import { closeCompanies, spinOff, type Company } from './companies'
 import { growCompanies } from './companyGrowth'
 import { START_DAY } from './core'
@@ -61,9 +59,7 @@ it('keeps exactly ten plots through fractional purchases and withdrawal', () => 
   expect(p.lots.map((l) => [l.owner, l.units])).toEqual([['', 10]])
 })
 
-it('founds small and grows by retained cash alike in TypeScript and Wasm, across a restore', ({
-  onTestFinished,
-}) => {
+it('founds small and grows by retained cash, alike after a restore', () => {
   const { w, b } = opening()
   advance(w, 12)
   const f = spinOff(w, b, '製鋼所', 51 / 1024)!
@@ -76,7 +72,7 @@ it('founds small and grows by retained cash alike in TypeScript and Wasm, across
   f.samples = Array.from({ length: 11 }, () => [1, 1, 1, 1])
   f.reports = {
     day: w.day, interest: 0, workers: 0, specialtySales: 0,
-    flows: Array.from({ length: 12 }, () => [50, 20, 10, 0]),
+    flows: Array.from({ length: 12 }, () => [50, 20, 10, 0, {}, 0, 0, 0]),
   }
   const grow = (source: typeof w) => {
     const world = structuredClone(source),
@@ -95,19 +91,14 @@ it('founds small and grows by retained cash alike in TypeScript and Wasm, across
   const expected = grow(w)
   const restored = JSON.parse(JSON.stringify(w)) as typeof w
   layOutWorld(restored)
-  expect(grow(restored).companies).toEqual(expected.companies)
-  setEngine(testEngine())
-  onTestFinished(() => setEngine(undefined))
-  const actual = grow(w)
+  const actual = grow(restored)
   expect(actual.companies).toEqual(expected.companies)
   expect(actual.bases.b0.plots).toEqual(expected.bases.b0.plots)
   expect(actual.bases.b0.businesses).toEqual(expected.bases.b0.businesses)
   expect(actual.chronicle).toEqual(expected.chronicle)
 })
 
-it('starts the next company at the size of an existing small one in both engines', ({
-  onTestFinished,
-}) => {
+it('starts the next company at the size of an existing small one', () => {
   const { w, b } = opening()
   advance(w, 35)
   expect(w.day).toBe(START_DAY + 1050)
@@ -131,9 +122,4 @@ it('starts the next company at the size of an existing small one in both engines
   expect(young.founded).toBe(expected.day)
   expect(units).toBeGreaterThan(0)
   expect(units).toBeLessThanOrEqual(51 / 1024)
-  setEngine(testEngine())
-  onTestFinished(() => setEngine(undefined))
-  const actual = review(w)
-  expect(actual.bases.b0.plots).toEqual(expected.bases.b0.plots)
-  expect(Object.keys(actual.companies!)).toEqual(Object.keys(expected.companies!))
 })

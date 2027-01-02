@@ -145,7 +145,7 @@ it('balances bond claims and quarterly holdings, including after a reload', () =
   )
 })
 
-it('pays the issuer’s dividends to holders abroad and in transit without treating principal as income', () => {
+it.each([false, true])('pays holders abroad and in transit without treating principal as income (merger %s)', merged => {
   const w = createWorld(0)
   w.day = START_DAY + 90
   const f = w.factions.f0
@@ -166,6 +166,14 @@ it('pays the issuer’s dividends to holders abroad and in transit without treat
     savings: [0],
   }
   w.ships.test = ship
+  if (merged) {
+    w.factions.f2.mergedInto = 'f0'
+    w.factions.f3.mergedInto = 'f2'
+    w.factions.f2.bank = openBank()
+    w.factions.f3.bank = openBank()
+    foreign.fundUnits = { f2: 20, f0: 11, f3: 29 }
+    ship.fundUnits = [{ f2: 7, f3: 33 }]
+  }
   creditMonth(w)
   // The fund returns 25% of spare cash and distributes equity over 25% of deposits.
   const principal = (100 - 0.25 * 60) * 0.25,
@@ -175,6 +183,9 @@ it('pays the issuer’s dividends to holders abroad and in transit without treat
   const remaining = 100 - principal - dividends
   expect(ship.fundUnits![0]!.f0).toBeCloseTo(remaining * 0.4)
   expect(foreign.fundUnits.f0).toBeCloseTo(remaining * 0.6)
+  expect(foreign.fundUnits.f2).toBeUndefined()
+  expect(foreign.fundUnits.f3).toBeUndefined()
+  expect(Object.keys(ship.fundUnits![0]!)).toEqual(['f0'])
 })
 
 it('includes collected rent once in owner income without creating deposits', () => {

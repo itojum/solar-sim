@@ -1,18 +1,9 @@
 import { expect, it } from 'vitest'
-import { createWorld, step, type World } from './index'
+import { createWorld, step } from './index'
 import { economy, found, refresh } from './economy'
 import { rations } from './materialId'
-import { stockPantries } from './migrate'
 import { products, retention } from './products'
-import {
-  expired,
-  foodCover,
-  foodOutlook,
-  foodUse,
-  pantryRoom,
-  shelfLife,
-  storeDays,
-} from './spoilage'
+import { expired, foodCover, foodOutlook, foodUse, pantryRoom, shelfLife } from './spoilage'
 
 function city() {
   const w = createWorld(2026),
@@ -102,23 +93,4 @@ it('counts preserved food in the safety of a colony', () => {
   b.plant!.stock[rations] = room
   expect(foodCover(b)).toBe(1)
   expect(pantryRoom(b)).toBeCloseTo(0)
-})
-
-it('sorts out the stores of worlds saved before food spoiled', () => {
-  const { w, f } = city()
-  const colony = found(w, f, 'colony', 'mars', '試験基地', 5000)
-  delete w.pantries
-  const home = w.bases.b0
-  for (const b of [home, colony]) b.stock.food = 20 * b.reserves.food
-  const old = colony.stock.food + colony.plant!.stock[rations]
-  const saved: World = JSON.parse(JSON.stringify(w))
-  stockPantries(saved)
-  const [a, c] = [saved.bases.b0, saved.bases[colony.id]]
-  expect(a.stock.food).toBeLessThanOrEqual(foodUse(a) * storeDays(a) * 1.001)
-  expect(c.stock.food + c.plant!.stock[rations]).toBeCloseTo(old, 3)
-  const again = JSON.stringify(saved)
-  stockPantries(saved)
-  expect(JSON.stringify(saved)).toBe(again)
-  for (let i = 0; i < 60; i++) step(saved)
-  expect(saved.bases[colony.id].population).toBeGreaterThan(0)
 })

@@ -28,7 +28,7 @@ test('all commodities visible on day one before GDP is available', () => {
     <PageSize.Provider value={40}>
       <Accounts
         inventory
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
         scope="body"
         id="earth"
         choose={() => {}}
@@ -87,7 +87,7 @@ test('real growth compares the nearest year and leaves legacy data blank', () =>
   }
   const save: Save = {
     world: w,
-    version: 1,
+    version: 4,
     series: [{ day: w.day - 365, data: {} }],
   }
   expect(development(save, 'body', row).growth).toBeUndefined()
@@ -168,7 +168,7 @@ test('international invoices count included freight once, then add tariff; legac
   world.deals = [deal, { ...deal, freight: 12 }]
   const html = renderToStaticMarkup(
     <Accounts
-      save={{ world, series: [], version: 1 }}
+      save={{ world, series: [], version: 4 }}
       scope="body"
       id="earth"
       choose={() => {}}
@@ -190,7 +190,7 @@ test('basic market prices identify freight without adding it twice', () => {
   market.freight = { water: 0, food: 0, fuel: 0, energy: 0, metal: 1.25 }
   const html = renderToStaticMarkup(
     <Markets
-      save={{ world, series: [], version: 1 }}
+      save={{ world, series: [], version: 4 }}
       body="earth"
       openShip={() => {}}
       openBase={() => {}}
@@ -321,7 +321,7 @@ test('states the balance of trade without the public finances in every trade vie
   ] as const) {
     const html = renderToStaticMarkup(
       <Accounts
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
         scope={scope}
         id={id}
         choose={() => {}}
@@ -335,7 +335,7 @@ test('states the balance of trade without the public finances in every trade vie
   }
 })
 test('places current economic and international ledgers in detail and historical GDP and trade in statistics', () => {
-  const world = createWorld(32)
+  const world = createWorld(17)
   for (let i = 0; i < 90; i++) step(world)
   const row = world.bases.b0.accounts!
   world.usdPerCr = 2
@@ -344,7 +344,7 @@ test('places current economic and international ledgers in detail and historical
   row.exports = 20
   row.imports = 70
   const save: Save = {
-    version: 1,
+    version: 4,
     world,
     series: [
       { day: world.day - 65, data: {} },
@@ -395,7 +395,7 @@ test('places current economic and international ledgers in detail and historical
   expect(render('statistics', true)).toContain('2回分')
 })
 test('period production and intermediate costs use realized transaction amounts instead of multiplying averaged prices by units', () => {
-  const w = createWorld(37)
+  const w = createWorld(17)
   const b = w.bases.b0,
     p = b.plant!
   delete b.accounts
@@ -443,7 +443,7 @@ test('inventory consolidates active forecasts without treating contract demand a
       part="detail"
       scope="base"
       id={a.id}
-      save={{ world, series: [], version: 1 }}
+      save={{ world, series: [], version: 4 }}
       choose={() => {}}
       goNation={() => {}}
       openBase={() => {}}
@@ -547,7 +547,7 @@ test('reports agreements by actual endpoint or contracting nation and allows the
         scope="nation"
         id={a.ownerId}
         externalTradeSummary={externalTradeSummary}
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
         choose={() => {}}
         goNation={() => {}}
         openBase={() => {}}

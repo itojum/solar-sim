@@ -1,5 +1,3 @@
-import { dailyBatch } from '../wasm/utilities'
-import { engine } from '../wasm/engine'
 import type { Service } from './services'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
@@ -98,26 +96,16 @@ export function calibrateOpening(
         operateFacilities(sim, b, sim.factions[b.ownerId])
         if (!period) refresh(b, sim.factions[b.ownerId])
       }
-    const utilities = dailyBatch(engine?.world)
     for (let remaining = 30; remaining > 0;) {
       sim.day++
       groundArrivals(sim)
-      if (utilities) {
-        let days = remaining
-        for (const load of sim.ground?.transit ?? [])
-          days = Math.min(days, Math.ceil(load.arrive - sim.day))
-        utilities.rehearse(sites, sim.day, days)
-        remaining -= days
-        sim.day += days - 1
-      } else {
-        for (const b of sites) {
-          economy(b, sim.day)
-          b.population = w.bases[b.id].population
-        }
-        remaining--
+      for (const b of sites) {
+        economy(b, sim.day)
+        b.population = w.bases[b.id].population
       }
+      remaining--
     }
-    productionMonth(sim, 1, true, openProductionMonth(sim, false))
+    productionMonth(sim, true, openProductionMonth(sim, false))
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)
@@ -273,18 +261,4 @@ export function calibrateOpening(
   openingAccounts(w, sim)
   setConsumerBase(w)
   postCpi(w)
-}
-// A saved world may be centuries old or affected by player actions. Rebuild
-// the opening benchmark from its original seed, never from today's production.
-export function restoreCalibration(w: World, create: (seed: number) => World) {
-  const calibrated = w.usdPerCr && w.usdPerCr > 0 && Number.isFinite(w.usdPerCr)
-  if (calibrated && w.cpiBase && w.serviceBasePrices) return
-  const opening = create(w.seed)
-  w.serviceBasePrices ??= opening.serviceBasePrices
-  if (!w.cpiBase) setConsumerBase(w, opening.cpiBase)
-  if (calibrated) return
-  w.usdPerCr = opening.usdPerCr
-  if (w.accountsDay === undefined && w.day < START_DAY + 30)
-    openingAccounts(w, opening)
-  return opening
 }

@@ -10,7 +10,7 @@ import type { Save } from '../worker/types'
 
 const noop = () => {}
 it('selecting a settlement replaces the list with just that base and a back action', () => {
-  const w = createWorld(33)
+  const w = createWorld(17)
   const [base, other] = Object.values(w.bases)
   const render = (mode: 'base' | 'planet') =>
     renderToStaticMarkup(
@@ -42,7 +42,7 @@ it('selecting a settlement replaces the list with just that base and a back acti
   expect(page).not.toContain('<details')
 })
 it('selecting a ship opens only its detail and leaves navigation back to the fleet', () => {
-  const w = createWorld(33)
+  const w = createWorld(17)
   for (const id of ['s1', 's2'])
     w.ships[id] = {
       id,
@@ -70,10 +70,10 @@ it('selecting a ship opens only its detail and leaves navigation back to the fle
   expect(html).not.toContain('運航目的')
 })
 it('provides settlement navigation, local conditions and a graph only from known population samples', () => {
-  const world = createWorld(33)
+  const world = createWorld(17)
   const base = world.bases.b0
   const save: Save = {
-    version: 1,
+    version: 4,
     world,
     series: [{ day: world.day, data: {} }],
   }
@@ -114,9 +114,9 @@ it('provides settlement navigation, local conditions and a graph only from known
 })
 
 it('distinguishes measured self-sufficiency and reserve duration from capacity limits', () => {
-  const world = createWorld(21),
+  const world = createWorld(17),
     base = world.bases.b0
-  const save: Save = { world, version: 1, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   const render = () =>
     renderToStaticMarkup(
       <Settlement
@@ -156,7 +156,7 @@ it('distinguishes measured self-sufficiency and reserve duration from capacity l
 })
 
 it('uses only days since settlement when the first reporting period is short', () => {
-  const world = createWorld(22)
+  const world = createWorld(17)
   const base = world.bases.b0
   world.day += 30
   world.accountsDay = world.day
@@ -168,7 +168,7 @@ it('uses only days since settlement when the first reporting period is short', (
   base.stock.food = 15
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}
@@ -182,7 +182,7 @@ it('uses only days since settlement when the first reporting period is short', (
 })
 
 it('shows uncapped production separately from actuals and avoids undefined ratios for zero consumption', () => {
-  const world = createWorld(23)
+  const world = createWorld(17)
   const base = Object.values(world.bases).find((b) => b.kind === 'station')!
   world.day += 30
   world.accountsDay = world.day
@@ -190,7 +190,7 @@ it('shows uncapped production separately from actuals and avoids undefined ratio
   base.plant!.used.fill(0)
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}
@@ -203,7 +203,7 @@ it('shows uncapped production separately from actuals and avoids undefined ratio
 })
 
 it('flags exhaustion when rationed consumption matches production but cannot meet local needs', () => {
-  const world = createWorld(18)
+  const world = createWorld(17)
   const base = world.bases.b0
   base.population = 10000
   world.accountsDay = world.day += 30
@@ -214,7 +214,7 @@ it('flags exhaustion when rationed consumption matches production but cannot mee
   base.stock.water = 0
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}
@@ -226,7 +226,7 @@ it('flags exhaustion when rationed consumption matches production but cannot mee
   expect(html).toContain('<td title="0">0</td><td>0日</td><td>0日</td>')
 })
 it('does not double count autonomous mine demand included in industrial inputs', () => {
-  const world = createWorld(18)
+  const world = createWorld(17)
   const base = world.bases.b0
   base.unmanned = true
   world.accountsDay = world.day += 30
@@ -235,7 +235,7 @@ it('does not double count autonomous mine demand included in industrial inputs',
   base.stock.water = 18
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}

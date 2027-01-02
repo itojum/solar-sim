@@ -4,7 +4,6 @@ import { found } from './economy'
 import { localTech, reviewLocal } from './localTech'
 import { launch, transfer, arrivals } from './logistics'
 import { empty } from './core'
-import { migrateSettlements } from './migrate'
 import { methodTech } from './methods'
 
 it('freezes landing equipment at departure and separates local proficiency from installed machines', () => {
@@ -60,7 +59,6 @@ it('requires staff, power, parts and access, penalizes distance, and resumes det
   expect(near.progress.life).toBeGreaterThan(far.local!.progress.life)
   expect(near.levels.life).toBe(1)
   const saved = JSON.parse(JSON.stringify(w))
-  migrateSettlements(saved)
   const restored = saved.bases[b.id]
   for (let i = 0; i < 64; i++) {
     reviewLocal(b, f)

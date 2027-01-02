@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { START_DAY } from './core'
-import { marketLimit, shortlist } from './shortlist'
+import { marketLimit, RankWindow, shortlist } from './shortlist'
 
 it('keeps small markets intact, including their summation order', () => {
   const rows = Array.from({ length: marketLimit }, (_, i) => -i)
@@ -32,4 +32,20 @@ it('reuses the same buffer across a wrapped selection and a new market', () => {
   ])
   expect(shortlist(rows, START_DAY, 'b0', scratch)).toEqual(rows.slice(0, 16))
   expect(rows).toHaveLength(19)
+})
+
+it('matches the original two slices for every phase, including negative months', () => {
+  const view = new RankWindow()
+  for (const n of [0, 1, 16, 17, 18, 23, 24, 35, 90]) {
+    const input = Array.from({ length: n }, (_, i) => i)
+    for (let m = -n; m <= n; m++) {
+      const expected = input.slice(0, 8)
+      const tail = input.slice(8)
+      const at = ((m + 7) % tail.length + tail.length) % tail.length
+      const chosen = tail.slice(at).concat(tail.slice(0, at)).slice(0, 8)
+      expected.push(...chosen.sort((a, b) => a - b))
+      view.select(n, START_DAY + 30 * m, 'b7')
+      expect(Array.from({ length: view.count }, (_, k) => view.index(k))).toEqual(expected)
+    }
+  }
 })

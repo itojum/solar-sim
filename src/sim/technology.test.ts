@@ -14,14 +14,12 @@ import {
   studyCost,
 } from './technology'
 import { nodes, eraOf, maxLevel, totalStudies } from '../data/technology'
-import { upgradeResearchSave } from './researchSave'
 import { relationKey } from './core'
 import { it, expect } from 'vitest'
 import { createWorld, techs, intervene } from './index'
-import { migrateSettlements } from './migrate'
 
 it('can research all ten branches without skipping supporting technologies', () => {
-  const w = createWorld(21),
+  const w = createWorld(77),
     f = w.factions.f0,
     home = w.bases[f.capitalId]
   const k = f.knowledge!
@@ -38,15 +36,11 @@ it('can research all ten branches without skipping supporting technologies', () 
   for (let i = 0; i < 10; i++) research(w, f, [home])
   expect(techs.every((t) => f.tech[t] === maxLevel(t))).toBe(true)
 })
-it('retains legacy research, caps migration at available beds and stops labs without power', () => {
-  const w = createWorld(22),
+it('caps migration at available beds and stops labs without power', () => {
+  const w = createWorld(77),
     f = w.factions.f0,
     b = w.bases.b0
   f.tech.life = 4
-  Reflect.deleteProperty(f.tech, 'energy')
-  migrateSettlements(w)
-  expect(f.tech.energy).toBe(1)
-  expect(f.tech.life).toBe(4)
   b.infrastructure!.coverage = b.housing!.condition = 1
   b.capacity = b.population + 12
   b.visitors = 5
@@ -78,34 +72,13 @@ it('prioritizes power shortages and keeps discoveries separate from installed eq
   expect(f.tech.propulsion).toBe(before)
   expect(nodes).toHaveLength(325)
 })
-it('preserves partial research when loading a previous generation save', () => {
-  const w = createWorld(2026),
-    f = w.factions.f0
-  delete f.knowledge
-  f.project = 'life'
-  f.research = 0.625
-  upgradeResearchSave(w)
-  expect(nextNode(f, 'life')?.step).toBe(2)
-  expect(f.research).toBeCloseTo(0.5)
-  expect(w.bases.b0.equipment).toBeDefined()
-})
-it.for([false, true])(
-  'speeds up only the subject under study, and only with a partner who knows it (Zig %s)',
-  async (zig, { onTestFinished }) => {
+it(
+  'speeds up only the subject under study, and only with a partner who knows it',
+  () => {
     const w = createWorld(2026),
       f = w.factions.f0,
       g = w.factions.f1,
       b = w.bases.b0
-    if (zig) {
-      const { testEngine } = await import('../test/wasm')
-      const { setEngine } = await import('../wasm/engine')
-      const e = testEngine()
-      setEngine(e)
-      onTestFinished(() => {
-        setEngine(undefined)
-        expect(e.world!.counts[30]).toBeGreaterThan(0)
-      })
-    }
     const k = initKnowledge(f)
     f.project = 'life'
     f.research = 0
@@ -140,24 +113,6 @@ it.for([false, true])(
     expect(k.aid).toBeUndefined()
   },
 )
-it('preserves completed tiers and defers unfinished designs across the 170-node migration', () => {
-  const w = createWorld(2026),
-    f = w.factions.f0,
-    k = f.knowledge!
-  f.project = 'life'
-  f.research = 0.375
-  k.count.life = 8
-  f.tech.life = k.levels.life = 2
-  k.count.energy = 17
-  f.tech.energy = k.levels.energy = 5
-  upgradeResearchSave(w, 2)
-  expect(k.count.life).toBe(11)
-  expect(k.count.energy).toBe(29)
-  expect(nextNode(f, 'life')?.id).toBe('life-3-4')
-  expect(f.research).toBe(0)
-  expect(k.partial['life-3-3']).toBe(0.375)
-  expect(f.tech.life).toBe(2)
-})
 it('lets the character of a nation decide which fields it studies first', () => {
   const plain = Object.fromEntries(axisKeys.map((k) => [k, 50])) as Values
   for (const t of techs)
@@ -268,28 +223,4 @@ it('parallelizes advanced experiments only with researchers, faculty and actual 
   expect(measure(5, 3, 3, 3).rate).toEqual(capped.rate)
   b.stock.energy = 0
   expect(measure(5, 2, 2, 2).rate).toBe(0)
-})
-
-it('keeps finished designs and defers design progress once when loading the 280-node tree', () => {
-  const w = createWorld(2026)
-  delete w.researchSteps
-  for (const f of Object.values(w.factions)) {
-    const k = f.knowledge!
-    for (const t of techs) k.count[t] = 1 + 6 * (k.levels[t] - 1)
-  }
-  const f = w.factions.f0,
-    k = f.knowledge!
-  f.project = 'life'
-  f.research = 0.625
-  k.count.life = 6
-  k.count.automation = 55
-  k.levels.automation = f.tech.automation = 10
-  upgradeResearchSave(w, 3)
-  expect(k.count.automation).toBe(completed(10))
-  expect(nextNode(f, 'life')?.id).toBe('life-2-6')
-  expect(f.research).toBe(0)
-  expect(k.partial['life-2-3']).toBe(0.625)
-  const copy = structuredClone(k)
-  upgradeResearchSave(w, 3)
-  expect(k).toEqual(copy)
 })

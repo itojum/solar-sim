@@ -1,4 +1,3 @@
-import { engine as wasm } from '../wasm/engine'
 import { layOutFaction } from './shapes'
 import { regionOf } from '../data/regions'
 import { efficiencyLabel, efficiencyNumeral } from '../data/efficiency'
@@ -58,7 +57,6 @@ export function clamp(n: number, hi = 100, lo = 0) {
 }
 // Mulberry32, with all generator state in the serialized world.
 export function roll(w: Pick<World, 'rngState'>) {
-  if (wasm?.world && 'day' in w) return wasm.world.roll(w)
   let t = (w.rngState = (w.rngState + 0x6d2b79f5) >>> 0)
   t = Math.imul(t ^ (t >>> 15), t | 1)
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
@@ -95,17 +93,6 @@ function firstRule(values: Values, state: number, since: number) {
     roll({ rngState: (state ^ 0x2545f491) >>> 0 }),
   )
   return { name, since }
-}
-// Give nations of an old save the missing part of their character. It follows
-// from the seed and the nation alone, so every load gives the same answer.
-export function completeValues(w: World) {
-  for (const id in w.factions) {
-    const f = w.factions[id]
-    const state = (w.seed + 0x9e3779b9 * (Number(id.slice(1)) + 1)) >>> 0
-    if (f.values.control === undefined)
-      f.values = { ...f.values, ...outlook(state) }
-    f.government ??= firstRule(f.values, state, f.founded)
-  }
 }
 export function record(
   w: World,

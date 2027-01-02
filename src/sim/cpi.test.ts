@@ -1,13 +1,12 @@
 import { renewPrices } from './priceTerms'
 import { expect, it } from 'vitest'
-import { createWorld, step } from './index'
-import { restoreCalibration } from './calibration'
+import { createWorld } from './index'
 import { closeAccounts } from './accounts'
 import { consumerIndex, cpiSnapshot, retail, worldCpi } from './cpi'
 import data from '../data/economy.json'
 
 it('fixes household quantities at the opening Earth benchmark without including capital or military prices', () => {
-  const w = createWorld(2030),
+  const w = createWorld(77),
     b = w.bases.b0,
     p = b.plant!
   expect(worldCpi(w)).toBeCloseTo(100, 10)
@@ -35,7 +34,7 @@ it('fixes household quantities at the opening Earth benchmark without including 
 })
 
 it('combines consumer prices by closing residents and keeps unmanned production out of CPI', () => {
-  const w = createWorld(177)
+  const w = createWorld(77)
   const a = w.bases.b0,
     b = w.bases.b1
   for (const x of Object.values(w.bases))
@@ -51,18 +50,6 @@ it('combines consumer prices by closing residents and keeps unmanned production 
     expect(prices[key]).toBeCloseTo(expected, 10)
   expect(prices[a.id]).toBeCloseTo(consumerIndex(a), 10)
   expect(prices.b2).toBeUndefined()
-})
-
-it('restores the reference from the original seed without rewriting historical prices', () => {
-  const w = createWorld(63)
-  for (let i = 0; i < 60; i++) step(w)
-  const base = w.cpiBase
-  const before = structuredClone(w)
-  delete w.cpiBase
-  for (const b of Object.values(w.bases)) delete b.plant?.consumerBase
-  restoreCalibration(w, createWorld)
-  expect(w.cpiBase).toBe(base)
-  expect(w).toEqual(before)
 })
 
 it('updates future quotes independently without clamping realised inflation', () => {

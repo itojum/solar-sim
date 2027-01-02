@@ -1,7 +1,6 @@
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
-import { engine } from '../wasm/engine'
 import type { Household, Households } from './households'
 import type { Academy } from './labs'
 import { newLoan } from './loanLedger'
@@ -732,11 +731,24 @@ function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
   for (let i = first; i < order.length; i++) record[order[i]] = saved[order[i]]
 }
 
-// Copy a saved record into a new one of the common layout. A field missing
-// from an older save stays undefined instead of taking the opening value.
+// Copy a saved record into a new one of the common layout. An optional
+// field that was absent stays undefined instead of taking the opening value.
 function refill<T extends object>(blank: T, saved: T): T {
   for (const key of Object.keys(blank) as (keyof T)[]) blank[key] = saved[key]
   return Object.assign(blank, saved)
+}
+
+// Ledgers keyed by a name or an ID outgrow V8's fast layout in a new world
+// and become hash tables. JSON.parse instead gives every ledger a layout of
+// its own, and a lookup by a variable key then misses the shared cache.
+// Removing a field that is not the last one turns the object back into a
+// hash table, in place and without reordering the remaining entries.
+function hashLedger(book: object | undefined) {
+  if (!book) return
+  const scratch = book as Record<string, unknown>
+  scratch['#1'] = scratch['#2'] = undefined
+  delete scratch[Object.keys(scratch).at(-2)!]
+  delete scratch[Object.keys(scratch).at(-1)!]
 }
 
 export function layOutWorld(w: World) {
@@ -761,7 +773,7 @@ export function layOutWorld(w: World) {
       f.knowledge = Object.assign(layOutKnowledge(f.knowledge), f.knowledge)
     // Binding a loan later would replace its balance field in place and turn
     // it into a dictionary. Nothing else refers to the loans yet.
-    if (f.bank && !engine?.world)
+    if (f.bank)
       f.bank.book = f.bank.book.map((loan) => newLoan(f.bank!, loan))
   }
   // The base table survives, but its indexed objects are about to change.
@@ -799,5 +811,9 @@ export function layOutWorld(w: World) {
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)
     if (!b.occupations && b.labor) closeOccupations(b)
+    for (const book of [b.businesses, b.plots, b.equipment, b.methodHistory])
+      hashLedger(book)
   }
+  for (const book of [w.bases, w.ships, w.lines, w.resale, w.relations, w.companies])
+    hashLedger(book)
 }

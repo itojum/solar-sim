@@ -317,11 +317,7 @@ it('retries a voyage over 30 days for demand left after ground allocation', () =
   }
 })
 
-it('carries stock, charges rent and allocates the remaining shared credit in Wasm', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('carries stock, charges rent and allocates the remaining shared credit', async () => {
   const { w, a, b, c } = setup()
   w.resale = {
     [b.id]: {
@@ -341,12 +337,8 @@ it('carries stock, charges rent and allocates the remaining shared credit in Was
     }
   }
   const expected = run(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   expect(run(w)).toEqual(expected)
   expect(expected.orders.length).toBeGreaterThan(0)
   expect(w.resale[b.id][12].quantity).toBe(3)
   expect(w.resale[b.id][13]).toBeUndefined()
-  for (const rule of [193, 194, 195, 196]) expect(e.world!.counts[rule]).toBe(1)
 })

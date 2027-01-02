@@ -114,8 +114,8 @@ it('clears idle capacity and allows the line to resume when prices recover', () 
 it('checks bilateral controls before sharing ordinary import duties, in either order', () => {
   const w = createWorld(2026)
   const buyer = 'f0'
-  const sellers = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']
-  const trust = [80, 31, 12, -25, -50, 75]
+  const sellers = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
+  const trust = [45, 44, 14, -25, -50, 75, 15]
   for (const [j, id] of sellers.entries()) {
     w.factions[id].overlordId = undefined
     w.relations[relationKey(id, buyer)] = trust[j]
@@ -133,6 +133,7 @@ it('checks bilateral controls before sharing ordinary import duties, in either o
   expect(reference[3][15]).toBe(0.65)
   expect(reference[4][3]).toBe(Infinity)
   expect(reference[5][37]).toBe(0)
+  expect(Number.isFinite(reference[6][21])).toBe(true)
   for (const order of [sellers, [...sellers].reverse()]) {
     withTariffBook(w, () => {
       for (const id of order)

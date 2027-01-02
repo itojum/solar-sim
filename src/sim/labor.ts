@@ -6,16 +6,6 @@ import type { RegionalHiring } from './regionalHiring'
 import { reviewEmployment } from './smallEconomy'
 import { emergencyReasons } from './rotation'
 import { mobilityRate, preparePlan, type LaborReview } from './laborPlan'
-import { engine } from '../wasm/engine'
-import {
-  quoteRow,
-  reservation,
-  retrainMarket,
-  reconcileMarket,
-  marketRows,
-  renewMarket,
-  settleMarket,
-} from './laborWasm'
 import { workplaceSignal } from './companyTrust'
 import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
@@ -428,7 +418,6 @@ export function retrain(b: Base, places = courseSeats(b)) {
   const l = b.labor,
     a = b.academy
   if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
-  if (engine?.world) return retrainMarket(engine.world, b, places)
   let need = 0,
     technical = 0
   for (const { name, shop: x, plot, gear } of operatingSites(b)) {
@@ -518,8 +507,6 @@ export function renewShifts(
   reconcileWorkforce(b, force)
   if (review) retrain(b)
   prepareServices(b)
-  // The undated Wasm renewal does not carry monthly fractional departures.
-  if (engine?.world && !review) return renewMarket(engine.world, b)
   let payroll = 0, openings = 0, missing = 0
   for (const { name, shop: x, plot } of operatingSites(b)) {
     x.hired = x.departures = x.reinvested = 0
@@ -628,15 +615,6 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   // the log productivity gap through to reservation pay, keeping the
   // individual operator premium for the actual job offer below.
   const alternatives = Math.exp((0.5 * logTools) / Math.max(1, occupied))
-  if (engine?.world) {
-    const { hours, reference, premium, manual } = reservation(
-      engine.world, b, automation, trained, occupied, alternatives, essentials, benchmark,
-    )
-    prepareOffers(
-      b, books, automation, force, hours, reference, premium, companies, manual, review,
-    )
-    return
-  }
   const tight = tightness(prev)
   const premium = 0.09 * tight
   const adoption = trained / Math.max(1, occupied)
@@ -784,8 +762,6 @@ function prepareOffers(
   prepareServices(b)
   const list = roster(b)
   const { active, posts, inactive } = list
-  const live = engine?.world
-  const rows = live && marketRows(b, force, hours, scale, reference, premium)
   // A different roster starts with no rows. Even with the same roster,
   // workplaces replaces its array on a rename, reorder or shop replacement.
   const current = workplaces(books)
@@ -832,31 +808,6 @@ function prepareOffers(
     const row = branchRow(x)
     const profit = row ? row.columns.profit[row.id] : x.profit
     const revenue = row ? branchFacts.revenueAt(row) : x.revenue
-    const promise =
-      factory && prev ? prospects(b, name, x, revenue, profit) : undefined
-    const skill = school
-      ? 1.65
-      : name === '造船所'
-        ? 1.25
-        : factory
-          ? 1.12
-          : 1
-    const installed = school
-      ? 1
-      : service
-        ? (gear?.levels.automation ?? 1)
-        : level
-    const improvement =
-      installed > 1 ? productivityPremium(name, installed) - 1 : 0
-    // Operators compete on what the installed machines can deliver.
-    // Offices can bid for premium work only if households ordered it.
-    // Farm wage offers absorb one third of the log change in area per worker.
-    const output = toolsAt(b, name, gear?.tools ?? null)
-    const tools = name === '農場' ? Math.cbrt(output) : output
-    const scope =
-      service && tools > 1
-        ? Math.min(systemScope(tools), b.serviceMarket?.[serviceName]?.quality ?? 1)
-        : tools
     x.method =
       name === 'オフィス'
         ? '企業向けサービス'
@@ -869,27 +820,6 @@ function prepareOffers(
             : x.manualShift
               ? '手動運転'
               : method(level)
-    const operator = operatorPremium(b, name, scope, gear?.levels.automation ?? 1)
-    const procedure = service ? procedurePay(b, name) : 1
-    if (rows) {
-      quoteRow(
-        rows, b, name, x, level, prior, promise, skill, improvement,
-        operator, procedure, tools,
-        service || school || name === 'オフィス' || !force || x.state === '閉鎖'
-          ? 0
-          : vacancies(b, name, slot),
-        protectedJobs, companies,
-      )
-      continue
-    }
-    const shortage =
-      prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
-    const plan =
-      promise === undefined && regionalBooks
-        ? regionalBooks.offerRow(b, row)
-        : -1
-    const factors =
-      plan >= 0 ? regionalBooks!.prior.jobs.result!.columns : undefined
     let earnings: number, sales: number | undefined, losses: number
     if (row) {
       earnings = branchFacts.earningsTrendAt(row) ?? profit
@@ -900,64 +830,111 @@ function prepareOffers(
       sales = x.turnoverTrend ?? revenue
       losses = x.losses
     }
-    const margin = factors
-      ? factors.margin[plan]
-      : promise !== undefined
-        ? limits(promise, -1, 1)
-        : offerMargin(
-            profit,
-            revenue ?? 0,
-            (row ? branchFacts.costAt(row) : x.cost) ?? 0,
-          )
-    const medical =
-      name === '医療' || name === '介護' || name === '保育'
-        ? b.serviceMarket?.[name]
-        : undefined
-    const queue = medical?.orders
-      ? Math.max(0, 1 - medical.served / medical.orders)
-      : 0
-    // When appointments go unfilled, compete for staff at the local going rate.
-    const outside =
-      medical && prev?.employed
-        ? Math.max(
-            0,
-            Math.min(3 * reference, prev.payroll / prev.employed) - reference,
-          )
-        : 0
-    // Only profitable employers bid away their productivity gains.
-    // Loss-making workshops cannot bid as though the unfilled vacancies
-    // generated revenue. Use several closings of cash earnings to separate
-    // prolonged losses from a one-off purchase. Keep service pricing separate.
+    const plot = b.plots?.[name]
     const industrial = !school && !service
-    const headroom = !industrial
-      ? 1
-      : factors
-        ? factors.headroom[plan]
-        : wageHeadroom(promise ?? earnings, sales ?? 0)
-    const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
-    const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
-    let target =
-      (1 + (operator - 1) * headroom) *
-      procedure *
-      gains *
-      (1 + 0.3 * queue) *
-      (reference + queue * outside) *
-      (hours / 40) *
-      skill *
-      (1 + 0.07 * (level - 1) * headroom) *
-      (1 - 0.32 * (1 - headroom)) *
-      limits(
-        1 +
-          premium +
-          0.46 * margin +
-          0.95 * bidding +
-          shortage * 0.65 * headroom -
-          0.35 * (prev?.unemployment ?? 0),
-        0.6,
-        2.35,
-      )
-    if (industrial && prior && !b.openingContracts)
-      target = scarcityPay(b, name, x, shortage, target, profit, earnings)
+    // A fixed hourly rate overrides the offer until the next wage review.
+    // Protected firms may still need the target for work sharing. Joint
+    // operators report their own arrears later, during serviceDispute.
+    const shared = plot && plot.item >= -1 && plot.lots.length >= 2
+    const needsTarget = protectedJobs && industrial && (losses >= 3 || x.delinquent || shared)
+    const hourly = x.laborPlan?.hourly
+    const quoteWage = !hourly || needsTarget
+    // Service wage caps still depend on installed tools between reviews.
+    const output = quoteWage || service ? toolsAt(b, name, gear?.tools ?? null) : 1
+    const tools = name === '農場' ? Math.cbrt(output) : output
+    let target = 0, bidding = 0, shortage = 0
+    if (quoteWage) {
+      const promise =
+        factory && prev ? prospects(b, name, x, revenue, profit) : undefined
+      const skill = school
+        ? 1.65
+        : name === '造船所'
+          ? 1.25
+          : factory
+            ? 1.12
+            : 1
+      const installed = school
+        ? 1
+        : service
+          ? (gear?.levels.automation ?? 1)
+          : level
+      const improvement =
+        installed > 1 ? productivityPremium(name, installed) - 1 : 0
+      // Operators compete on what the installed machines can deliver.
+      // Offices can bid for premium work only if households ordered it.
+      // Farm wage offers absorb one third of the log change in area per worker.
+      const scope =
+        service && tools > 1
+          ? Math.min(systemScope(tools), b.serviceMarket?.[serviceName]?.quality ?? 1)
+          : tools
+      const operator = operatorPremium(b, name, scope, gear?.levels.automation ?? 1)
+      const procedure = service ? procedurePay(b, name) : 1
+      shortage =
+        prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
+      const plan =
+        promise === undefined && regionalBooks
+          ? regionalBooks.offerRow(b, row)
+          : -1
+      const factors =
+        plan >= 0 ? regionalBooks!.prior.jobs.result!.columns : undefined
+      const margin = factors
+        ? factors.margin[plan]
+        : promise !== undefined
+          ? limits(promise, -1, 1)
+          : offerMargin(
+              profit,
+              revenue ?? 0,
+              (row ? branchFacts.costAt(row) : x.cost) ?? 0,
+            )
+      const medical =
+        name === '医療' || name === '介護' || name === '保育'
+          ? b.serviceMarket?.[name]
+          : undefined
+      const queue = medical?.orders
+        ? Math.max(0, 1 - medical.served / medical.orders)
+        : 0
+      // When appointments go unfilled, compete for staff at the local going rate.
+      const outside =
+        medical && prev?.employed
+          ? Math.max(
+              0,
+              Math.min(3 * reference, prev.payroll / prev.employed) - reference,
+            )
+          : 0
+      // Only profitable employers bid away their productivity gains.
+      // Loss-making workshops cannot bid as though the unfilled vacancies
+      // generated revenue. Use several closings of cash earnings to separate
+      // prolonged losses from a one-off purchase. Keep service pricing separate.
+      const headroom = !industrial
+        ? 1
+        : factors
+          ? factors.headroom[plan]
+          : wageHeadroom(promise ?? earnings, sales ?? 0)
+      const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
+      bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
+      target =
+        (1 + (operator - 1) * headroom) *
+        procedure *
+        gains *
+        (1 + 0.3 * queue) *
+        (reference + queue * outside) *
+        (hours / 40) *
+        skill *
+        (1 + 0.07 * (level - 1) * headroom) *
+        (1 - 0.32 * (1 - headroom)) *
+        limits(
+          1 +
+            premium +
+            0.46 * margin +
+            0.95 * bidding +
+            shortage * 0.65 * headroom -
+            0.35 * (prev?.unemployment ?? 0),
+          0.6,
+          2.35,
+        )
+      if (industrial && prior && !b.openingContracts)
+        target = scarcityPay(b, name, x, shortage, target, profit, earnings)
+    }
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {
@@ -965,21 +942,22 @@ function prepareOffers(
       x.serviceOffer = undefined
     }
     const oldWage = x.wage ?? 0
-    let speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
-    // Close two quarters of the gap at the six-month review, only when
-    // hiring is short and both recent and smoothed profits support a raise.
-    if (
-      x.laborPlan && !x.laborPlan.hourly && target > oldWage &&
-      prior && shortage > 0 && profit > 0 && earnings > 0 && !x.arrears
-    ) speed *= 2 - speed
-    x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
-    if (x.laborPlan?.hourly) x.wage = x.laborPlan.hourly * x.hours
+    if (hourly) x.wage = hourly * x.hours
+    else {
+      let speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
+      // Close two quarters of the gap at the six-month review, only when
+      // hiring is short and both recent and smoothed profits support a raise.
+      if (
+        x.laborPlan && target > oldWage &&
+        prior && shortage > 0 && profit > 0 && earnings > 0 && !x.arrears
+      ) speed *= 2 - speed
+      x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
+    }
     if (school && x.state === '休止') x.state = '稼働'
     const visits = service ? serviceWork(b, serviceName, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
     x.openings = planPositions(b, name, x, hours, force, level, school, slot, tasks)
-    const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(
@@ -1080,8 +1058,6 @@ function prepareOffers(
     bid.share = 0
     if (qualification || shareRequired) credentialed.push(bid)
   }
-  if (live && rows)
-    return settleMarket(live, b, rows, active, reference, automation, review?.day)
   bids.length = count
   return { bids, credentialed, retained: kept }
 }
@@ -1112,7 +1088,7 @@ function planPositions(
     x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
   } else {
     // Expanded lines share crews. Capacity still scales with all lines.
-    const lines = plantLines(b, x)
+    const lines = plantLines(x)
     const base = (vacancies(b, name, slot) * 40) / hours
     const posts = lines === 1 ? base : base * Math.sqrt(lines)
     const installedLevel = name === '商社' ? 1 : level
@@ -1327,7 +1303,6 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
   if (!l || !b.businesses) return
   resizeAcademy(b, force)
   const protect = employmentProtected(b)
-  if (engine?.world) return reconcileMarket(engine.world, b, force, protect)
   let employed = 0
   // Most departures remove only a few workers. In that case the first
   // lowest-paid job alone absorbs the change, just as in a stable wage sort.

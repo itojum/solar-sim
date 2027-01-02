@@ -12,7 +12,6 @@ import {
 } from '../src/sim/entry'
 import { foundingUnits } from '../src/sim/plotRecords'
 import { investable } from '../src/sim/investmentCash'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import { layOutWorld } from '../src/sim/shapes'
 import type { Base, World } from '../src/sim/types'
 import type { Save } from '../src/worker/types'
@@ -60,10 +59,7 @@ function obstacle(w: World, b: Base, name: string, minimum: number, scale: numbe
 
 export function audit(source: Save | number, days: number) {
   const w = typeof source === 'number' ? createWorld(source) : source.world
-  if (typeof source !== 'number') {
-    layOutWorld(w)
-    upgradeResearchSave(w, source.version)
-  }
+  if (typeof source !== 'number') layOutWorld(w)
   const known = new Set(Object.keys(w.companies ?? {}))
   // First annual review at which a facility met each condition.
   const large = new Map<string, number>()

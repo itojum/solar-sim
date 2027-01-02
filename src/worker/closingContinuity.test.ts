@@ -1,7 +1,5 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { START_DAY } from '../sim/core'
-import { marketEngine, testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import type { Request, Response, Save } from './types'
 
 const slot = vi.hoisted(() => ({
@@ -46,17 +44,12 @@ function advance(ticks: number, day: number) {
   expect(end.closings).toHaveLength(Math.floor(day / 30))
   return end
 }
-// Only drive the public worker messages. The integrated engine need not
-// invoke TS step(), including on the last day of a closing period.
-it.each(['TS', 'monthly Wasm', 'live Wasm'])(
-  '%s resumes before, on and after closing with ordered interventions',
-  async (mode) => {
+// Only drive the public worker messages.
+it(
+  'resumes before, on and after closing with ordered interventions',
+  async () => {
     vi.useFakeTimers()
     try {
-      const engine =
-        mode === 'TS' ? undefined :
-        mode === 'live Wasm' ? testEngine() : marketEngine()
-      setEngine(engine)
       function run(resume: boolean) {
         send({ type: 'start', seed: 2026 })
         // 30 days/s and 15 ms per callback. Preserve fractional credit.
@@ -93,15 +86,7 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
       expect(resumed.closings).toEqual(reference.closings)
       expect(resumed.series).toEqual(reference.series)
       expect(resumed.world).toEqual(reference.world)
-      if (engine) expect(engine.production.runs).toBeGreaterThan(0)
-      if (mode === 'live Wasm') {
-        const counts = engine!.world!.counts
-        expect(counts[3]).toBeGreaterThanOrEqual(120)
-        expect(counts[19]).toBe(4)
-        expect(counts[20]).toBeGreaterThanOrEqual(4)
-      }
     } finally {
-      setEngine(undefined)
       vi.useRealTimers()
       await Promise.resolve()
     }
@@ -117,36 +102,18 @@ async function load(point: Save, success = true) {
   expect(slot.loaded).toBe(success)
 }
 
-it('loads legacy slots into live Wasm and resumes the result in TS', async () => {
+it('loads a slot and resumes the result', async () => {
   vi.useFakeTimers()
   try {
     send({ type: 'start', seed: 2026 })
-    const ts = advance(67, 30)
-    for (const version of [1, 2, 3] as const) {
-      setEngine(testEngine())
-      const old = structuredClone(ts)
-      old.version = version
-      delete old.solarExclusionAU
-      if (version < 3) {
-        delete old.fraction
-        delete old.preserveAccounts
-        old.series = []
-      }
-      await load(old)
-      const upgraded = save()
-      expect(upgraded.version).toBe(3)
-      expect(upgraded.solarExclusionAU).toBe(0.3)
-      expect(upgraded.world.rngState).toBe(ts.world.rngState)
-      expect(upgraded.fraction).toBe(old.fraction ?? 0)
-      expect(upgraded.series.at(-1)?.day).toBe(ts.world.day)
-      const live = advance(67, 60)
-      setEngine(undefined)
-      await load(live)
-      expect(save()).toEqual(live)
-      advance(67, 90)
-    }
+    const first = advance(67, 30)
+    await load(first)
+    expect(save()).toEqual(first)
+    const live = advance(67, 60)
+    await load(live)
+    expect(save()).toEqual(live)
+    advance(67, 90)
   } finally {
-    setEngine(undefined)
     vi.useRealTimers()
   }
 }, 30000)
@@ -154,11 +121,11 @@ it('loads legacy slots into live Wasm and resumes the result in TS', async () =>
 it('keeps the active world and timer on a rejected load', async () => {
   vi.useFakeTimers()
   try {
-    setEngine(testEngine())
     send({ type: 'start', seed: 2026 })
     const point = save()
     send({ type: 'speed', speed: 3 })
     await load({ ...point, fraction: 1 }, false)
+    await load({ ...point, version: 3 as never }, false)
     await load({ ...point, world: { ...point.world, bases: null! } }, false)
     await load(
       { ...point, world: { ...point.world, activePeople: null! } },
@@ -169,7 +136,6 @@ it('keeps the active world and timer on a rejected load', async () => {
     send({ type: 'speed', speed: 0 })
     expect(save().world.day).toBe(START_DAY + 1)
   } finally {
-    setEngine(undefined)
     vi.useRealTimers()
   }
 })

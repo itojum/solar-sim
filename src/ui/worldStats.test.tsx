@@ -33,7 +33,7 @@ it('all world pages support legacy saves without GDP collection', () => {
     '国家・天体ランキング',
     '生産・貿易',
     '技術・軍事',
-  ].map((t) => page({ world, version: 1, series: [] }, t))
+  ].map((t) => page({ world, version: 4, series: [] }, t))
   expect(html[0]).not.toContain('次の記録から')
   expect(html[1]).toContain('次の記録から')
   for (const f of Object.values(world.factions))
@@ -55,7 +55,7 @@ it('calculates growth against a year outside the chart interval and keeps gaps i
     Object.fromEntries(Object.entries(x).map(([id, n]) => [id, n / factor]))
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       {
         day: world.day - 366,
@@ -77,7 +77,7 @@ it('calculates growth against a year outside the chart interval and keeps gaps i
   expect(production).toContain('核燃料')
 })
 it('limits the conflict and independence list to the requested years', () => {
-  const world = createWorld(11)
+  const world = createWorld(17)
   world.chronicle.push(
     {
       day: world.day - 800,
@@ -94,7 +94,7 @@ it('limits the conflict and independence list to the requested years', () => {
       text: '新しい独立',
     },
   )
-  const save: Save = { world, version: 1, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   expect(page(save, '技術・軍事')).not.toContain('古い開戦')
   expect(page(save, '紛争・独立')).toContain('古い開戦')
   expect(page(save, '紛争・独立', 1)).not.toContain('古い開戦')
@@ -102,7 +102,7 @@ it('limits the conflict and independence list to the requested years', () => {
 })
 it('shows the calibrated starting amount while keeping the first month of transactions separate', () => {
   const world = createWorld(17),
-    save: Save = { world, version: 1, series: [] }
+    save: Save = { world, version: 4, series: [] }
   const html = page(save, '全体像')
   expect(html).toContain('128兆 Cr')
   expect(html).toContain('国家別構成')
@@ -117,7 +117,7 @@ it('computes GDP per resident at closing and counts each export once in displaye
     earth: { ...world.bodyAccounts!.earth, gdp: 125, residents: 20000 },
   }
   const save: Save = {
-    version: 1,
+    version: 4,
     world,
     series: [
       {
@@ -136,7 +136,7 @@ it('shows the industry estimates from the last closing in the all-years view', (
   for (let i = 0; i < 15; i++) step(world)
   const save: Save = {
     world,
-    version: 3,
+    version: 4,
     series: [
       { day: first, data: {}, mix: [4, 4, 4, 17, 8, 18, 7, 9, 6, 7, 7, 9] },
     ],
@@ -155,7 +155,7 @@ it('offers annual production by item and scope, omitting years with no productio
   world.day = first + 360
   const save: Save = {
     world,
-    version: 3,
+    version: 4,
     series: [
       { day: first, data: {} },
       { day: world.day, data: {}, output: [['b0', 'f0', 'earth', [25]]] },
@@ -169,8 +169,6 @@ it('offers annual production by item and scope, omitting years with no productio
     '国別',
     '拠点別',
     '25 単位',
-    '空欄',
   ])
     expect(html).toContain(text)
-  expect(page(save, '品目別産出量', 0.5)).not.toContain('旧セーブ')
 })

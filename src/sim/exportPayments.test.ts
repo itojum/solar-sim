@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { settleMerchants } from './invoices'
-import { dropUnpaidExports } from './migrate'
 import { sellOutput } from './sales'
 
 const steel = 15
@@ -50,14 +49,20 @@ it('splits an export between the maker and the merchants by what each owned', ()
   // 100 shipped and 5 used at 10 each, 30 of them the maker's.
   expect(revenue + b.dividends!).toBe(1050)
 })
-it('drops the backlog of an older save once', () => {
-  const { w, b, ledger } = port()
-  delete w.exportsPaid
-  delete b.businesses!.製鋼所
-  ledger.shipped[steel] = 1e9
-  dropUnpaidExports(w)
-  expect(ledger.shipped[steel]).toBe(0)
-  ledger.shipped[steel] = 5
-  dropUnpaidExports(w)
-  expect(ledger.shipped[steel]).toBe(5)
+it('includes paid cargo without a new loading and clears sparse entries after settlement', () => {
+  const { w, b, p, ledger } = port()
+  const f = w.factions[b.ownerId]
+  ledger.loaded = Array(40).fill(0)
+  ledger.landed = Array(40).fill(0)
+  ledger.paid = Array(40).fill(0)
+  ledger.shipped[steel] = 1
+  ledger.shipped[39] = 3
+  ledger.paid![39] = 5
+  p.salePrice![39] = 4
+  settleMerchants(b, f)
+  expect(b.dividends).toBe(42)
+  expect(ledger.shipped[39]).toBe(0)
+  expect(ledger.paid![39]).toBe(0)
+  settleMerchants(b, f)
+  expect(b.dividends).toBe(42)
 })

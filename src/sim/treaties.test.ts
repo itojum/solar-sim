@@ -7,6 +7,7 @@ import { tradeProfiles } from './tradeProfile'
 import {
   regime,
   tariff,
+  tariffAllowed,
   treatyInfo,
   ordinaryTariff,
   withTariffBook,
@@ -80,6 +81,25 @@ it('keeps treaty preferences separate from the shared national duty', () => {
       for (const f of sellers)
         expect(tariff(w, f.id, b.id, 15)).toBe(f === other ? imported : 0)
     })
+})
+
+it('keeps contract eligibility in sync with duties across trade restrictions', () => {
+  const { w, a, b, key, review } = fixture()
+  review(9)
+  for (const trust of [-45, -25, 14, 15, 44, 45, 95]) {
+    w.relations[key] = trust
+    const allowed = Array.from({ length: 40 }, (_, i) =>
+      Number.isFinite(tariff(w, a.id, b.id, i)),
+    )
+    const parts = [34, 35, 36, 24]
+    const canBuild = parts.every((i) => allowed[i])
+    expect(tariffAllowed(w, a.id, b.id, parts)).toBe(canBuild)
+    withTariffBook(w, () => {
+      expect(tariffAllowed(w, a.id, b.id, parts)).toBe(canBuild)
+      for (let i = 0; i < allowed.length; i++)
+        expect(tariffAllowed(w, a.id, b.id, i)).toBe(allowed[i])
+    })
+  }
 })
 
 it('exempts nonprotected products under an FTA and integrates external duties only after sustained trust and trade', () => {
@@ -158,6 +178,7 @@ it('allows civilian trade after peace and enforces wartime and strategic control
     supply: 10,
     siege: 0,
     cause: 'test',
+    prewarDamage: 0,
   })
   expect(canTrade(w, b.id, a.id)).toBe(false)
   expect(tariff(w, a.id, b.id, 3)).toBe(Infinity)
@@ -182,54 +203,4 @@ it('limits diplomatic restraint to substantial reciprocal deliveries', () => {
   for (const row of b.tradeWindow!) row.suppliers![a.id][15] = 0
   review()
   expect(w.treaties![key].restraint).toBe(0)
-})
-
-it('reviews quarterly duties and two-sided trade profiles in Zig', async ({
-  onTestFinished,
-}) => {
-  const { reviewPolicies } = await import('./tariff')
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w } = fixture()
-  const other = structuredClone(w)
-  reviewPolicies(w)
-  const expected = tradeProfiles(w)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  setEngine(e)
-  reviewPolicies(other)
-  for (const code of [235, 106, 107]) expect(e.world!.counts[code]).toBe(1)
-  expect(tradeProfiles(other)).toEqual(expected)
-  expect(other.treaties).toEqual(w.treaties)
-  expect(other.chronicle).toEqual(w.chronicle)
-  for (const [id, f] of Object.entries(w.factions)) {
-    expect(other.factions[id].duties).toEqual(f.duties)
-    expect(other.factions[id].customsPartner).toEqual(f.customsPartner)
-  }
-})
-
-it('keeps negotiated item preferences, union selection and withdrawal events in order in Zig', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, a, b, profiles, key, review } = fixture()
-  const other = structuredClone(w)
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  for (let i = 0; i < 27; i++) {
-    if (i === 26) {
-      expect(w.treaties![key].level).toBe(3)
-      w.relations[key] = other.relations[key] = -60
-    }
-    setEngine(undefined)
-    review()
-    other.day = w.day
-    setEngine(e)
-    negotiate(other, [other.factions[a.id], other.factions[b.id]], profiles)
-    expect(other.treaties).toEqual(w.treaties)
-    expect(other.factions[a.id].customsPartner).toEqual(a.customsPartner)
-    expect(other.chronicle).toEqual(w.chronicle)
-  }
-  expect(e.world!.counts[107]).toBe(27)
 })

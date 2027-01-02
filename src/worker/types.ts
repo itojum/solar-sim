@@ -21,12 +21,10 @@ export type Sample = {
     first: number
     count: number
     complete: boolean
-    legacy?: boolean
-    legacyFlows?: boolean
   }
   regionPeriod?: Record<string, number[]>
   movements?: Record<string, [number, number, number, number]>
-  // Rolling means by sovereign and body at closing. Older samples predate this.
+  // Rolling means by sovereign and body at closing.
   regions?: Record<string, number[]>
   mix?: number[]
   research?: Record<string, import('../sim/researchHistory').ResearchPoint>
@@ -48,18 +46,15 @@ export type Sample = {
   basePopulation?: Record<string, number>
   population?: Record<string, number>
 }
+// 保存形式の版。古い版は変換せず、読み込みを断る。形式を変えるときに上げる。
+export const saveVersion = 4
 export type Save = {
   annualView?: boolean
   // Only set on analysis responses, never required for persistent saves.
   regionDetail?: string
   closings?: import('./periods').Closing[]
   average?: import('./periods').PeriodReport
-  version: 1 | 2 | 3
-  // A missing plant in a current save can be awaiting its first closing.
-  preserveAccounts?: boolean
-  techFields?: number
-  // Missing on saves made before the 0.3 AU booking rule.
-  solarExclusionAU?: number
+  version: typeof saveVersion
   fraction?: number
   // `npm run simulate` が書き出したときの、計算コードの識別子。
   code?: string
@@ -67,7 +62,8 @@ export type Save = {
   series: Sample[]
 }
 // 保存画面に出す見出し。世界の本体を展開せずに一覧を作る。
-export type SlotHead = { day: number; seed: number; readable: boolean }
+// 版のない見出しは旧版の保存。
+export type SlotHead = { day: number; seed: number; version?: number }
 export type Request =
   | { type: 'export' }
   | { type: 'start'; seed: number; save?: Save; randomNations?: boolean }

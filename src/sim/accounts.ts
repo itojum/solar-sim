@@ -1,18 +1,3 @@
-import { facilityBuild } from './facilityBuild'
-import { closeTraining, maintainSites, siteReserve } from './siteMonth'
-import { productionFinance, closeProductionFinance } from './productionFinance'
-import { trainingMonth } from './trainingMonth'
-import { modeMonth } from './modeMonth'
-import { settleServices } from './serviceReview'
-import { reserveMarkets } from './clientServicesWasm'
-import { closeResidents } from './residentsWasm'
-import type { GroundTransfer } from './groundTransfers'
-import { settlePorts } from './merchantWasm'
-import { distributionReserve } from './regionalWasm'
-import { basicPrices, postMargins } from './closingWasm'
-import { volumes } from '../wasm/volumes'
-import { engine } from '../wasm/engine'
-import { payWorkplaces } from './servicePayWasm'
 import { supplementWages } from './companySharing'
 import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
@@ -38,6 +23,7 @@ import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
 import { regionalBooks } from './regionalBooks'
 import { traceOrigins, type Mix } from './origins'
+import { reviewMonths } from './rotation'
 import { receiveResale } from './resale'
 import {
   businessDebt,
@@ -73,12 +59,8 @@ import {
 } from './services'
 import { incomeRate, type TaxAssessment } from './tax'
 import { consumerIndex, postCpi } from './cpi'
-import {
-  beginTradePeriod,
-  collectTradePeriod,
-  finishTradePeriod,
-} from './dutyPolicy'
-import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
+import { beginTradePeriod, finishTradePeriod } from './dutyPolicy'
+import { reviewBasics, settleBasics } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
 import { regionalHiring, type RegionalHiring } from './regionalHiring'
 import { accumulateTraining, recruit, settleEmployment } from './labor'
@@ -92,15 +74,12 @@ import { resources, YEAR, START_DAY } from './core'
 import {
   domestic,
   manufacture,
-  type ProductionLine,
-  finishProduction,
   products,
   regionalCapacity,
   learnLocalProduction,
 } from './products'
 import {
   openDistrict,
-  openDistricts,
   regionalLabor,
   distributeProduction,
   type District,
@@ -446,13 +425,12 @@ export function bookSale(
   // Immediate surface deliveries settle under the same owner pair and
   // tariff as the winning quote. In-transit cargo pays the arrival rate.
   rate = tariff(w, seller, to.ownerId, item),
-  surface?: GroundTransfer,
 ) {
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
   } else if (dispatched > 0) deliver(from, item, dispatched, quantity, manifest)
-  else if (!surface && from.enterpriseStock && quantity > 0) {
+  else if (from.enterpriseStock && quantity > 0) {
     const s = from.enterpriseStock
     const rest = Math.max(0, quantity - direct)
     s.shipped[item] += rest
@@ -461,13 +439,13 @@ export function bookSale(
       fixed[item] = (fixed[item] ?? 0) + rest
     }
   }
-  const value = surface?.value ?? quantity * unitPrice
+  const value = quantity * unitPrice
   const d = receipt(w)
   d.origins = origins
   d.resale = resale
   d.haulage = haulage
-  d.freight = surface?.freight ?? Math.min(value, Math.max(0, shipping))
-  d.tariff = surface?.duty ?? (value ? value * rate : 0)
+  d.freight = Math.min(value, Math.max(0, shipping))
+  d.tariff = value ? value * rate : 0
   d.day = w.day
   d.from = from.id
   d.to = to.id
@@ -476,23 +454,22 @@ export function bookSale(
   d.item = item
   d.quantity = quantity
   d.value = value
-  d.profit = surface?.profit ?? value - cost
+  d.profit = value - cost
   d.goodsCr = goodsCr
   d.materialsCr = materialsCr
-  d.landedCr = surface?.landed ?? (to.plant
+  d.landedCr = to.plant
     ? quantity * to.plant.price[item]
-    : value + d.tariff)
+    : value + d.tariff
   if (quantity > 0) {
-    const invoice = surface?.debit ?? value + d.tariff
+    const invoice = value + d.tariff
     if (resale) receiveResale(w, to, item, quantity, invoice)
-    if (surface) surface.settle(from, to)
-    else to.merchants = (to.merchants ?? 0) - invoice
+    to.merchants = (to.merchants ?? 0) - invoice
     merchantFlow(to).imports += invoice
     // Producers receive their local sale price via sellOutput. Only the
     // difference belongs to the exporting desk, including on a discount.
-    const proceeds = surface?.margin ?? (purchased
+    const proceeds = purchased
       ? value
-      : postExport(from, item, unitPrice, quantity))
+      : postExport(from, item, unitPrice, quantity)
     const out = merchantFlow(from)
     // Only the successful inter-body leg can fund a freight management
     // commission. The carrier's shared leg has its own existing settlement.
@@ -563,22 +540,21 @@ function addTotal(
   row.amount += value
   row.last = day
 }
-type Opening = { prices?: () => Base[] }
 export function productionMonth(
   w: World,
-  cycle = 1,
   rehearsal = false,
-  opening?: Opening,
+  // Academies are already funded by openProductionMonth.
+  opened = false,
   loans?: LoanBatch,
 ) {
-  withLoanIndex(() => produce(w, cycle, rehearsal, opening), w, loans)
+  withLoanIndex(() => produce(w, rehearsal, opened), w, loans)
   if (w.day === START_DAY + 30 && !rehearsal)
     for (const b of Object.values(w.bases))
       for (const name in b.businesses)
         b.businesses[name].openingSales = undefined
 }
-function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening) {
-  if (!opening) fundAcademies(w)
+function produce(w: World, rehearsal: boolean, opened: boolean) {
+  if (!opened) fundAcademies(w)
   if (w.companies) fundOperators(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
@@ -613,16 +589,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     beginContracts(b)
     finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
-    if (!engine?.world) {
-      basic(w, b, b.plant!)
-      prepareMeters(b)
-    }
+    basic(w, b, b.plant!)
+    prepareMeters(b)
     active.push(b)
-  }
-  if (engine?.world) {
-    basicPrices(engine.world, w, opening?.prices?.() ?? active)
-    for (const b of active) prepareMeters(b)
-    modeMonth(engine.world, w, active)
   }
   function prepareMeters(b: Base) {
     const p = b.plant!,
@@ -641,7 +610,6 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
-    if (engine?.world) return
     for (const name of b.factories ?? []) {
       const shop = b.plots?.[name]
       if (
@@ -652,58 +620,22 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
         reviewModes(w, b, shop)
     }
   }
-  // Wasm funds every region before any post-production settlement.
-  // TS keeps the original order, settling each region immediately.
-  const districts = engine?.world && openDistricts(areas, w)
-  const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
-  function prepareOrders(sites: Base[], d?: District) {
-    const market = d?.market ?? sites[0]
-    const owner = w.factions[market.ownerId]
-    if (d) prepareRegionalHouseholds(market, sites, owner)
-    else prepareHouseholds(market, domestic, owner)
-    return owner
-  }
-  function prepareJobs(b: Base, owner: Faction, region?: RegionalHiring, trained = false) {
+  function prepareJobs(b: Base, owner: Faction, region?: RegionalHiring) {
     const automation = localTech(b, owner).automation
-    if (!trained) regionalBooks?.current.jobs.due.add(b)
-    if (!trained) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
+    regionalBooks?.current.jobs.due.add(b)
+    accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
     // Keep the calibrated opening accounts independent of the playable calendar.
     if (rehearsal) recruit(b, automation, w.companies)
     else settleEmployment(b, automation, w.companies, w.day, region)
   }
-  let equipmentLimits: Map<Base, number> | undefined
-  if (districts && engine?.world) {
-    // Recruitment is local. Keep advances and production in their original
-    // order, after all shared workplaces have posted this month's payroll.
-    const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
-    const sitesInOrder = areas.flat()
-    trainingMonth(engine.world, w, sitesInOrder, cycle)
-    for (const [i, sites] of areas.entries()) {
-      const d = districts.get(sites)
-      const region = d && !rehearsal ? regionalHiring(sites, d.market, w.day) : undefined
-      for (const b of sites) prepareJobs(b, owners[i], region, true)
-    }
-    payWorkplaces(engine.world, w, areas)
-    equipmentLimits = productionFinance(engine.world, w, sitesInOrder)
-  }
-  // Training and payroll can grow Wasm memory. Bind production views only
-  // after the variable-length preparation ledgers have released their data.
-  const monthly = engine?.production
-  engine?.resident?.align(areas)
-  const scratchWords = Math.max(distributionReserve(largestDistrict),
-    engine?.world ? siteReserve(active) : 0)
-  monthly?.begin(areas.length, all.length, scratchWords)
   for (const sites of areas) {
-    const d = districts
-      ? districts.get(sites)
-      : sites.length > 1
-        ? openDistrict(sites, w)
-        : undefined
+    const d = sites.length > 1 ? openDistrict(sites, w) : undefined
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
-    if (!districts) prepareOrders(sites, d)
-    const region = !districts && d && !rehearsal ? regionalHiring(sites, market, w.day) : undefined
-    if (!districts) for (const b of sites) {
+    if (d) prepareRegionalHouseholds(market, sites, owner)
+    else prepareHouseholds(market, domestic, owner)
+    const region = d && !rehearsal ? regionalHiring(sites, market, w.day) : undefined
+    for (const b of sites) {
       prepareJobs(b, owner, region)
       supplementWages(w, b)
       fundUntilPayment(b, owner)
@@ -715,8 +647,8 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       }
     }
     if (d) {
-      if (!engine?.world) regionalLabor(market, sites)
-      prepareRegionalFirms(market, sites, true)
+      regionalLabor(market, sites)
+      prepareRegionalFirms(market, sites)
       regionalCapacity(d, owner)
       for (const b of sites) joint.set(b, d)
     }
@@ -730,7 +662,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
         }
       } else extra = reconstructionOrder(w, market)
     }
-    const prepared = manufacture(
+    manufacture(
       market,
       owner,
       market.plant!,
@@ -738,62 +670,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       market.blockade ? 0 : Math.max(0, (rivals[market.bodyId] ?? 1) - 1),
       d,
       extra,
-      monthly ? batches.length : undefined,
-      equipmentLimits?.get(sites[sites.length - 1]),
     )
-    if (prepared) batches.push(prepared)
-    else finishArea(sites, market, d)
-  }
-  monthly?.run()
-  const operating = engine?.world
-  let first = 0
-  for (const [index, prepared] of batches.entries()) {
-    // A replacement loan, construction financing or a project event must
-    // see the preceding regions' books and chronicle in their original order.
-    const { b, district } = prepared
-    if (operating && index > first &&
-        (prepared.batch.desk.needsBank() ||
-          (district ? district.sites.some(hasProject) : hasProject(b)))) {
-      finishGroup(operating, first, index)
-      first = index
-    }
-    finishProduction(prepared)
-    if (!operating) finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
-    else if (district) {
-      distributeProduction(district)
-      for (const site of district.sites) learnLocalProduction(site, undefined, prepared.batch.lines)
-    }
-  }
-  if (operating && first < batches.length) finishGroup(operating, first, batches.length)
-
-  function hasProject(b: Base) {
-    return b.homesite || b.slipway || b.construction || b.factoryProjects?.length ||
-      (b.works && (b.works.job || b.works.owner !== b.ownerId))
-  }
-  function finishGroup(world: NonNullable<typeof operating>, start: number, end: number) {
-    const sites: Base[] = []
-    const regions: District[] = []
-    for (let i = start; i < end; i++) {
-      const { b, district } = batches[i]
-      if (district) {
-        regions.push(district)
-        sites.push(...district.sites)
-      } else sites.push(b)
-    }
-    const settle = maintainSites(world, w, sites, regions)
-    for (const b of sites) construct(b, w.factions[b.ownerId])
-    settle()
-    closeTraining(world, w, sites)
-    for (let i = start; i < end; i++) {
-      const { b, district } = batches[i]
-      reviewArea(district?.sites ?? [b], b, district)
-    }
+    finishArea(sites, market, d)
   }
 
   function construct(b: Base, owner: Faction) {
     if (w.postwar) reconstruct(w, b)
-    if (engine?.world) facilityBuild(engine.world, w, b, owner)
-    else build(w, b, owner)
+    build(w, b, owner)
     buildFactory(w, b, owner)
   }
 
@@ -801,14 +684,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     sites: Base[],
     market: Base,
     d?: District,
-    lines?: ProductionLine[],
   ) {
     const owner = w.factions[market.ownerId]
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
     for (let i = 0; i < sites.length; i++) {
       const b = sites[i]
-      if (d) learnLocalProduction(b, undefined, lines)
+      if (d) learnLocalProduction(b)
       prepareInfrastructure(b)
       // Reservation priced this site's upkeep after distribution. Only
       // cluster learning and logistics changed here. Consume the quote
@@ -837,38 +719,26 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     employers.push(market)
   }
   // Every bill of the month is in, so the ground can change for the next one.
-  if (engine?.world) closeProductionFinance(engine.world, w, employers)
-  else {
-    wearDeposits(w)
-    // Compare applications across all ports before any cash is disbursed.
-    climateMonth(w)
-    allocateSubsidies(w, employers)
-    for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
-  }
-  if (engine?.world) finishGoods(pending, employers, active.filter(b => !joint.has(b)))
-  else {
-    for (const finish of pending) finish()
-    for (const b of active)
-      if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
-  }
-  if (engine?.world)
-    networkServices(active, w, reserveMarkets(engine.world, w, active))
-  else {
-    const books = active.map((b) =>
-      reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
-    )
-    networkServices(active, w, () => {
-      for (const [index, b] of active.entries()) {
-        const book = books[index]
-        if (book) settleClients(b, book, true)
-      }
-    })
-  }
+  wearDeposits(w)
+  // Compare applications across all ports before any cash is disbursed.
+  climateMonth(w)
+  allocateSubsidies(w, employers)
+  for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
+  for (const finish of pending) finish()
+  for (const b of active)
+    if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+  const books = active.map((b) =>
+    reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+  )
+  networkServices(active, w, () => {
+    for (const [index, b] of active.entries()) {
+      const book = books[index]
+      if (book) settleClients(b, book, true)
+    }
+  })
   if (w.orbitalDepots) closeOrbitOrders(w)
   const fields = researchLandscape(w.seed, sectors, rehearsal)
-  const live = engine?.world
-  if (live) settlePorts(live, w, active, b => reviewOreLots(w, b), group => settleServices(live, group, fields))
-  else for (const b of active) {
+  for (const b of active) {
     reviewServices(b, true, fields)
     reviewOreLots(w, b)
     settleMerchants(b, w.factions[b.ownerId], w)
@@ -876,7 +746,6 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     remit(w, b)
   }
   closeExternal(w)
-  if (engine?.world) return closeResidents(engine.world, w, active, joint)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     const p = b.plant!
@@ -930,80 +799,71 @@ export function serviceVolume(
   )
 }
 export function closeAccounts(w: World, taxes?: TaxAssessment) {
-  const servicePrices = (w.serviceBasePrices ??= w.basePrices
-    ? standardServicePrices.slice()
-    : benchmarkServices(w))
-  // Use a common opening basket. Legacy series retain their catalogue basis.
+  const servicePrices = (w.serviceBasePrices ??= benchmarkServices(w))
+  // Use a common opening basket.
   if (!w.basePrices) {
     const price = products.map((p) => p.price)
-    if (w.accountsDay === undefined) {
-      const quantity = line(),
-        value = line(),
-        net = line()
-      let nominal = 0,
-        serviceDifference = 0
-      for (const b of Object.values(w.bases)) {
-        const p = b.plant
-        if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
-        serviceDifference +=
-          serviceOutput(b) -
-          inputs(b) +
-          housingOutput(b) -
-          (b.housing?.units ?? 0) * baseRent +
-          (b.academy?.spent ?? 0) -
-          serviceVolume(b, servicePrices) +
-          (b.infrastructure?.publicCost ?? 0) -
-          (b.infrastructure?.publicUnits ?? 0) * infrastructurePrice
-        for (let i = 0; i < price.length; i++) {
-          const units = realUnits(p, i)
-          net[i] += units
-          nominal += (p.made[i] - p.inputs[i]) * p.price[i]
-          quantity[i] += p.made[i]
-          value[i] += p.made[i] * p.price[i]
-        }
+    const quantity = line(),
+      value = line(),
+      net = line()
+    let nominal = 0,
+      serviceDifference = 0
+    for (const b of Object.values(w.bases)) {
+      const p = b.plant
+      if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
+      serviceDifference +=
+        serviceOutput(b) -
+        inputs(b) +
+        housingOutput(b) -
+        (b.housing?.units ?? 0) * baseRent +
+        (b.academy?.spent ?? 0) -
+        serviceVolume(b, servicePrices) +
+        (b.infrastructure?.publicCost ?? 0) -
+        (b.infrastructure?.publicUnits ?? 0) * infrastructurePrice
+      for (let i = 0; i < price.length; i++) {
+        const units = realUnits(p, i)
+        net[i] += units
+        nominal += (p.made[i] - p.inputs[i]) * p.price[i]
+        quantity[i] += p.made[i]
+        value[i] += p.made[i] * p.price[i]
       }
-      // Weight prices by gross output (net output can be zero or negative).
-      // Normalize once so the opening Earth deflator is exactly 100.
-      for (let i = 0; i < price.length; i++)
-        if (quantity[i] > 0) price[i] = value[i] / quantity[i]
-      const real = net.reduce((sum, n, i) => sum + n * price[i], 0)
-      if (real > 0 && nominal > 0)
-        for (let i = 0; i < price.length; i++)
-          price[i] *= (nominal + serviceDifference) / real
     }
+    // Weight prices by gross output (net output can be zero or negative).
+    // Normalize once so the opening Earth deflator is exactly 100.
+    for (let i = 0; i < price.length; i++)
+      if (quantity[i] > 0) price[i] = value[i] / quantity[i]
+    const real = net.reduce((sum, n, i) => sum + n * price[i], 0)
+    if (real > 0 && nominal > 0)
+      for (let i = 0; i < price.length; i++)
+        price[i] *= (nominal + serviceDifference) / real
     w.basePrices = price
   }
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
-  const live = engine?.world
-  const sites: Base[] = []
   // Production and deliveries have finished. Prices and quality remain
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
   const index = baseIndex(w)
-  const journal = live ? undefined : openJournal(w, index.byBody.size, line)
+  const journal = openJournal(w, index.byBody.size, line)
   for (const id in w.factions) {
     const f = w.factions[id]
-    if (!f.mergedInto) f.accounts = journal ? journal.add(journal.nations, id) : blank()
-    else if (journal && f.accounts) journal.add(journal.nations, id, f.accounts)
+    if (!f.mergedInto) f.accounts = journal.add(journal.nations, id)
+    else if (f.accounts) journal.add(journal.nations, id, f.accounts)
   }
-  const trade = live ? undefined : beginTradePeriod(w)
+  const trade = beginTradePeriod(w)
   for (const b of index.all) {
     let body = w.bodyAccounts[b.bodyId]
     if (!body) {
-      body = w.bodyAccounts[b.bodyId] = journal ? journal.add(journal.bodies, b.bodyId) : blank()
+      body = w.bodyAccounts[b.bodyId] = journal.add(journal.bodies, b.bodyId)
     }
     const a = (b.accounts = blank()),
       p = b.plant
     if (b.status === 'abandoned') continue
     const f = w.factions[b.ownerId].accounts!
     a.residents = b.unmanned ? 0 : b.population
-    if (live) sites.push(b)
-    else {
-      f.residents! += a.residents
-      body.residents! += a.residents
-    }
+    f.residents! += a.residents
+    body.residents! += a.residents
     if (!p) continue
     // The commercial ledger has settled. Only now add own-account goods to
     // the product rows used for GDP, chain volumes and household consumption.
@@ -1017,7 +877,6 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
     assignPlots(b)
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
-    if (live) continue
     const index = consumerIndex(b)
     indices.set(b, index)
     const serviceUnits = recordVolumes(w, b, index, prices, trade?.[b.ownerId])
@@ -1046,7 +905,7 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       a.real += infra.publicUnits * prices.infrastructure * annual
     }
     a.gdp = a.gross - a.intermediate
-    const { nations, bodies, sums } = journal!
+    const { nations, bodies, sums } = journal
     const nation = nations[b.ownerId], region = bodies[b.bodyId]
     sums.exports[nation] += a.exports
     sums.imports[nation] += a.imports
@@ -1060,23 +919,14 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       aggregate.gdp += a.gdp
     }
   }
-  let relief = true
-  if (live) {
-    volumes(live, w, prices, sites, indices)
-    live.postReceipts(w, w.bodyAccounts, w.unposted ?? [])
-    reconcile(w, prices, indices, taxes)
-    postMargins(live, w, prices.trade, indices)
-  } else {
-    // Reconciliation initializes the sector and audit rows. It reads no
-    // receipt totals, so sales and margins can now share the same pass.
-    reconcile(w, prices, indices, taxes)
-    relief = postJournal(w, prices, indices, trade, journal!)
-  }
+  // Reconciliation initializes the sector and audit rows. It reads no
+  // receipt totals, so sales and margins can now share the same pass.
+  reconcile(w, prices, indices, taxes)
+  const relief = postJournal(w, prices, indices, trade, journal)
   linkYear(w)
-  if (!live) postCpi(w, indices)
-  if (live) collectTradePeriod(w)
-  else if (trade) finishTradePeriod(w, trade, relief)
-  traceOrigins(w)
+  postCpi(w, indices)
+  if (trade) finishTradePeriod(w, trade, relief)
+  traceOrigins(w, reviewMonths.origins)
   w.unposted = []
 }
 

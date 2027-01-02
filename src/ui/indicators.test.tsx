@@ -8,7 +8,7 @@ import { Accounts } from './Accounts'
 import { WorldStats } from './WorldStats'
 
 function ledger(average = true): Save {
-  const world = createWorld(63),
+  const world = createWorld(17),
     series: Sample[] = []
   world.accountsDay = START_DAY + 24 * 30
   world.day = world.accountsDay + 24
@@ -39,7 +39,7 @@ function ledger(average = true): Save {
     row.accounts!.real = 115
     row.accounts!.cpi = 110
   }
-  return { version: 1, world, series, average: { count: 12, mean: {} } }
+  return { version: 4, world, series, average: { count: 12, mean: {} } }
 }
 function report(save: Save, average = true) {
   const row = entities(save.world, 'nation').find((r) => r.id === 'f0')!

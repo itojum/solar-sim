@@ -202,7 +202,7 @@ export function canAcceptResidents(_w: World, b: Base) {
   )
 }
 
-// A legacy outpost qualifies on its present infrastructure and supplies,
+// An outpost qualifies on its present infrastructure and supplies,
 // irrespective of the founding year or past uncertainty in the archive.
 export function initStability(_w: World, b: Base) {
   if (b.kind !== 'colony' || b.status !== undefined) return

@@ -1,5 +1,4 @@
 import type { TradePeriod } from './dutyPolicy'
-import { engine } from '../wasm/engine'
 import { YEAR } from './core'
 import { baseRent, housingOutput } from './housing'
 import { infrastructurePrice } from './infrastructure'
@@ -36,7 +35,7 @@ export const tradeIndex = trade,
 const zeros = () => Array<number>(size).fill(0)
 
 export function chainOf(w: World): Chain {
-  const c = (w.chain ??= {
+  return (w.chain ??= {
     price: [
       ...w.basePrices!,
       ...w.basePrices!,
@@ -51,20 +50,8 @@ export function chainOf(w: World): Chain {
     volume: zeros(),
     value: zeros(),
   })
-  // Older saves may lack one or both of the last two industries.
-  while (c.price.length < size) {
-    const initial =
-      c.price.length === infrastructure
-        ? infrastructurePrice
-        : c.price.length === housing
-          ? baseRent
-          : 1
-    c.price.push(initial / c.factor)
-    c.volume.push(0)
-    c.value.push(0)
-  }
-  return c
 }
+
 // Opening-price value of one unit of each good, service and research.
 export function realPrices(w: World) {
   const { price, factor } = chainOf(w)
@@ -155,19 +142,6 @@ export function recordVolumes(
 export function linkYear(w: World) {
   const c = w.chain
   if (!c || ++c.months < 12) return
-  if (engine?.world) {
-    const out = engine.world.run(
-      34,
-      [...c.price, ...c.volume, ...c.value, c.factor],
-      size + 1,
-    )
-    for (let i = 0; i < size; i++) c.price[i] = out[i]
-    c.factor = out[size]
-    c.months = 0
-    c.volume = zeros()
-    c.value = zeros()
-    return
-  }
   let real = 0,
     nominal = 0,
     used = 0,

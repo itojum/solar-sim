@@ -13,9 +13,9 @@ export type Track = {
   months: number
   profit: number
   years: number[]
-  turnover?: number
+  turnover: number
   annualSales?: number[]
-  units?: number
+  units: number
 }
 // Only the cooperative can launch another operator. Service and office
 // branches continue to require a single owner. Keep a cooperative remainder.
@@ -36,25 +36,21 @@ export function trackEntry(p: Workshop, day: number) {
   }
   let t = p.track
   if (t?.last === day) return
-  if (!t || t.last + 30 !== day || (t.units ?? 10) !== lot.units) {
+  if (!t || t.last + 30 !== day || t.units !== lot.units) {
     t = p.track = {
       last: day, units: lot.units, months: 0, profit: NaN, years: [],
       turnover: NaN, annualSales: undefined,
     }
     t.profit = 0
   }
-  // A legacy partial block has no sales history. Wait for the next
-  // complete block instead of reconstructing it from current revenue.
   if (!t.months) t.turnover = 0
-  if (t.turnover != null) t.turnover += p.lots[0].sales
+  t.turnover += p.lots[0].sales
   t.last = day
   t.profit += p.lots[0].result
   if (++t.months === 12) {
-    if (t.turnover != null) {
-      const samples = (t.annualSales ??= [])
-      samples.push(t.turnover / 12)
-      if (samples.length > 3) samples.shift()
-    }
+    const samples = (t.annualSales ??= [])
+    samples.push(t.turnover / 12)
+    if (samples.length > 3) samples.shift()
     t.years.push(t.profit)
     if (t.years.length > 3) t.years.shift()
     t.profit = t.months = 0
@@ -107,7 +103,7 @@ export function entryYield(b: Base, name: string, day: number, scale = Infinity)
   )
     return 0
   const l = founder(p)
-  if (!l || l.units !== (t.units ?? 10)) return 0
+  if (!l || l.units !== t.units) return 0
   const units = foundingShare(l, scale)
   if (!units) return 0
   const cost = p.book * (foundingUnits(units) / 10)

@@ -56,12 +56,12 @@ it('sums payroll and jobs before computing average wages and unemployment, exclu
     expect(html).toContain(t)
 })
 it('shows unreported wages before the first closing, including legacy saves and empty cohorts', () => {
-  const world = createWorld(60)
+  const world = createWorld(17)
   const b = world.bases.b0
   delete b.labor
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [{ day: world.day, data: {} }],
   }
   const page = () =>
@@ -80,13 +80,13 @@ it('shows unreported wages before the first closing, including legacy saves and 
   expect(page()).not.toMatch(/undefined|NaN|Infinity/)
 })
 it('preserves the selected historical scope even when ownership changes, without rounding small salaries to zero', () => {
-  const world = createWorld(19)
+  const world = createWorld(17)
   const b = world.bases.b0
   world.usdPerCr = 2
   b.labor = labor(120, 100, 0.00321)
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       { day: world.day, data: {} },
       {
@@ -120,8 +120,8 @@ it('preserves the selected historical scope even when ownership changes, without
   expect(pay(0.0000000123)).toBe('0')
 })
 it('renders actual labor snapshots for countries, bodies and bases', () => {
-  const world = createWorld(72)
-  const save: Save = { world, version: 1, series: [] }
+  const world = createWorld(17)
+  const save: Save = { world, version: 4, series: [] }
   for (let i = 1; i <= 60; i++) {
     step(world)
     if (i % 30 === 0)
@@ -144,7 +144,7 @@ it('renders actual labor snapshots for countries, bodies and bases', () => {
   }
 })
 it('uses paid headcount for settled pay and current jobs for unemployment, including mixed old and new records', () => {
-  const world = createWorld(27)
+  const world = createWorld(17)
   const [a, b] = Object.values(world.bases)
   world.usdPerCr = 3
   a.labor = labor(100, 0, 10)
@@ -166,7 +166,7 @@ it('uses paid headcount for settled pay and current jobs for unemployment, inclu
   expect(laborMetrics([100, 50, 0, 0, 0]).wage).toBeNull()
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       { day: world.day, data: {}, labor: { f0: [100, 50, 10, 2] } },
       { day: world.day + 30, data: {}, labor: { f0: [100, 0, 10, 2, 50] } },
@@ -180,13 +180,13 @@ it('uses paid headcount for settled pay and current jobs for unemployment, inclu
   expect(page).toContain('0.6 Cr')
 })
 it('separates current local jobs from historical pay and uses only credits', () => {
-  const world = createWorld(4)
+  const world = createWorld(17)
   const b = world.bases.b0
   world.usdPerCr = 2
   b.labor = labor(12, 10, 1)
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       { day: world.day, data: {}, labor: { b0: [15, 11, 1, 0.2] } },
       { day: world.day + 30, data: {}, labor: { b0: [12, 10, 1, 0.2] } },
@@ -210,7 +210,7 @@ it('separates current local jobs from historical pay and uses only credits', () 
 it('computes the farm share after summing employed people, including period averages', () => {
   const world = createWorld(2026)
   const bases = [world.bases.b0, world.bases.b1]
-  const save: Save = { world, version: 1, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   const page = () =>
     renderToStaticMarkup(<LaborStats save={save} bases={bases} id="earth" />)
   bases[0].labor = labor(120, 100, 5)
@@ -220,6 +220,4 @@ it('computes the farm share after summing employed people, including period aver
   expect(page()).toMatch(/農業就業率<\/span><b>20(?:\.0+)?%/)
   bases[0].labor!.periodFarmWorkers = 90
   expect(page()).toMatch(/農業就業率<\/span><b>30(?:\.0+)?%/)
-  bases[1].labor!.periodFarmWorkers = null
-  expect(page()).toContain('農業就業率</span><b>―')
 })

@@ -1,23 +1,20 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { reportCompany } from './companyWasm'
 import { shareOf } from './plots'
 import type { Company } from './companies'
 import type { World } from './types'
 import { corporateTax } from './tax'
 
-// A single period, compressed by business line. Missing sectors on old
-// records cannot be reconstructed from today's remaining branches.
+// A single period, compressed by business line.
 type Sector = { sales: number; operating: number }
 type Flow = [
   sales: number,
   operating: number,
   net: number,
   research: number,
-  sectors?: Record<string, Sector>,
-  tax?: number,
-  interest?: number,
-  fee?: number,
+  sectors: Record<string, Sector>,
+  tax: number,
+  interest: number,
+  fee: number,
 ]
 export type Reports = {
   day: number
@@ -27,7 +24,7 @@ export type Reports = {
   flows: Flow[]
 }
 
-export function openReports(w: World, f: Company): Reports {
+function openReports(w: World, f: Company): Reports {
   return (f.reports ??= {
     day: w.day,
     interest:
@@ -42,9 +39,8 @@ export function openReports(w: World, f: Company): Reports {
 // of the shop's existing results and does not post a second cash transfer.
 export function captureResults(w: World, f: Company) {
   const captured = f.reports?.day === w.day
-  if (captured && !engine?.world) return
+  if (captured) return
   const report = openReports(w, f)
-  if (engine?.world) return reportCompany(engine.world.run, w, f, report, captured)
   let sales = 0,
     operating = 0,
     taxes = 0,
@@ -101,17 +97,8 @@ function leading(sectors: { name: string; sales: number }[]) {
 function sectorTotals(f: Company, sales: number) {
   const flows = f.reports?.flows ?? []
   const totals = new Map<string, Sector>()
-  let periods = 0,
-    unknown = 0,
-    unknownOperating = 0
   for (const flow of flows) {
     const sectors = flow[4]
-    if (!sectors) {
-      unknown += flow[0]
-      unknownOperating += flow[1]
-      continue
-    }
-    periods++
     for (const name in sectors) {
       const s = sectors[name]
       const row = totals.get(name)
@@ -134,10 +121,7 @@ function sectorTotals(f: Company, sales: number) {
   })).sort((a, b) => b.sales - a.sales)
   return {
     rows,
-    periods,
-    unknown,
-    unknownOperating,
-    leaders: periods === flows.length ? leading(rows) : [],
+    leaders: leading(rows),
     latest: leading(rows.map((s) => ({ name: s.name, sales: s.latest ?? 0 }))),
   }
 }
@@ -193,7 +177,6 @@ export function companyRows(w: World) {
       tax = 0,
       interest = 0,
       fee = 0,
-      detailed = 0,
       assets = f.cash + (interests.get(f.id) ?? 0),
       offworld = space.get(f.id) ?? 0
     for (const flow of f.reports?.flows ?? []) {
@@ -201,12 +184,9 @@ export function companyRows(w: World) {
       operating += flow[1]
       net += flow[2]
       research += flow[3]
-      if (flow[5] != null && flow[6] != null && flow[7] != null) {
-        tax += flow[5]
-        interest += flow[6]
-        fee += flow[7]
-        detailed++
-      }
+      tax += flow[5]
+      interest += flow[6]
+      fee += flow[7]
     }
     let debt = f.debt ?? 0
     for (const r of f.branches) {
@@ -247,9 +227,9 @@ export function companyRows(w: World) {
         sales: periods ? sales : undefined,
         operating: periods ? operating : undefined,
         margin: sales > 0 ? (100 * operating) / sales : undefined,
-        tax: periods && periods === detailed ? tax : undefined,
-        interest: periods && periods === detailed ? interest : undefined,
-        fee: periods && periods === detailed ? fee : undefined,
+        tax: periods ? tax : undefined,
+        interest: periods ? interest : undefined,
+        fee: periods ? fee : undefined,
         net: periods ? net : undefined,
         research: periods ? research : undefined,
         assets,

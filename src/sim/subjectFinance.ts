@@ -60,7 +60,7 @@ function usable(f: Faction, domestic: Domestic) {
   )
 }
 
-export function projectWeight(b: Base) {
+function projectWeight(b: Base) {
   if (b.status === 'evacuating' || b.status === 'abandoned' || b.blockade)
     return 0
   const project = b.construction || b.factoryProjects?.[0]

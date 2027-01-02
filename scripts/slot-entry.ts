@@ -1,6 +1,5 @@
 import { step } from '../src/sim/index'
 import { layOutWorld } from '../src/sim/shapes'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import { breakdown, freight } from '../src/sim/freight'
 import { rations } from '../src/sim/materialId'
 import type { Save } from '../src/worker/types'
@@ -9,7 +8,6 @@ export function audit(save: Save, days: number) {
   const w = save.world
   if (w.slots) throw Error('契約導入前の保存が必要です')
   layOutWorld(w)
-  upgradeResearchSave(w, save.version)
   const start = freight(w)
   let built = 0,
     profit = 0,

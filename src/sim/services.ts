@@ -1,9 +1,5 @@
 import * as branchFacts from './branchFacts'
 import { withServiceRoutes } from './serviceRoutes'
-import { remoteMarkets } from './clientServicesWasm'
-import { engine } from '../wasm/engine'
-import { allocateNetwork } from './serviceNetwork'
-import { invalidateWorkplaces } from './workplaces'
 import { retainContract } from './contractWork'
 import {
   type Landscape,
@@ -93,33 +89,10 @@ export function livingServices(b: Base) {
   if (!need) return
   return served / need
 }
-// Legacy service firms remain intact under their primary successor. New
-// specialties bid for existing labor and cannot clone cash or equipment.
-function migrate(b: Base, old: string, name: Service) {
-  const shops = b.businesses,
-    gear = b.equipment
-  if (shops?.[old] && !shops[name]) {
-    invalidateWorkplaces(shops)
-    shops[name] = shops[old]
-    delete shops[old]
-  }
-  if (gear?.[old] && !gear[name]) {
-    if (shops) invalidateWorkplaces(shops)
-    gear[name] = gear[old]
-    delete gear[old]
-  }
-  const loan = b.institutions?.loan
-  if (loan?.borrower === old) loan.borrower = name
-  if (loan?.lender === old) loan.lender = name
-}
 export function prepareServices(b: Base) {
   if (!b.population || b.unmanned || b.status === 'abandoned') {
     b.serviceMarket = undefined
     return
-  }
-  if (!b.serviceMarket) {
-    migrate(b, '医療・介護', '医療')
-    migrate(b, '教育・情報通信', '教育・職業訓練')
   }
   const market = (b.serviceMarket ??= {} as ServiceMarket)
   const young = b.demography?.young ?? 0.31,
@@ -200,17 +173,18 @@ export function prepareServices(b: Base) {
     // systems need more staff time per ordinary visit (see visits).
     const tools = toolsAt(b, name, gear?.tools ?? null)
     // Qualification and equipment are fixed for all three demand passes.
-    const scopeGain = (scopes[i] = specialistScope(b, name, takeUp))
+    const capacity = throughput(b, name, tools, gear?.procedures ?? 1)
+    const scopeGain = (scopes[i] = specialistScope(b, name, takeUp, capacity))
     m.quality =
       scopeGain * (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
     const hours = shop?.hours || 40
-    const seats = visits(b, name, m.quality, hours)
+    const seats = visits(b, name, m.quality, hours, gear, shop, tools, capacity)
     const scope = tools < 1 ? tools : m.quality
     const cost =
-      (wage || baseWage * cpi * operatorPremium(b, name, scope)) /
+      (wage || baseWage * cpi * operatorPremium(b, name, scope, gear?.levels.automation ?? 1)) /
       seats /
       (1 - supplies)
     // Personal services cannot recruit remotely. A premium is only affordable
@@ -284,16 +258,23 @@ export function prepareServices(b: Base) {
   }
 }
 // Standard visits one full-time worker delivers in a period.
-function visits(b: Base, name: Service, quality: number, hours: number) {
+function visits(
+  b: Base,
+  name: Service,
+  quality: number,
+  hours: number,
+  gear = b.equipment?.[name],
+  shop = b.businesses?.[name],
+  tools = toolsAt(b, name, gear?.tools ?? null),
+  capacity = throughput(b, name, tools, gear?.procedures ?? 1),
+) {
   const complexity = Math.cbrt(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
-  const gear = b.equipment?.[name]
-  const shop = b.businesses?.[name]
   const skill = (gear?.levels[specialist] ?? 1) - 1
   return (
-    (throughput(b, name) *
-      Math.min(1, toolsAt(b, name, gear?.tools ?? null)) *
+    (capacity *
+      Math.min(1, tools) *
       serviceProductivity(shop?.serviceCoverage, gear?.tools) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'
@@ -431,28 +412,15 @@ function clearNetwork(
   w?: World,
   beforeClosing?: () => void,
 ) {
-  const live = engine?.world
-  if (live) {
-    allocateNetwork(live, bases, w, services, (b, name, shared) => {
-      const m = b.serviceMarket![name],
-        x = b.businesses![name]
-      if (!x || x.state === '閉鎖') return [-1, 0]
-      const price = m.price || (b.labor!.reference * unitPrice[name]) / baseWage
-      const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40)
-      return [shared ? 0 : serviceStaff(b, name, x), output]
-    })
-  } else allocateTS(bases, w)
+  shareNetwork(bases, w)
   if (w) {
-    if (live) remoteMarkets(live, w, bases)
-    else {
-      remoteClients(w, bases, '情報通信')
-      remoteClients(w, bases, '金融・保険')
-      remoteClients(w, bases, '教育・職業訓練')
-    }
+    remoteClients(w, bases, '情報通信')
+    remoteClients(w, bases, '金融・保険')
+    remoteClients(w, bases, '教育・職業訓練')
     clearOffices(w, bases, supplies, beforeClosing)
   }
 }
-function allocateTS(bases: Base[], w?: World) {
+function shareNetwork(bases: Base[], w?: World) {
   const suppliers = new Map<string, Base[]>()
   for (const b of bases) {
     allocate(b)

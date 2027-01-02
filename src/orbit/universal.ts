@@ -3,8 +3,17 @@ import { sqrtMu, type Vec3 } from './kepler'
 export function dot(a: Vec3, b: Vec3) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-function mix(a: Vec3, b: Vec3, x: number, y: number): Vec3 {
-  return [a[0] * x + b[0] * y, a[1] * x + b[1] * y, a[2] * x + b[2] * y]
+function mix(a: Vec3, b: Vec3, x: number, y: number, out: Vec3 = [NaN, NaN, NaN]) {
+  out[0] = a[0] * x + b[0] * y
+  out[1] = a[1] * x + b[1] * y
+  out[2] = a[2] * x + b[2] * y
+  return out
+}
+
+export function transferWork() {
+  const v1: Vec3 = [NaN, NaN, NaN]
+  const v2: Vec3 = [NaN, NaN, NaN]
+  return { y: NaN, velocities: { v1, v2 } }
 }
 
 // Stumpff functions at χ²/a. Series avoid cancellation near parabolic motion.
@@ -30,6 +39,7 @@ export function lambert(
   r2: Vec3,
   days: number,
   local = false,
+  work = transferWork(),
 ): { v1: Vec3; v2: Vec3 } | null {
   const a = Math.sqrt(dot(r1, r1)),
     b = Math.sqrt(dot(r2, r2))
@@ -61,26 +71,27 @@ export function lambert(
           (Math.SQRT2 * Math.PI ** 2 * (goal / A) ** 2) / A,
         )
       : 4 * Math.PI ** 2
-  let y = 0
   // Time of flight minus the goal. Leaves y at the value for this z.
   const error = (z: number) => {
     const c = C(z),
       s = S(z)
+    let y: number
     if (local) {
       const quarter = Math.sqrt(Math.abs(z)) / 4
       const term = z > 0 ? Math.sin(quarter) ** 2 : -(Math.sinh(quarter) ** 2)
       y = y0 + 2 * Math.SQRT2 * A * term
     } else y = a + b + (A * (z * s - 1)) / Math.sqrt(c)
+    work.y = y
     const t = y <= 0 ? 0 : Math.sqrt(y) * ((y * s) / (c * Math.sqrt(c)) + A)
     return t - goal
   }
   const tolerance = 1e-12 * goal
   const solution = () => {
+    const { y, velocities } = work
     const invG = sqrtMu / (A * Math.sqrt(y))
-    return {
-      v1: mix(r1, r2, (y / a - 1) * invG, invG),
-      v2: mix(r1, r2, -invG, (1 - y / b) * invG),
-    }
+    mix(r1, r2, (y / a - 1) * invG, invG, velocities.v1)
+    mix(r1, r2, -invG, (1 - y / b) * invG, velocities.v2)
+    return velocities
   }
   let below = error(lo)
   while (below >= tolerance) {

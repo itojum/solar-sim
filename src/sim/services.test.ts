@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { recruit } from './labor'
+import { withWorkplaces } from './workplaces'
 import {
   networkServices,
   prepareServices,
@@ -69,20 +70,6 @@ it('domestic data services use spare capacity, settle at the provider once, and 
   expect(serviceOutput(from)).toBeCloseTo(
     services.reduce((n, s) => n + from.businesses![s].revenue!, 0),
   )
-})
-it('renames existing firms and liabilities only once without duplicating working capital', () => {
-  const b = staffed(),
-    firms = b.businesses!
-  delete b.serviceMarket
-  firms['医療・介護'] = firms.医療
-  delete firms.医療
-  const old = firms['医療・介護']
-  old.reserves = 17
-  prepareServices(b)
-  prepareServices(b)
-  expect(firms.医療).toBe(old)
-  expect(firms.医療.reserves).toBe(17)
-  expect(firms['医療・介護']).toBeUndefined()
 })
 
 it('prioritizes essential care with limited cash without exceeding the service budget', () => {
@@ -177,38 +164,20 @@ it('charges staff time for specialist work even at a fixed unit price', () => {
   expect(serviceWork(b, '情報通信', 1, 40).output).toBeCloseTo(plain.output / 2)
 })
 
-it('matches domestic capacity and provider cash across all eight services in Wasm', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { settleServices } = await import('./serviceReview')
-  const { researchLandscape } = await import('./serviceMethods')
-  const fields = researchLandscape(2026, services)
-  const from = staffed(),
-    to = structuredClone(from)
-  to.id = 'extra'
-  from.businesses!.情報通信.workers = from.population
-  to.businesses!.情報通信.workers = 0
-  to.businesses!.介護.arrears = 700
-  const expected = structuredClone([from, to])
-  networkServices(expected)
-  for (const b of expected) reviewServices(b, true, fields)
-  const e = testEngine()
-  setEngine(e)
-  try {
-    networkServices([from, to])
-    settleServices(e.world!, [from, to], fields)
-  } finally {
-    setEngine(undefined)
-  }
-  expect(e.world!.counts[168]).toBe(1)
-  expect(e.world!.counts[169]).toBe(1)
-  expect(from.serviceMarket!.情報通信.remoteOut).toBeGreaterThan(0)
-  for (const [i, b] of [from, to].entries()) {
-    const ref = expected[i]
-    expect(b.serviceMarket).toEqual(ref.serviceMarket)
-    expect(b.dividends).toBe(ref.dividends)
-    expect(b.labor).toEqual(ref.labor)
-    for (const name of services)
-      expect(b.businesses![name]).toEqual(ref.businesses![name])
-  }
+it('spends in service order after a provider changes hands and another closes', () => {
+  const b = staffed()
+  const books = b.businesses!
+  withWorkplaces(() => reviewServices(b))
+  const old = books.医療
+  delete books.医療
+  books.医療 = { ...old, workers: 5, wage: 0.25 }
+  books.保育.state = '閉鎖'
+  b.equipment!.医療 = { ...b.equipment!.情報通信, tools: 0 }
+  const fresh = structuredClone(b)
+  withWorkplaces(() => reviewServices(b))
+  reviewServices(fresh)
+  expect(b.serviceMarket!.保育.capacity).toBe(0)
+  expect(b.serviceMarket).toEqual(fresh.serviceMarket)
+  expect(books).toEqual(fresh.businesses)
+  expect(b.serviceSales).toBe(fresh.serviceSales)
 })

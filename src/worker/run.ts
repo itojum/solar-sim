@@ -1,39 +1,28 @@
 import { overview } from './overview'
 import { exportShop, exportWorld } from '../sim/branchLedger'
-import { engine } from '../wasm/engine'
 import { startMonthly, type Monthly } from './monthly'
-import { displayPlant } from '../wasm/state'
-import { restoreIdentities } from '../sim/companyNames'
-import { beginMovements } from '../sim/movementHistory'
 import { larder } from '../sim/spoilage'
 import { liveTail } from './history'
 import { pathSender } from './flightPaths'
 import type { Accounts } from '../sim/accounts'
 import { summarize, type Closing, type PeriodReport } from './periods'
-import { baseCounts, recordClosing, recordSample } from './series'
+import { recordClosing, recordSample } from './series'
 let closings: Closing[] = []
 let average: PeriodReport | undefined
 import { analysisPacket } from './live'
-import { restoreCalibration } from '../sim/calibration'
-import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
-import { updateMarkets } from '../sim/market'
-import { bodyPopulation } from '../sim/bodyStats'
-import { completeValues, START_DAY, techs } from '../sim/core'
-import { upgradeResearchSave } from '../sim/researchSave'
-import {
-  bookCargoes,
-  dropUnpaidExports,
-  equipKilns,
-  stockPantries,
-  estimateDeposits,
-  migrateSettlements,
-  renewBookings,
-} from '../sim/migrate'
+import { START_DAY } from '../sim/core'
 import { layOutWorld } from '../sim/shapes'
 import { createWorld, step, intervene } from '../sim'
 import type { World } from '../sim/types'
-import { grid, solarExclusionAU } from '../orbit'
-import type { Sample, Policy, Request, Response, Save } from './types'
+import { grid } from '../orbit'
+import {
+  saveVersion,
+  type Sample,
+  type Policy,
+  type Request,
+  type Response,
+  type Save,
+} from './types'
 import { listSlots, readSlot, writeSave } from './store'
 let monthly: Monthly | undefined
 let progress: () => void
@@ -58,10 +47,7 @@ function snapshot(): Save {
   return {
     world: exportWorld(w),
     fraction: credit % 1,
-    version: 3,
-    solarExclusionAU,
-    preserveAccounts: true,
-    techFields: techs.length,
+    version: saveVersion,
     series,
   }
 }
@@ -277,9 +263,10 @@ function change(s: number) {
 }
 function prepare(seed: number, save?: Save, randomNations = false) {
   const w = save ? save.world : createWorld(seed, randomNations)
+  // 旧版の保存は補完せず、読み込みを断る。
   if (save) {
     if (
-      ![1, 2, 3].includes(save.version) ||
+      save.version !== saveVersion ||
       !Array.isArray(save.series) ||
       !Number.isInteger(w.day - START_DAY) ||
       w.day < START_DAY ||
@@ -293,47 +280,10 @@ function prepare(seed: number, save?: Save, randomNations = false) {
     )
       throw new Error('unsupported save')
     layOutWorld(w)
-    beginMovements(w)
-    // Legacy points predate newly introduced technologies. Every
-    // historical faction starts with one level per newly added field.
-    const fields =
-      save.techFields ??
-      Object.keys(Object.values(w.factions)[0]?.tech ?? {}).length
-    const added = techs.length - fields
-    if (added > 0)
-      for (const point of save.series)
-        for (const values of Object.values(point.data)) values[2] += added
-    // A legacy partner was selected on trust alone and has no negotiated terms.
-    if (!w.treaties)
-      for (const f of Object.values(w.factions)) f.customsPartner = undefined
-    completeValues(w)
-    migrateSettlements(w)
-    restoreIdentities(w)
-    upgradeResearchSave(w, save.version)
-    if (!w.markets) updateMarkets(w)
-    if (!save.preserveAccounts) initializeAccounts(w)
-    equipKilns(w)
-    dropUnpaidExports(w)
-    bookCargoes(w)
-    stockPantries(w)
-    estimateDeposits(w)
-    const opening = restoreCalibration(w, createWorld)
-    const first = save.series[0]
-    if (opening && first?.day === opening.day) {
-      first.gdp ??= gdpSnapshot(opening)
-      first.realGdp ??= gdpSnapshot(opening, 'real')
-    }
-    renewBookings(w, save.solarExclusionAU)
   }
   const closings = save?.closings?.slice(-12) ?? []
   const series = save?.series ?? []
-  if (!series.at(-1)?.population || !series.at(-1)?.basePopulation) {
-    const last = series.at(-1)
-    if (last && last.day >= w.day) {
-      last.population ??= bodyPopulation(w)
-      last.basePopulation ??= baseCounts(w)
-    } else recordSample(w, series)
-  }
+  if (!series.length) recordSample(w, series)
   return { w, closings, series }
 }
 function begin(seed: number, save?: Save, randomNations = false) {
@@ -344,8 +294,7 @@ function begin(seed: number, save?: Save, randomNations = false) {
   speed = 0
   credit = save?.fraction ?? 0
   monthly?.stop()
-  // Only a successfully initialized Wasm engine owns a separate day loop.
-  const controller = engine ? undefined : startMonthly()
+  const controller = startMonthly()
   monthly = controller
   progress = controller
     ? () => controller.advance((w.day - START_DAY) % 30, advanceDay)
@@ -368,7 +317,7 @@ onmessage = (e: MessageEvent<Request>) => {
         .then((save) => {
           // 読み込みを待つ間に、別の世界へ切り替えた。
           if (turn !== loading) return
-          if (!save?.world.plants) throw new Error('unsupported save')
+          if (!save) throw new Error('unsupported save')
           const resume = speed
           begin(save.world.seed, save)
           change(resume)
@@ -433,7 +382,6 @@ onmessage = (e: MessageEvent<Request>) => {
                   id,
                   {
                     ...b,
-                    plant: displayPlant(b.plant),
                     methodHistory: undefined,
                     demography: b.demography
                       ? { ...b.demography, hazards: undefined }

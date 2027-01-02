@@ -19,7 +19,7 @@ export function laborEfficiency(
   const condition = x?.originalBase
     ? 0.85 + (0.15 * (x.capitalBase ?? 0)) / x.originalBase
     : 1
-  const lines = (condition + addedLines(b, x)) * equipmentRate(gear)
+  const lines = (condition + addedLines(x)) * equipmentRate(gear)
   if (!b.labor || b.unmanned) return lines
   if (!x) return 0
   if (!x.openings || !x.workers) return 0
@@ -42,7 +42,7 @@ export function laborEfficiency(
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
-    throughputAt(b, name) *
+    throughputAt(b, name, gear?.tools ?? null) *
     lines *
     serviceProductivity(x.serviceCoverage, gear?.tools) *
     (1 - (x.strike ?? 0)) *
