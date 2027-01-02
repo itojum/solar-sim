@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 
+- [創業の規模と持分の買い増し](founding-scale.md)
 - [旧セーブの互換コードの削除](save-compat-removal.md)
 - [一時データの再利用による計算削減](ported-savings.md)
 - [Zig・Wasm版の削除](wasm-removal.md)
