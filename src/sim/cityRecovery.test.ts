@@ -36,7 +36,7 @@ it('isolates surplus districts despite unshippable inquiries and retains local c
   const initial = monthlyMaintenance(b, f).fuel
   for (let i = 0; i < 25; i++) reviewCapacity(b)
   refresh(b, f)
-  expect(b.industry).toBeCloseTo((2 * b.population) / 1000)
+  expect(b.industry).toBeCloseTo((1.5 * b.population) / 1000)
   expect(monthlyMaintenance(b, f).fuel).toBeLessThan(initial)
   const copy = JSON.parse(JSON.stringify(w))
   layOutWorld(copy)

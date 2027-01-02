@@ -1,3 +1,4 @@
+import { cityTrends } from './cityTrends'
 import { layOutWorld } from './shapes'
 import {
   createWorld,
@@ -244,6 +245,7 @@ export function simulate(
           .slice(0, 1),
       ),
       countries: states.length,
+      cityTrends: cityTrends(homes, w.usdPerCr ?? 1),
       bases: homes.length,
       inhabitedColonies,
       stable,
