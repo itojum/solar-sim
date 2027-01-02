@@ -733,8 +733,8 @@ function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
   for (let i = first; i < order.length; i++) record[order[i]] = saved[order[i]]
 }
 
-// Copy a saved record into a new one of the common layout. A field missing
-// from an older save stays undefined instead of taking the opening value.
+// Copy a saved record into a new one of the common layout. An optional
+// field that was absent stays undefined instead of taking the opening value.
 function refill<T extends object>(blank: T, saved: T): T {
   for (const key of Object.keys(blank) as (keyof T)[]) blank[key] = saved[key]
   return Object.assign(blank, saved)

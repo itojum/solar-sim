@@ -163,7 +163,6 @@ function MetricHistory({
           ? [
               {
                 day: s.day,
-                missing: s.annual?.legacyFlows,
                 values: (health
                   ? healthFlows
                   : population
@@ -185,9 +184,7 @@ function MetricHistory({
           label: title,
           color: '#61dcff',
           values: rows.map((row) =>
-            (health && metric === 6 && row.day - START_DAY < 360) ||
-            (row.missing &&
-              ((population && metric < 6) || (health && metric === 6)))
+            health && metric === 6 && row.day - START_DAY < 360
               ? null
               : (row.values[metric] ?? null),
           ),

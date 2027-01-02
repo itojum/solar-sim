@@ -2,37 +2,6 @@ import { financePurchase, purchaseRoom } from './credit'
 import { START_DAY } from './core'
 import type { Base, World } from './types'
 
-// Only old saves can contain shipments with no escrow. During the transition
-// keep the affected desk out of the new-order market until they clear. Avoid
-// scanning every ship on every bid once all shipments have funded contracts.
-const fundedWorlds = new WeakSet<World>()
-function legacyInvoice(w: World, b: Base) {
-  if (fundedWorlds.has(w)) return false
-  let pending = false
-  for (const load of w.ground?.transit ?? []) {
-    if (!load.items.some((p) => p.escrow === undefined)) continue
-    if (load.to === b.id) return true
-    pending = true
-  }
-  for (const id in w.ships) {
-    const s = w.ships[id]
-    if (
-      (s.contract && s.contract.escrow === undefined) ||
-      (s.quote && s.quote.escrow === undefined)
-    ) {
-      if (s.targetId === b.id) return true
-      pending = true
-    }
-    for (const p of s.parcels ?? []) {
-      if (p.contract.escrow !== undefined) continue
-      if ((p.stop?.targetId ?? s.targetId) === b.id) return true
-      pending = true
-    }
-  }
-  if (!pending) fundedWorlds.add(w)
-  return false
-}
-
 // The deficit itself consumes credit. Allow a small first draw, and
 // refinance larger gaps only against demonstrated collections.
 function creditRoom(w: World, b: Base, net: number) {
@@ -56,7 +25,6 @@ export function reopeningRoom(w: World, b: Base) {
 }
 
 function cleared(w: World, b: Base) {
-  if (legacyInvoice(w, b)) return false
   const debts = w.external?.debts[b.id]
   if (debts)
     for (const d of debts)
@@ -106,7 +74,7 @@ export function fundImport(
 }
 
 // Cash in transit belongs to this particular order. It cannot be distributed
-// as dividends or used by another order. Old orders had no such deposit.
+// as dividends or used by another order.
 export type Escrow = { escrow?: number }
 export function hold(b: Base, order: Escrow, amount: number) {
   order.escrow = amount

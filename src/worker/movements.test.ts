@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import { createWorld, relationKey, type World } from '../sim'
 import { move } from '../sim/migration'
 import {
-  beginMovements,
   boardMigrants,
   calendarYear,
 } from '../sim/movementHistory'
@@ -16,7 +15,7 @@ const station = (w: World) =>
   Object.values(w.bases).find((b) => b.kind === 'station')!
 const snapshot = (world: World) => ({
   world: structuredClone(world),
-  version: 1 as const,
+  version: 4 as const,
   series: [],
 })
 
@@ -107,19 +106,4 @@ it('counts losses and landing failure without counting an arrival', () => {
   expect(report.ships).toMatchObject({ people: 24, 遭難: 24, 航行中: 0 })
   expect(report.space.incoming).toBe(0)
   expect(report.routes.map((r) => r.mode).sort()).toEqual(['入植', '避難'])
-})
-
-it('handles a legacy manifest without making up a boarding date', () => {
-  const w = createWorld(2026),
-    host = station(w)
-  w.day += 400
-  const s = bookTrip(w, w.bases.b0, host, 'migration')!
-  delete w.movementHistory
-  beginMovements(w)
-  expect(w.movementHistory!.since).toBe(w.day)
-  w.day++
-  advanceTravel(w)
-  const r = movementReport(w, 'world', '', 2026, 2030)
-  expect(r.space).toEqual({ incoming: s.passengers, outgoing: 0 })
-  expect(r.ships.people).toBe(0)
 })

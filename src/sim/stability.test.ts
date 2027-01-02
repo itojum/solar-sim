@@ -11,7 +11,6 @@ import {
 import { advanceTravel, bookTrip, evacuate } from './travel'
 import { matchExchange } from './trade'
 import { resupply } from './logistics'
-import { migrateSettlements } from './migrate'
 import { spendNational } from './national'
 
 function mars() {
@@ -165,20 +164,6 @@ it('preserves abandoned sites and restarts the settlement period on intervention
     review(1)
   }
   expect(canGrow(b)).toBe(true)
-})
-it('migrates a pre-stability save once, retaining settlement age and RNG', () => {
-  const { w, b } = mars()
-  delete b.status
-  delete b.stability
-  b.founded -= 3000
-  b.facilities[2].level = b.facilities[3].level = b.habitat!.level = 2
-  const state = w.rngState
-  migrateSettlements(w)
-  expect(b.status).toBe('stable')
-  const first = structuredClone(w)
-  migrateSettlements(w)
-  expect(w).toEqual(first)
-  expect(w.rngState).toBe(state)
 })
 it('keeps an unrounded loss record after collapse, reload and revival', () => {
   const { w, b, f } = mars()

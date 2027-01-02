@@ -18,7 +18,7 @@ it('shows credit risk, issuance, original lenders, maturity, relief and tax deci
         mode="財政"
         part={part}
         id={f.id}
-        save={{ world, version: 1, series: [] }}
+        save={{ world, version: 4, series: [] }}
       />,
     )
   const detail = render('detail')

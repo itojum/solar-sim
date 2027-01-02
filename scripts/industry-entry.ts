@@ -1,7 +1,6 @@
 import { mines } from './mine-study'
 import { step, resources } from '../src/sim/index'
 import { layOutWorld } from '../src/sim/shapes'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import { consumerIndex } from '../src/sim/cpi'
 import { workplace, occupations } from '../src/sim/occupations'
 import { basicRate } from '../src/sim/basicCatalog'
@@ -30,7 +29,6 @@ export function audit(save: Save, days: number, intervention: string) {
       (exportsBySeller[s] = (exportsBySeller[s] ?? 0) + n),
   })
   layOutWorld(w)
-  upgradeResearchSave(w, save.version)
   const city = Object.values(w.bases).find((b) => b.name === 'ニューデリー')!
   if (!city) throw Error('ニューデリーが必要です')
   const survey = mines(w, city.ownerId)

@@ -114,7 +114,7 @@ const vector = (): Sector => [0, 0, 0]
 const sector = (key: string) => (key === 'bank' ? 2 : key[0] === 'H' ? 0 : 1)
 const sum = (row: Sector) => row[0] + row[1] + row[2]
 
-// Preserve the principal on legacy saves. Do not credit anyone with cash
+// Preserve a principal that has no matching lots. Do not credit anyone with cash
 // when recognizing an existing liability as a fixed-rate instrument.
 function opening(last: Budget | undefined, day: number): Lot[] {
   const lots = last?.finance?.lots ?? []
@@ -129,7 +129,7 @@ function opening(last: Budget | undefined, day: number): Lot[] {
   return [{ due: day + term, rate: 0.024, claims: { bank: debt } }]
 }
 
-// Legacy withdrawals and a takeover can change the investor's country.
+// Withdrawals and a takeover can change the investor's country.
 // Lot ownership follows the site, not the issuer. Claims whose holder no
 // longer exists are held in escrow and are never recycled into new bids.
 function credit(w: World, owner: Holder, amount: number, book: Treasury) {

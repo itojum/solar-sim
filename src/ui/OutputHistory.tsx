@@ -18,7 +18,7 @@ export function OutputHistory({ save, years }: { save: Save; years: number }) {
   const [base, chooseBase] = useState(() => Object.keys(w.bases)[0])
   const { countries, picker, remove } = useCountryComparison(w)
   const national = scope === '国別'
-  const { days, lines, missing } = useMemo(() => {
+  const { days, lines } = useMemo(() => {
     const rows = years
       ? series.filter((s) => s.day >= w.day - years * YEAR)
       : series
@@ -39,7 +39,6 @@ export function OutputHistory({ save, years }: { save: Save; years: number }) {
     )
     return {
       days: rows.map((s) => s.day),
-      missing: rows.some((s) => !s.output),
       lines: targets.map(({ id, name }, i) => ({
         key: id,
         name,
@@ -146,7 +145,6 @@ export function OutputHistory({ save, years }: { save: Save; years: number }) {
         各拠点で実際に生産した数量を決算日が属する年に合計します。輸入や在庫は含みません。
         {national &&
           '決算時の所属国に計上します。凡例の国名で比較から外せます。'}
-        {missing && '旧セーブなどで産出量の記録が欠けている年は空欄です。'}
       </p>
     </>
   )

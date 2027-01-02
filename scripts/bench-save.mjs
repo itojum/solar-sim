@@ -7,9 +7,9 @@ export async function readSave(path, expected) {
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   if (expected && expected !== sha256) throw Error('計測中にセーブが変更されました')
   const { version, world } = JSON.parse(bytes[0] === 0x1f ? gunzipSync(bytes) : bytes)
-  if (version !== 3 || !world?.plants || !world.bases || !world.factions ||
+  if (version !== 4 || !world?.bases || !world.factions ||
       !Number.isInteger(world.rngState) || !Number.isInteger(world.seed) ||
-      !Number.isFinite(world.day)) throw Error('Benchは現行のversion 3セーブに対応しています')
+      !Number.isFinite(world.day)) throw Error('Benchは現行のversion 4セーブに対応しています')
   return { world, info: { sha256, seed: world.seed, day: world.day, version } }
 }
 
@@ -17,7 +17,6 @@ export function restore(sim, { world, info }) {
   const elapsed = world.day - sim.START_DAY
   if (!Number.isSafeInteger(elapsed) || elapsed < 0) throw Error('セーブの日付が不正です')
   sim.layOutWorld(world)
-  sim.upgradeResearchSave(world, info.version)
   return world
 }
 
@@ -107,7 +106,7 @@ export function benchPlugin(resume, scans) {
     enforce: 'pre',
     transform(source, id) {
       if (resume && id.endsWith('/src/worker/monthlyBench.ts'))
-        return source + "\nexport { layOutWorld } from '../sim/shapes'\nexport { upgradeResearchSave } from '../sim/researchSave'\n"
+        return source + "\nexport { layOutWorld } from '../sim/shapes'\n"
       if (!scans) return
       const file = id.match(/\/src\/sim\/(\w+)\.ts$/)?.[1]
       if (!Object.hasOwn(probes, file)) return

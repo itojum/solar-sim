@@ -54,10 +54,10 @@ function Method() {
   return (
     <Note>
       <p>
-        売上、営業損益、推定純損益、受託研究費は直近12決算（360日）の累計です。操業が短い企業と旧保存では記録済みの期だけを合算します。清算企業では最終決算までの成績と現在の残高を示します。
+        売上、営業損益、推定純損益、受託研究費は直近12決算（360日）の累計です。操業が短い企業では記録済みの期だけを合算します。清算企業では最終決算までの成績と現在の残高を示します。
       </p>
       <p>
-        推定純損益は区画損益から配賦した法人税、本社の管理費と支払利息を控除します。控除額の内訳は同じ期間の累計で、未記録の期を含む場合は「―」です。出資の配当や売却損益は含みません。受託研究費は研究事業の原価です。
+        推定純損益は区画損益から配賦した法人税、本社の管理費と支払利息を控除します。控除額の内訳は同じ期間の累計です。出資の配当や売却損益は含みません。受託研究費は研究事業の原価です。
       </p>
       <p>
         推定総資産は本社現金、区画取得費、自社増設の残存簿価、支店の運転・返済留保、自社在庫と輸送中の原価、記録のある事業所の自社準備金、保有出資の合計です。推定企業価値は正の純資産と直近12期の黒字額の5倍を足した参考値です。取引価格は観測していません。
@@ -73,7 +73,6 @@ export function SectorBreakdown({ w, row }: { w: World; row: Row }) {
   const { rows, pager } = usePages(s.rows, '業種別売上', row.f.id)
   const money = (n?: number) =>
     n == null ? '―' : creditAmount(n * (w.usdPerCr ?? 1)) + ' Cr'
-  const partial = s.periods < periods
   if (!periods)
     return <p className="an-note">最初の決算後に業種別売上を表示します。</p>
   return (
@@ -83,12 +82,6 @@ export function SectorBreakdown({ w, row }: { w: World; row: Row }) {
         累計売上首位　<strong>{s.leaders.join('・') || '―'}</strong>
         　／　最新期の売上首位　<strong>{s.latest.join('・') || '―'}</strong>
       </p>
-      {partial && (
-        <p className="an-note">
-          旧形式の{periods - s.periods}
-          決算は内訳がないため、累計の首位判定を保留しています。
-        </p>
-      )}
       {pager}
       <div className="an-scroll">
         <table>
@@ -116,28 +109,6 @@ export function SectorBreakdown({ w, row }: { w: World; row: Row }) {
                 <td className="figure">{money(r.latest)}</td>
               </tr>
             ))}
-            {partial && (
-              <tr>
-                <td>内訳不明（旧形式）</td>
-                <td className="figure">{money(s.unknown)}</td>
-                <td className="figure">
-                  {percentPoints(
-                    row.values.sales && row.values.sales > 0
-                      ? (100 * s.unknown) / row.values.sales
-                      : undefined,
-                  )}
-                </td>
-                <td className="figure">{money(s.unknownOperating)}</td>
-                <td className="figure">
-                  {percentPoints(
-                    s.unknown > 0
-                      ? (100 * s.unknownOperating) / s.unknown
-                      : undefined,
-                  )}
-                </td>
-                <td className="figure">―</td>
-              </tr>
-            )}
           </tbody>
         </table>
       </div>

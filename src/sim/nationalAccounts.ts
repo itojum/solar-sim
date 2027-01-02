@@ -93,7 +93,7 @@ function postGoods(
       if (x)
         x.valueAdded! += (n - (i === 3 ? (p.homeFood ?? 0) : 0)) * p.price[i]
     }
-    // Academy energy and apparatus, institutional consumption and old saves.
+    // Academy energy and apparatus and institutional consumption.
     const unassigned = p.inputs[i] - consumed[i]
     if (unassigned !== 0) {
       const education = i === 2 || i === 24
