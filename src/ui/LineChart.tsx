@@ -13,7 +13,7 @@ import 'uplot/dist/uPlot.min.css'
 import { date } from './common'
 import { axisNumbers } from './credits'
 import { logTicks } from './comparisonSeries'
-import { useMarkers } from './graphMarkers'
+import { useMarkers, useMarkerLegend } from './graphMarkers'
 import {
   changeOver,
   coverage,
@@ -87,6 +87,7 @@ export function LineChart({
   const [cursor, setCursor] = useState<number>()
   const [zoom, setZoom] = useState<boolean>()
   const plugins = useMarkers()
+  const markerLegend = useMarkerLegend()
   const known = useMemo(() => {
     let low = Infinity,
       high = -Infinity,
@@ -363,11 +364,6 @@ export function LineChart({
               {date(early)}より前は空白: {gap}
             </span>
           )}
-          {cut && (
-            <span className="lcCut">
-              縦軸は0から始まっていません。変化を拡大しています
-            </span>
-          )}
           {offer && (
             <span className="an-switch" role="group" aria-label="縦軸の範囲">
               {['0から', '変化を拡大'].map((label, i) => (
@@ -396,6 +392,7 @@ export function LineChart({
           {waiting ?? '記録が2点そろうと推移を表示します。'}
         </p>
       )}
+      {ready && markerLegend}
     </section>
   )
 }

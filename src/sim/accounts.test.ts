@@ -11,7 +11,7 @@ import {
 import { closeBudget, fiscalSnapshot } from './budget'
 
 it('credits the importing treasury once and adds only the margin on sales to value added', () => {
-  const w = createWorld(23),
+  const w = createWorld(77),
     seller = w.bases.b0,
     buyer = w.bases.b1
   w.relations[relationKey('f0', 'f1')] = 40
@@ -40,7 +40,7 @@ it('credits the importing treasury once and adds only the margin on sales to val
   expect(w.factions.f1.accounts!.customs).toBe(0)
 })
 it('respects domestic trade, trade agreements, export controls and embargoes', () => {
-  const w = createWorld(45),
+  const w = createWorld(77),
     k = relationKey('f0', 'f1')
   expect(tariff(w, 'f0', 'f0', 38)).toBe(0)
   w.relations[k] = 66
@@ -97,7 +97,7 @@ it('initializes old inventories once without overwriting saved accounts', () => 
   expect(b.plant!.stock[21]).toBe(123)
 })
 it('reduces principal after sustained insolvency without booking revenue', () => {
-  const w = createWorld(998)
+  const w = createWorld(77)
   closeAccounts(w)
   const f = w.factions.f0
   f.accounts!.gdp = 100
@@ -137,7 +137,7 @@ it('retains international totals when the latest receipts expire, excluding fail
 })
 
 it('keeps prior trade statements isolated and publishes plain numeric totals on save', () => {
-  const w = createWorld(23)
+  const w = createWorld(0)
   bookSale(w, w.bases.b0, w.bases.b1, 21, 100, 12, 800)
   closeAccounts(w)
   const a = w.factions.f1.accounts!

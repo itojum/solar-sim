@@ -80,7 +80,13 @@ type Schedule = {
   rates: number[]
 }
 type Importer = { sellers: Map<string, Schedule>; ordinary: number[][] }
-let auction: { world: World; importers: Map<string, Importer> } | undefined
+type Auction = {
+  world: World
+  importers: Map<string, Importer>
+  // An auction asks for many items of the same pair in a row.
+  last?: { seller: string; buyer: string; row: Schedule }
+}
+let auction: Auction | undefined
 export function withTariffBook(w: World, run: () => void) {
   const previous = auction
   auction = { world: w, importers: new Map() }
@@ -95,15 +101,16 @@ function controlTier(trust: number) {
   return trust < 15 ? 0 : trust < 45 ? 1 : 2
 }
 
-function schedule(
-  w: World, importers: Map<string, Importer>, seller: string, buyer: string,
-) {
-  let book = importers.get(buyer)
-  if (!book) {
-    book = { sellers: new Map(), ordinary: [] }
-    importers.set(buyer, book)
+function schedule(book: Auction, seller: string, buyer: string) {
+  const last = book.last
+  if (last && last.seller === seller && last.buyer === buyer) return last.row
+  const { world: w, importers } = book
+  let importer = importers.get(buyer)
+  if (!importer) {
+    importer = { sellers: new Map(), ordinary: [] }
+    importers.set(buyer, importer)
   }
-  let row = book.sellers.get(seller)
+  let row = importer.sellers.get(seller)
   if (!row) {
     const key = relationKey(seller, buyer)
     const status = regime(w, seller, buyer, key)
@@ -111,10 +118,11 @@ function schedule(
     // Ordinary sellers share both duty and admissibility only within
     // the same export-control tier. Preferential rates remain bilateral.
     const tier = controlTier(trust)
-    const rates = status === '通常通商' ? (book.ordinary[tier] ??= []) : []
+    const rates = status === '通常通商' ? (importer.ordinary[tier] ??= []) : []
     row = { key, status, trust, rates }
-    book.sellers.set(seller, row)
+    importer.sellers.set(seller, row)
   }
+  book.last = { seller, buyer, row }
   return row
 }
 
@@ -136,7 +144,7 @@ export function tariffAllowed(
   if (seller === buyer) return true
   let status: string, trust: number
   if (auction?.world === w) {
-    const row = schedule(w, auction.importers, seller, buyer)
+    const row = schedule(auction, seller, buyer)
     status = row.status
     trust = row.trust
   } else {
@@ -153,7 +161,7 @@ export function tariffAllowed(
 export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
   if (auction?.world === w) {
-    const row = schedule(w, auction.importers, seller, buyer)
+    const row = schedule(auction, seller, buyer)
     return (row.rates[item] ??= itemRate(
       w, buyer, item, row.key, row.status, row.trust,
     ))

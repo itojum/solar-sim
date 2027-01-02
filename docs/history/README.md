@@ -8,6 +8,7 @@
 
 - [一時データの再利用による計算削減](ported-savings.md)
 - [Zig・Wasm版の削除](wasm-removal.md)
+- [200年時点の負荷削減と見送った間引き](late-game-cadence.md)
 - [レコードの内部レイアウトを揃えて決算を軽減](record-layouts.md)
 - [観察レンズと詳細・統計の整理](observation-lenses.md)
 - [年次の企業投資の候補探索を計測](investment-time.md)

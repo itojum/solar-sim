@@ -1,4 +1,3 @@
-import { countryLimit } from './countryLimit'
 import { techTotal } from './techLimits'
 import { traitTerm } from './glossary'
 import { axes, axisKeys, type Axis } from '../data/values'
@@ -686,7 +685,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
       ),
     }))
     .sort((a, b) => b.relation - a.relation)
-  const { rows, pager } = usePages(others, '相手国', f.id, countryLimit(w))
+  const { rows, pager } = usePages(others, '相手国', f.id)
   // One line for the pacts that exist; six cards of zeros say nothing.
   const pacts = [
     '自由貿易協定',

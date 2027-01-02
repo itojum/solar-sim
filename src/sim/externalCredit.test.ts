@@ -7,7 +7,7 @@ import type { Budget } from './budget'
 import type { Business } from './types'
 
 it('values the same delivery once under every payment method, including a subsequent default', () => {
-  const initial = createWorld(23)
+  const initial = createWorld(77)
   const from = initial.bases.b0,
     to = initial.bases.b1
   initial.relations[relationKey(from.ownerId, to.ownerId)] = 40
@@ -63,7 +63,7 @@ it('values the same delivery once under every payment method, including a subseq
 it('combines import funding and a repeated supplier claim without a second bank draw', async () => {
   const { openBank } = await import('./credit')
   const { externalOffer } = await import('./externalCredit')
-  const initial = createWorld(23)
+  const initial = createWorld(77)
   const from = initial.bases.b0, to = initial.bases.b1
   initial.relations[relationKey(from.ownerId, to.ownerId)] = 40
   from.merchants = to.merchants = 0

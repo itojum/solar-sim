@@ -7,7 +7,7 @@ import { arrivals, launch, transfer } from './logistics'
 import { checkVoyages, voyageRisk } from './voyage'
 
 function scenario() {
-  const w = createWorld(55)
+  const w = createWorld(77)
   const b = w.bases.b0,
     f = w.factions[b.ownerId]
   const r = transfer(w, 'earth', 'moon', f)!

@@ -4,6 +4,16 @@ import { compareReplay, firstDifference, type Replay } from '../test/replay'
 // src/test/worlds.ts のキャッシュを使わず、両方で初期決算から計算する。
 const sim = await vi.importActual<typeof import('./index')>('./index')
 
+// 差の見つけ方を確かめる試験では、開始時の世界をシードごとに1回だけ作る。
+const starts = new Map<number, ReturnType<typeof sim.createWorld>>()
+const reused = {
+  ...sim,
+  createWorld(seed: number) {
+    if (!starts.has(seed)) starts.set(seed, sim.createWorld(seed))
+    return structuredClone(starts.get(seed)!)
+  },
+}
+
 const input: Replay = {
   seed: 2026,
   days: 360,
@@ -51,8 +61,8 @@ it('replays every day and intervention in two independently generated worlds', (
 it('locates a stock difference before the next intervention on the same day', () => {
   let before = 0
   let rng = 0
-  const diff = compareReplay(input, sim, {
-    ...sim,
+  const diff = compareReplay(input, reused, {
+    ...reused,
     intervene(w, command) {
       sim.intervene(w, command)
       if (command.kind === 'discovery') {
@@ -77,8 +87,8 @@ it('locates a stock difference before the next intervention on the same day', ()
 it('stops on the first divergent day even without interventions', () => {
   const run = { seed: 0, days: 10, actions: [] }
   let steps = 0
-  const diff = compareReplay(run, sim, {
-    ...sim,
+  const diff = compareReplay(run, reused, {
+    ...reused,
     step(w) {
       sim.step(w)
       if (++steps === 2) w.rngState ^= 1
@@ -99,9 +109,9 @@ it('finds the exact first divergent day when comparing at intervals', () => {
   const alter = () => {
     let start = 0
     return {
-      ...sim,
+      ...reused,
       createWorld(seed: number) {
-        const w = sim.createWorld(seed)
+        const w = reused.createWorld(seed)
         start = w.day
         return w
       },
@@ -111,7 +121,7 @@ it('finds the exact first divergent day when comparing at intervals', () => {
       },
     }
   }
-  expect(compareReplay(run, sim, alter(), 10)).toMatchObject({
+  expect(compareReplay(run, reused, alter(), 10)).toMatchObject({
     elapsed: 13,
     path: ['rngState'],
   })

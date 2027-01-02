@@ -1,3 +1,4 @@
+import { useMarkerLegend } from './graphMarkers'
 import { it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld, intervene } from '../sim'
@@ -66,7 +67,7 @@ it('turning points include territorial and treaty changes, failed settlements, a
 })
 
 it('retains the last intervention and war in the live feed after 200 years of routine records and a reload', () => {
-  const w = createWorld(213)
+  const w = createWorld(17)
   intervene(w, { kind: 'accident', target: 'b0' })
   const command = w.chronicle.at(-1)!
   const old = event('intervention', '旧版の手動命令')
@@ -113,7 +114,7 @@ it('groups routine traffic by year, preserves the original reason, and formats p
   expect(summary(groups[1])).toContain('計27人')
   expect(summary(groups[3])).toContain(tax.text)
   expect(eventText('収容力 +11,553,090人')).toBe('収容力 +1,155.31万人')
-  const w = createWorld(224)
+  const w = createWorld(17)
   w.chronicle = records
   const html = renderToStaticMarkup(<Chronicle w={w} jump={noop} />)
   // Eight entries need no filters.
@@ -127,7 +128,7 @@ it('groups routine traffic by year, preserves the original reason, and formats p
 })
 
 it('keeps major events and player actions visible amid frequent operations', () => {
-  const w = createWorld(224)
+  const w = createWorld(17)
   const closed = event(
     'development',
     '都市の製鋼所が採算悪化で閉鎖。15人が失業',
@@ -159,7 +160,7 @@ it('keeps major events and player actions visible amid frequent operations', () 
 })
 
 it('places accessible markers in the selected period and retains every clustered record, including manual commands', () => {
-  const w = createWorld(228)
+  const w = createWorld(17)
   w.day = START_DAY + 1000
   const war = event('war', '軍事衝突', 801)
   const manual = event('intervention', '命令', 802)
@@ -188,7 +189,7 @@ it('places accessible markers in the selected period and retains every clustered
   expect(marks[1].topic).toBe('sovereignty')
   const html = renderToStaticMarkup(
     <GraphEvents enabled w={w} years={1} jump={noop}>
-      推移
+      <Legend />
     </GraphEvents>,
   )
   expect(html).toContain('破線は介入日')
@@ -198,7 +199,7 @@ it('places accessible markers in the selected period and retains every clustered
 })
 
 it('marks only the most important turning points of the shown period', () => {
-  const w = createWorld(228)
+  const w = createWorld(17)
   w.day = START_DAY + 2000
   const wars = Array.from({ length: 14 }, (_, i) =>
     event('war', '開戦' + i, 1000 + i * 10),
@@ -226,7 +227,7 @@ it('marks only the most important turning points of the shown period', () => {
   expect(all.omitted).toBe(5)
   const html = renderToStaticMarkup(
     <GraphEvents enabled w={w} years={0} subject="f0" jump={noop}>
-      推移
+      <Legend />
     </GraphEvents>,
   )
   expect(html).toContain('ほか5件は年表')
@@ -254,3 +255,7 @@ it('groups capital injections by day while keeping the original records', () => 
   ])
   expect(timeline(records, '', false)).toHaveLength(3)
 })
+
+function Legend() {
+  return useMarkerLegend()
+}

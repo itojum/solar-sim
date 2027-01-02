@@ -335,7 +335,7 @@ test('states the balance of trade without the public finances in every trade vie
   }
 })
 test('places current economic and international ledgers in detail and historical GDP and trade in statistics', () => {
-  const world = createWorld(32)
+  const world = createWorld(17)
   for (let i = 0; i < 90; i++) step(world)
   const row = world.bases.b0.accounts!
   world.usdPerCr = 2
@@ -395,7 +395,7 @@ test('places current economic and international ledgers in detail and historical
   expect(render('statistics', true)).toContain('2回分')
 })
 test('period production and intermediate costs use realized transaction amounts instead of multiplying averaged prices by units', () => {
-  const w = createWorld(37)
+  const w = createWorld(17)
   const b = w.bases.b0,
     p = b.plant!
   delete b.accounts
@@ -519,6 +519,26 @@ test('reports agreements by actual endpoint or contracting nation and allows the
   expect(regionalAgreements(world, 'base', c.id)).toHaveLength(0)
   expect(regionalAgreements(world, 'nation', b.ownerId)).toHaveLength(3)
   expect(regionalAgreements(world, 'body', a.bodyId)).toHaveLength(3)
+  const multiple = {
+    ...world,
+    deals: [],
+    agreements: {
+      ...world.agreements,
+      d: { ...agreement, to: c.id, buyer: c.ownerId },
+      domestic: { ...agreement, buyer: a.ownerId },
+    },
+  }
+  for (const [scope, id] of [
+    ['base', a.id],
+    ['nation', a.ownerId],
+  ] as const) {
+    const result = partners(multiple, scope, id)
+    expect(result.totals.map(([key]) => key)).toEqual([b.ownerId, c.ownerId])
+    expect(result.contracts.get(b.ownerId)).toEqual(
+      new Set(['有効', '保留', '終了']),
+    )
+    expect(result.recent).toEqual([])
+  }
   const render = (externalTradeSummary = false) =>
     renderToStaticMarkup(
       <Accounts

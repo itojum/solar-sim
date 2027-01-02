@@ -1,3 +1,4 @@
+import { START_DAY } from './core'
 import { numericRow } from './numericRows'
 import { products } from './products'
 import type { Deal } from './accounts'
@@ -151,13 +152,21 @@ export function departureMix(b: Base, item: number): Mix | undefined {
   return departure.shares()
 }
 
+// With a longer interval each closing updates only some of the ports. The
+// output and deliveries of that month then stand for the whole interval. A
+// port without a record starts one at once.
+function due(w: World, b: Base, interval: number) {
+  const month = Math.round((w.day - START_DAY) / 30)
+  return !b.plant!.origins || (month + Number(b.id.slice(1))) % interval === 0
+}
+
 type Plant = NonNullable<Base['plant']>
 const working = new WeakMap<Plant, Pool[]>()
 
 // Only stores referenced in the journal need simultaneous opening and
 // receiving pools. Old entries are valid for exactly one closing, even
 // if a test closes the books twice at the same date.
-function opening(plant: Plant, owner: string, i: number, period: object) {
+function opening(b: Base, plant: Plant, i: number, period: object, interval: number) {
   let items = working.get(plant)
   if (!items) {
     items = []
@@ -171,7 +180,7 @@ function opening(plant: Plant, owner: string, i: number, period: object) {
       ? old.stock[i]
       : Math.max(0, plant.stock[i] + plant.used[i] - made)
     pool.blend(old?.mix[i], before)
-    if (made > 0) pool.add(owner, made)
+    if (made > 0) pool.add(b.ownerId, made * (old ? interval : 1))
     pool.period = period
   }
   return pool
@@ -180,7 +189,7 @@ function opening(plant: Plant, owner: string, i: number, period: object) {
 // Record each movement alongside its invoice. The close is delayed until
 // all dispatches have drawn from the opening mix, including simultaneous
 // purchases and sales at the same port.
-export function originJournal() {
+function originJournal(w: World, interval: number) {
   const period = {}
   const outside = new Pool(),
     resale = new Pool()
@@ -188,42 +197,44 @@ export function originJournal() {
     const i = d.item
     if (
       !to?.plant || to.status === 'abandoned' ||
-      !(d.quantity > 0) || d.from === d.to || !products[i]
+      !(d.quantity > 0) || d.from === d.to || !products[i] ||
+      !due(w, to, interval)
     ) return
     const foreign = d.seller !== d.buyer
     let source = outside
-    if (!(foreign && d.origins) && from?.plant && from.status !== 'abandoned') {
-      const local = opening(from.plant, from.ownerId, i, period)
+    if (!(foreign && d.origins) && from?.plant && from.status !== 'abandoned' && due(w, from, interval)) {
+      const local = opening(from, from.plant, i, period, interval)
       if (local.count) source = local
     }
     if (source === outside)
       outside.load(d.origins ?? from?.plant?.origins?.mix[i])
     const lot = foreign ? source.resoldBy(d.seller, resale) : source
     const sum = lot.total()
-    const target = opening(to.plant, to.ownerId, i, period).destination()
+    const target = opening(to, to.plant, i, period, interval).destination()
+    const quantity = d.quantity * (to.plant.origins ? interval : 1)
     if (sum > 0) {
       for (let j = 0; j < lot.count; j++)
-        target.add(lot.ids[j], (d.quantity * lot.amounts[j]) / sum)
-    } else target.add('', d.quantity)
+        target.add(lot.ids[j], (quantity * lot.amounts[j]) / sum)
+    } else target.add('', quantity)
   }
-  return { post, finish: (w: World) => closeMix(w, period) }
+  return { post, finish: () => closeMix(w, period, interval) }
 }
 
-export function traceOrigins(w: World) {
-  const journal = originJournal()
+export function traceOrigins(w: World, interval = 1) {
+  const journal = originJournal(w, interval)
   for (const d of w.unposted ?? [])
     journal.post(d, w.bases[d.from], w.bases[d.to])
-  journal.finish(w)
+  journal.finish()
 }
 
 // Complete all dispatches first. An untraded item needs only one short-lived
 // calculation, and an empty store with no output keeps the last known mix.
-function closeMix(w: World, period: object) {
+function closeMix(w: World, period: object, interval: number) {
   const local = new Pool()
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
-    if (!p || b.status === 'abandoned') continue
+    if (!p || b.status === 'abandoned' || !due(w, b, interval)) continue
     const traded = working.get(p)
     const old = p.origins
     const mix = new Array<Mix>(products.length)
@@ -240,7 +251,7 @@ function closeMix(w: World, period: object) {
         if (!(before > 0 || made > 0)) mix[i] = previous ?? {}
         else {
           local.blend(previous, before)
-          if (made > 0) local.add(b.ownerId, made)
+          if (made > 0) local.add(b.ownerId, made * (old ? interval : 1))
           mix[i] = local.closing(previous)
         }
       }

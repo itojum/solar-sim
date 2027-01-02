@@ -14,7 +14,7 @@
 
 ## ビルドと切り戻し
 
-- Node.jsは[.nvmrc](../../.nvmrc)に合わせる。`npm ci` 後、最初のビルドまたはZig試験で[公式のZig 0.17.1](https://ziglang.org/download/)を取得する。[取得スクリプト](https://github.com/itojum/solar-sim/blob/314d454/scripts/zig.mjs)に版と6環境のSHA-256を固定し、展開前に照合する。公式サイトから取得できない場合は公式一覧にあるミラーを使い、同じ値を検査する。対象はLinux・macOS・Windowsのx64とarm64。初回はネットワーク、curlとtar（Linuxではxz対応）が必要。以後は `node_modules/.cache` に展開した同じ版を再利用する。
+- Node.jsは[.nvmrc](../../.nvmrc)に合わせる。`npm ci` 後、最初のビルドまたはZig試験で[公式のZig 0.17.1](https://ziglang.org/download/)を取得する。[取得スクリプト](https://github.com/itojum/solar-sim/blob/c1d42d1/scripts/zig.mjs)に版と6環境のSHA-256を固定し、展開前に照合する。Linux x64では、[PyPIの公式版](https://pypi.org/project/ziglang/0.17.1/)を先に使い（SHA-256を固定、`unzip` が必要）、失敗したら公式サイトから取得する。公式サイトから取得できない場合は公式一覧にあるミラーを使い、同じ値を検査する。対象はLinux・macOS・Windowsのx64とarm64。初回はネットワーク、curlとtar（Linuxではxz対応）が必要。以後は `node_modules/.cache` に展開した同じ版を再利用する。
 - `npm run dev`、`npm run build`、`npm test` の前処理で `npm run wasm` を実行する。開発中にZigだけを書き換えた場合は再生成してリロードする。CIとCloudflareのビルドも同じ手順。[Zigソース](https://github.com/itojum/solar-sim/blob/314d454/src/wasm/economy.zig)を単一スレッドの wasm32-freestanding、ReleaseSmall、標準の厳密な浮動小数点演算でコンパイルする。生成物はコミットしない。
 - 初期化に失敗した場合は理由をコンソールに記録し、最初からTSで処理する。実行中の異常で未完成の世界を保存しないよう、未処理のエラーでWorkerを停止する。URLから指定を外し、最後の正常な保存を読み込んで再開する。セーブ形式、乱数、進行速度の設定は共通。
 

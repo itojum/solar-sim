@@ -63,10 +63,11 @@ const fullStaffing = (e?: Business) =>
 const tone = (v?: number) =>
   v == null || v === 0 ? undefined : v > 0 ? 'green' : 'red'
 const headers = {
+  revenue: '月間売上高',
+  profit: '月間営業損益',
   level: 'Lv.',
   workers: '雇用 / 定員',
   rate: '稼働率',
-  profit: '月間営業損益',
   reserves: '内部留保',
 }
 const states = ['すべて', '稼働', '減産', '休止', '閉鎖', '未集計'] as const
@@ -1203,6 +1204,9 @@ export function Businesses({
                         return (
                           <th
                             key={k}
+                            data-default-column={
+                              k === 'revenue' || k === 'profit' || undefined
+                            }
                             aria-sort={
                               order.key !== k
                                 ? 'none'
@@ -1298,6 +1302,19 @@ export function Businesses({
                                 <small>{date(entry.closedDay)}</small>
                               )}
                             </td>
+                            <td>{money(entry?.revenue)}</td>
+                            <td
+                              data-tone={tone(entry?.profit)}
+                              title={
+                                entry
+                                  ? (entry.profit * rate).toLocaleString(
+                                      'ja-JP',
+                                    )
+                                  : undefined
+                              }
+                            >
+                              {money(entry?.profit, true)}
+                            </td>
                             <td>{level != null ? levelText(level) : '―'}</td>
                             <td>
                               <Staff entry={entry} />
@@ -1311,18 +1328,6 @@ export function Businesses({
                                   />
                                 </div>
                               )}
-                            </td>
-                            <td
-                              data-tone={tone(entry?.profit)}
-                              title={
-                                entry
-                                  ? (entry.profit * rate).toLocaleString(
-                                      'ja-JP',
-                                    )
-                                  : undefined
-                              }
-                            >
-                              {money(entry?.profit, true)}
                             </td>
                             <td
                               title={
