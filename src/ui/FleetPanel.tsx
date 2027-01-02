@@ -24,7 +24,7 @@ import {
   systemOf,
   type Route,
 } from '../orbit'
-import { resourceNames, resources } from '../sim/core'
+import { bodyNames, resourceNames, resources } from '../sim/core'
 import type { World, Ship } from '../sim/types'
 import { unitCredits, amount, date, FlagName, names, planets } from './common'
 import './fleet.css'
@@ -462,6 +462,13 @@ function Selected({
         <div className="pair">
           戦力<b>{ship.strength.toFixed(1)}</b>
         </div>
+      )}
+      {war?.campaign && (
+        <>
+          <div className="pair">戦争ID<b>{war.campaign.id}</b></div>
+          <div className="pair">戦域<b>{bodyNames[war.campaign.fronts[0].body] ?? war.campaign.fronts[0].body}・{war.campaign.fronts[0].orbit ? '軌道' : '地表'}</b></div>
+          <div className="pair">作戦目標<b>{w.bases[war.targetId].name}</b></div>
+        </>
       )}
       {war && (
         <div className="pair">

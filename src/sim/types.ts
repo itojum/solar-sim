@@ -499,6 +499,7 @@ export type Person = {
   lifespan: number
 }
 export type War = {
+  campaign?: import('./warOrders').Campaign
   prewarDamage: number
   attacker: Id
   defender: Id

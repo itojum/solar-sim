@@ -1,3 +1,4 @@
+import { restoreCampaigns } from '../sim/warOrders'
 import { restoreUnionLedger } from '../sim/unionLedger'
 import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
@@ -284,6 +285,7 @@ function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
     )
       throw new Error('unsupported save')
     layOutWorld(w)
+    restoreCampaigns(w)
     restoreUnionLedger(w)
     restoreCultures(w)
   }
