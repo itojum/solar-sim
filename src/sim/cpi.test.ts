@@ -7,7 +7,7 @@ import { consumerIndex, cpiSnapshot, retail, worldCpi } from './cpi'
 import data from '../data/economy.json'
 
 it('fixes household quantities at the opening Earth benchmark without including capital or military prices', () => {
-  const w = createWorld(2030),
+  const w = createWorld(77),
     b = w.bases.b0,
     p = b.plant!
   expect(worldCpi(w)).toBeCloseTo(100, 10)
@@ -35,7 +35,7 @@ it('fixes household quantities at the opening Earth benchmark without including 
 })
 
 it('combines consumer prices by closing residents and keeps unmanned production out of CPI', () => {
-  const w = createWorld(177)
+  const w = createWorld(77)
   const a = w.bases.b0,
     b = w.bases.b1
   for (const x of Object.values(w.bases))
@@ -54,7 +54,7 @@ it('combines consumer prices by closing residents and keeps unmanned production 
 })
 
 it('restores the reference from the original seed without rewriting historical prices', () => {
-  const w = createWorld(63)
+  const w = createWorld(77)
   for (let i = 0; i < 60; i++) step(w)
   const base = w.cpiBase
   const before = structuredClone(w)

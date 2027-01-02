@@ -31,7 +31,7 @@ it('limits charge by both MW and MWh and loses energy on each exchange', () => {
 })
 
 function lab() {
-  const w = createWorld(126),
+  const w = createWorld(77),
     f = w.factions.f0
   f.tech.terraform = f.tech.energy = f.tech.shipbuilding = 5
   const b = found(w, f, 'colony', 'mars', '試験拠点', 10000)
@@ -122,7 +122,7 @@ it('spreads only delivered climate inputs across a body and loses atmosphere whe
 })
 
 it('respects fuel stock and the eclipse cycle on an airless moon', () => {
-  const w = createWorld(2048),
+  const w = createWorld(77),
     f = w.factions.f0
   const b = found(w, f, 'colony', 'moon', '夜間試験', 10000)
   b.stock.fuel = 0

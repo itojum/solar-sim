@@ -16,7 +16,7 @@ import {
 import Analysis from './Analysis'
 import { PageSize, pageSize } from './Pages'
 const noop = () => {}
-const world = createWorld(54)
+const world = createWorld(17)
 function render(nav: Navigation, rows = pageSize) {
   return renderToStaticMarkup(
     <PageSize.Provider value={rows}>
@@ -84,7 +84,7 @@ it('preserves scope, period, selected subject and specific chart when changing v
   )
 })
 it('identifies merged nations in the selected country control', () => {
-  const w = createWorld(54)
+  const w = createWorld(17)
   w.factions.f1.mergedInto = 'f0'
   const nav = visit(start, { section: '国別統計', page: '歴史', nation: 'f1' })
   const html = renderToStaticMarkup(
@@ -252,7 +252,7 @@ it('provides paired detail and time-series views at every scope', () => {
 })
 
 it('shows settlement coverage for the current calendar year and keeps monthly controls out of trade statistics', () => {
-  const w = createWorld(54)
+  const w = createWorld(17)
   const opening = w.day
   w.day = w.accountsDay = opening + 420
   const series: Sample[] = Array.from({ length: 14 }, (_, i) => ({

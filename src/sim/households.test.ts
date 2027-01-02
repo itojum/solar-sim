@@ -129,7 +129,7 @@ it('scores the same income and services against higher expectations without movi
 })
 
 it('averages only settled service coverage and keeps current requirements', () => {
-  const w = createWorld(93)
+  const w = createWorld(77)
   for (let d = 0; d < 30; d++) step(w)
   const h = w.bases.b0.households!
   delete h.amenities

@@ -101,7 +101,7 @@ it('keeps the same hull visible on its return, then rebuilds after closing', () 
 })
 
 it('caps mixed cargo on both dimensions and rejects impossible loads', () => {
-  const w = createWorld(812),
+  const w = createWorld(77),
     f = w.factions.f0
   const request = { ...empty(), food: 30000, water: 11000 }
   const size = cargoSize(fitCargo(f, request))

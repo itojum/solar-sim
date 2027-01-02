@@ -21,7 +21,7 @@ import { createWorld, techs, intervene } from './index'
 import { migrateSettlements } from './migrate'
 
 it('can research all ten branches without skipping supporting technologies', () => {
-  const w = createWorld(21),
+  const w = createWorld(77),
     f = w.factions.f0,
     home = w.bases[f.capitalId]
   const k = f.knowledge!
@@ -39,7 +39,7 @@ it('can research all ten branches without skipping supporting technologies', () 
   expect(techs.every((t) => f.tech[t] === maxLevel(t))).toBe(true)
 })
 it('retains legacy research, caps migration at available beds and stops labs without power', () => {
-  const w = createWorld(22),
+  const w = createWorld(77),
     f = w.factions.f0,
     b = w.bases.b0
   f.tech.life = 4

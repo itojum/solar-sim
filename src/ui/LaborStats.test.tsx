@@ -56,7 +56,7 @@ it('sums payroll and jobs before computing average wages and unemployment, exclu
     expect(html).toContain(t)
 })
 it('shows unreported wages before the first closing, including legacy saves and empty cohorts', () => {
-  const world = createWorld(60)
+  const world = createWorld(17)
   const b = world.bases.b0
   delete b.labor
   const save: Save = {
@@ -80,7 +80,7 @@ it('shows unreported wages before the first closing, including legacy saves and 
   expect(page()).not.toMatch(/undefined|NaN|Infinity/)
 })
 it('preserves the selected historical scope even when ownership changes, without rounding small salaries to zero', () => {
-  const world = createWorld(19)
+  const world = createWorld(17)
   const b = world.bases.b0
   world.usdPerCr = 2
   b.labor = labor(120, 100, 0.00321)
@@ -120,7 +120,7 @@ it('preserves the selected historical scope even when ownership changes, without
   expect(pay(0.0000000123)).toBe('0')
 })
 it('renders actual labor snapshots for countries, bodies and bases', () => {
-  const world = createWorld(72)
+  const world = createWorld(17)
   const save: Save = { world, version: 1, series: [] }
   for (let i = 1; i <= 60; i++) {
     step(world)
@@ -144,7 +144,7 @@ it('renders actual labor snapshots for countries, bodies and bases', () => {
   }
 })
 it('uses paid headcount for settled pay and current jobs for unemployment, including mixed old and new records', () => {
-  const world = createWorld(27)
+  const world = createWorld(17)
   const [a, b] = Object.values(world.bases)
   world.usdPerCr = 3
   a.labor = labor(100, 0, 10)
@@ -180,7 +180,7 @@ it('uses paid headcount for settled pay and current jobs for unemployment, inclu
   expect(page).toContain('0.6 Cr')
 })
 it('separates current local jobs from historical pay and uses only credits', () => {
-  const world = createWorld(4)
+  const world = createWorld(17)
   const b = world.bases.b0
   world.usdPerCr = 2
   b.labor = labor(12, 10, 1)

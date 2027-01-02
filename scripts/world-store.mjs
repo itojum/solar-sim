@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deserialize, serialize } from 'node:v8'
 
+export { deserialize, serialize }
+
 // vitest.config.ts の globalSetup から呼ばれる。
 export default function setup(project) {
   const dir = mkdtempSync(join(tmpdir(), 'solar-sim-worlds-'))
@@ -25,13 +27,14 @@ export default function setup(project) {
   return () => rmSync(dir, { recursive: true, force: true })
 }
 
+// 直列化した世界を返す。
 export function shared(dir, key, make) {
   const file = join(dir, key)
-  if (existsSync(file)) return deserialize(readFileSync(file))
-  const world = make()
+  if (existsSync(file)) return readFileSync(file)
+  const bytes = serialize(make())
   // 書きかけのファイルを他のワーカーに読ませない。
   const draft = `${file}.${randomUUID()}`
-  writeFileSync(draft, serialize(world))
+  writeFileSync(draft, bytes)
   renameSync(draft, file)
-  return world
+  return bytes
 }

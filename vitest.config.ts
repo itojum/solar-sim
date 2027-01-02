@@ -17,6 +17,7 @@ const history = [
   'doctrine',
   'longRun',
   'properties',
+  'propertiesResume',
   'replay',
   'sim',
   'support',
