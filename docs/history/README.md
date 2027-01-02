@@ -14,6 +14,7 @@
 - [共通教育の自律導入と植民地での文化の成立](earth-evolution.md)
 - [常備艦隊の発注と月次維持](earth-forces.md)
 
+- [国家連合の昇格採決と条約による連鎖参戦の単独検証](earth-union-votes.md)
 - [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
 
 - [日次進行と決算の計測範囲](earth-day-profile.md)
