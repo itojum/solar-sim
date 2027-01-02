@@ -1,3 +1,4 @@
+import { updateUnionProtection } from './unionLedger'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
 import { record, relationKey } from './core'
@@ -108,6 +109,7 @@ export function negotiate(
 ) {
   if (w.treatyDay === w.day) return
   w.treatyDay = w.day
+  if (w.unionLedger) updateUnionProtection(w.unionLedger, profiles)
   const flows: Record<string, Record<string, Basket>> = {},
     totals: Record<string, number> = {}
   const coverage: Record<string, number> = {}

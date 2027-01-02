@@ -636,6 +636,7 @@ export type World = {
   bases: Record<Id, Base>
   ships: Record<Id, Ship>
   people: Record<Id, Person>
+  unionLedger?: import('./unionLedger').UnionLedger
   treaties?: Record<string, import('./treaties').Treaty>
   treatyDay?: number
   relations: Record<string, number>

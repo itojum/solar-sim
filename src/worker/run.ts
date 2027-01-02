@@ -1,3 +1,4 @@
+import { restoreUnionLedger } from '../sim/unionLedger'
 import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
 import { exportShop, exportWorld } from '../sim/branchLedger'
@@ -150,6 +151,7 @@ function frame(candidate?: World, fraction = credit, history = series) {
           lightweight(a),
         ]),
       ),
+    unionLedger: undefined,
     treaties: undefined,
     deals: undefined,
     ground: undefined,
@@ -295,6 +297,7 @@ function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
     )
       throw new Error('unsupported save')
     layOutWorld(w)
+    restoreUnionLedger(w)
     beginMovements(w)
     // Legacy points predate newly introduced technologies. Every
     // historical faction starts with one level per newly added field.

@@ -607,6 +607,7 @@ export const worldLedgers = {
   companyDay: undefined,
   regionalPolicy: undefined,
   treatyDay: undefined,
+  unionLedger: undefined,
   treaties: undefined,
   deals: undefined,
   agreements: undefined,

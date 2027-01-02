@@ -1,3 +1,4 @@
+import { unionFreeTrade } from './unionLedger'
 import { marketAccess } from './tradeAccess'
 import { negotiate, tiers } from './treaties'
 import {
@@ -48,6 +49,8 @@ export function regime(
   if ((w.relations[key] ?? 0) < 15) return '通常通商'
   const f = w.factions[buyer]
   if (f.customsPartner === seller && tariffPartner(w, f)) return '関税同盟'
+  if (w.unionLedger && unionFreeTrade(w.unionLedger.unions, w.day, key))
+    return '域内自由貿易'
   const level = w.treaties?.[key]?.level ?? 0
   return level === 3 ? '通常通商' : tiers[level]
 }
@@ -59,7 +62,16 @@ function concession(
   status: string,
 ) {
   if (status === '通常通商') return 1
-  const side = w.treaties?.[key]?.sides[buyer]
+  const treaty = w.treaties?.[key]
+  if (status === '域内自由貿易') {
+    if (w.unionLedger?.protected[buyer]?.[item] === false) return 0
+    // 保護品目に別の二国間優遇があればそちらを一度だけ適用する。
+    status =
+      treaty?.level === 1 || treaty?.level === 2
+        ? tiers[treaty.level]
+        : '通常通商'
+  }
+  const side = treaty?.sides[buyer]
   if (status === '自由貿易協定' && side && !side.protected.includes(item))
     return 0
   if (status === '優遇貿易協定' && side?.preferred.includes(item)) return 0.5
@@ -157,13 +169,14 @@ export function treatyInfo(
   const status = regime(w, seller, buyer)
   const scale = concession(w, key, buyer, item, status)
   const canApply =
+    status === '域内自由貿易' ||
     status === '通常通商' ||
     status === '優遇貿易協定' ||
     status === '自由貿易協定'
   const allowed = Number.isFinite(tariff(w, seller, buyer, item))
   const duty =
     canApply && allowed ? emergencyDuty(w, w.factions[buyer], item) : undefined
-  if (!t && !duty) return
+  if (!t && !duty && status !== '域内自由貿易') return
   const emergency = duty
     ? Math.max(
         0,
@@ -181,7 +194,7 @@ export function treatyInfo(
         ? '協定免税'
         : scale === 0.5
           ? '優遇・半減'
-          : status === '自由貿易協定'
+          : status === '自由貿易協定' || status === '域内自由貿易'
             ? '保護品目'
             : status === '優遇貿易協定'
               ? '優遇対象外'
@@ -190,7 +203,9 @@ export function treatyInfo(
     reason:
       !canApply && status !== '関税同盟'
         ? status
-        : (t?.reason ?? '二国間の取引実績なし'),
+        : status === '域内自由貿易' && !w.unionLedger?.protected[buyer]?.[item]
+          ? '国家連合の関税撤廃条項'
+          : (t?.reason ?? (status === '域内自由貿易' ? '輸入国の保護品目' : '二国間の取引実績なし')),
     balance: t?.sides[buyer].balance ?? 0,
     benefit: t?.sides[buyer].benefit ?? 0,
     otherBenefit: t?.sides[seller].benefit ?? 0,
