@@ -26,9 +26,3 @@ dist-ssr
 
 # npm run simulate が書き出す途中のセーブ
 /saves
-
-# npm run wasm
-/src/wasm/economy.wasm
-.zig-cache/
-/src/wasm/closed.wasm
-/src/wasm/market-replay.wasm

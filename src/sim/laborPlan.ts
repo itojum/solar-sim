@@ -29,19 +29,3 @@ export function preparePlan(x: Business, review?: LaborReview) {
   }
   if (day - plan.wageDay >= 180) plan.hourly = 0
 }
-
-export function finishPlan(
-  x: Business,
-  day: number,
-  offer: number,
-  hours: number,
-  quota: number,
-) {
-  const plan = x.laborPlan
-  if (!plan) return
-  if (!plan.hourly && hours && offer) {
-    plan.wageDay = day
-    plan.hourly = offer / hours
-  }
-  plan.remaining = Math.max(0, quota - x.hired!)
-}

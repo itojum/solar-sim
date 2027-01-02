@@ -70,3 +70,22 @@ it('continues a partially consumed plan after JSON restore', () => {
     JSON.parse(JSON.stringify(w)),
   )
 })
+
+it('counts population and daily losses even on a reused dispatch', () => {
+  const { w, b } = prepared()
+  for (let i = 0; i < 45; i++) {
+    const plan = b.operationBatch
+    const d = b.demography!
+    const births = d.births
+    const people = b.population
+    const losses = d.deaths + d.war + d.crisis
+    economy(b, ++w.day)
+    if (!plan || b.operationBatch !== plan) continue
+    expect(plan.population).toBe(b.population)
+    expect(d.births).toBe(births + d.dailyBirth)
+    const expected = Math.max(0, people + d.dailyBirth - b.population)
+    expect(d.deaths + d.war + d.crisis - losses).toBeCloseTo(expected, 5)
+    return
+  }
+  throw new Error('No shift reused')
+})

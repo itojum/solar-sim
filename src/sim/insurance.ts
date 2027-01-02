@@ -12,7 +12,7 @@ export type Insurance = {
   payouts: number
 }
 
-export function initialInsurance(f: Faction): Insurance {
+function initialInsurance(f: Faction): Insurance {
   return {
     coverage: 0.62 + 0.0028 * f.values.welfare,
     benefit: 0.76 - 0.0017 * f.values.military,

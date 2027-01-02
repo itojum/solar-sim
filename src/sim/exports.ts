@@ -1,9 +1,8 @@
-import { engine } from '../wasm/engine'
 import { baseIndex } from './baseIndex'
 import { shipIds } from './shipIds'
 import { clearRow, numericRow } from './numericRows'
 import { OrderBook, type PortOrders } from './orderBook'
-import { shortlist, marketLimit } from './shortlist'
+import { RankWindow, marketLimit } from './shortlist'
 import { lastComponent, surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
@@ -61,29 +60,15 @@ function countAfloat(w: World) {
     const row = b.plant?.afloat
     if (row) clearRow(row)
   }
-  const events: number[] = []
-  const slots = new Map<number[], Map<number, number>>()
-  let n = 0
-  function add(row: number[], i: number, value: number, price: number) {
-    if (!engine?.world) {
-      row[i] += value * price
-      return
-    }
-    let ids = slots.get(row)
-    if (!ids) slots.set(row, (ids = new Map()))
-    let id = ids.get(i)
-    if (id === undefined) ids.set(i, (id = n++))
-    events.push(id, value, price)
-  }
   const count = (port: string, item: number, value: number, price = 1) => {
     const p = w.bases[port]?.plant
-    if (p) add((p.afloat ??= numericRow(40)), item, value, price)
+    if (p) (p.afloat ??= numericRow(40))[item] += value * price
   }
   const incoming = new Map<string, number[]>()
   function expect(port: string, item: number, n: number) {
     let loads = incoming.get(port)
     if (!loads) incoming.set(port, (loads = numericRow(40)))
-    add(loads, item, n, 1)
+    loads[item] += n
   }
   for (const id of shipIds(w)) {
     const s = w.ships[id]
@@ -112,14 +97,6 @@ function countAfloat(w: World) {
     if (!contract) continue
     if (targetId) expect(targetId, contract.item, contract.quantity)
     if (originId) count(originId, contract.item, contract.goodsCr ?? 0)
-  }
-  if (n) {
-    const result = engine!.world!.ledger(83, 1 + n + events.length, (data) => {
-      data[0] = n
-      data.set(events, 1 + n)
-    })
-    for (const [row, ids] of slots)
-      for (const [i, id] of ids) row[i] = result[1 + id]
   }
   return incoming
 }
@@ -154,13 +131,9 @@ export function surveyExports(w: World, book = new OrderBook()) {
   }
   const exporters: Port[] = []
   for (const { port } of rows) if (canExport(w, port)) exporters.push(port)
-  // Reprice after local deliveries and clearing old raw-material buffers.
-  if (engine?.world) book.prepare(rows.map((row) => row.port))
   surveyProcessing(w, rows, exporters, incoming, roughFreight, caution)
   const sources = exporters.filter((port) => !port.ring)
-  const selected: Buyer[] = []
-  const ledger = engine?.world ? [caution] : undefined
-  const plans: { from: Port; item: number; offset: number; name: string }[] = []
+  const range = new RankWindow()
   // Each mineral is settled before the next. Keep the short lists and
   // their storage within this survey; none of the scratch rows escape.
   const buyers: Buyer[] = [], pool: Buyer[] = []
@@ -168,6 +141,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
   const sales: { buyer: Buyer; flow: number; net: number }[] = []
   for (const i of raw) {
     let highest = 0, count = 0
+    let highestBody = '', other = -Infinity
     buyers.length = 0
     miners.length = 0
     for (const row of rows) {
@@ -176,7 +150,11 @@ export function surveyExports(w: World, book = new OrderBook()) {
       const gap = row.wanted(i)
       if (!(gap > 0)) continue
       const bid = row.bid(i)
-      highest = Math.max(highest, bid)
+      if (!highestBody || bid > highest) {
+        if (highestBody && highestBody !== port.bodyId) other = highest
+        highestBody = port.bodyId
+        highest = bid
+      } else if (port.bodyId !== highestBody && bid > other) other = bid
       const buyer = (pool[buyers.length] ??= {
         port, gap, bid, flow: 0, own: 0, ownCost: 0, rivals: 0,
       })
@@ -185,7 +163,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
       buyer.bid = bid
       buyer.rivals = 0
       // Only expandable mines need the breakdown for investment.
-      if (!ledger && i >= firstPlant) {
+      if (i >= firstPlant) {
         const { used, made, price, productionCost } = port.plant
         buyer.flow = Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12
         buyer.own = Math.min(made[i], used[i])
@@ -194,79 +172,23 @@ export function surveyExports(w: World, book = new OrderBook()) {
       buyers.push(buyer)
     }
     if (!buyers.length) continue
-    // If every shortage is on one body, its own mines cannot serve
-    // any of them. Keep all buyers in the ranking for other sources.
-    const body = buyers[0].port.bodyId
-    const local = buyers.every(({ port }) => port.bodyId === body)
     const ranked = buyers.length > marketLimit
     if (ranked) buyers.sort((a, b) => b.bid - a.bid)
-    const start = ledger?.length ?? 0
-    const indexes = ledger ? new Map<Buyer, number>() : undefined
-    if (ledger) {
-      ledger.push(buyers.length, 0)
-      for (const buyer of buyers) {
-        const p = buyer.port.plant
-        indexes!.set(buyer, indexes!.size)
-        ledger.push(
-          buyer.gap,
-          buyer.bid,
-          p.used[i],
-          p.made[i],
-          depletion(buyer.port, i),
-          p.price[i],
-          p.productionCost?.[i] ?? p.price[i],
-          0,
-        )
-      }
-    }
-    // Even zero separation costs half the unit mass. The same lower
-    // bound applies to a small unsorted market and to every rotating list.
-    const ceiling = highest / caution - 0.5 * products[i].mass
+    // A mine on the highest bidder's body can only sell to a lower
+    // or equal bid on another body. Keep all buyers in the rotating
+    // list, including local buyers. Only reject the entire sale search.
+    const global = highest / caution - 0.5 * products[i].mass
+    const remote = other / caution - 0.5 * products[i].mass
     for (const from of sources) {
-      if (local && from.bodyId === body) continue
+      const ceiling = from.bodyId === highestBody ? remote : global
       const cost = from.plant.productionCost?.[i] ?? products[i].price
       if (ceiling <= cost || siteRestriction(from, w.factions[from.ownerId], i)) continue
-      if (ledger) {
-        const offset = ledger.length,
-          name = facilityName(from, i)!
-        const p = from.plant
-        ledger[start + 1]++
-        plans.push({ from, item: i, offset, name })
-        ledger.push(
-          0,
-          cost,
-          i < firstPlant ? 0 : installed(from),
-          normal[i],
-          plantLines(from, from.businesses?.[name]),
-          diggingAt(from, i),
-          p.available?.[i] ?? 0,
-          from.supplyOrders?.[i] ?? 0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-        )
-        for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
-          if (ranked && buyer.bid / caution <= cost) break
-          const port = buyer.port
-          if (port.bodyId === from.bodyId) continue
-          ledger[offset]++
-          ledger.push(
-            indexes!.get(buyer)!,
-            roughFreight(from.bodyId, port.bodyId, i),
-            tariff(w, from.ownerId, port.ownerId, i),
-            0,
-            0,
-          )
-        }
-        continue
-      }
       let best = 0,
         gap = 0
       const first = count
-      for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
+      range.select(buyers.length, w.day, from.id)
+      for (let pos = 0; pos < range.count; pos++) {
+        const buyer = buyers[range.index(pos)]
         const { port, bid } = buyer
         if (bid / caution <= cost) {
           if (ranked) break
@@ -328,30 +250,5 @@ export function surveyExports(w: World, book = new OrderBook()) {
       if (room > 0 && i >= firstPlant)
         growPit(w, from, i, name, room, value / room)
     }
-  }
-  if (ledger && plans.length) {
-    // Opening a pit spends capital and can reuse Wasm storage. Preserve
-    // the calculated order and margin before applying investments in order.
-    const result = engine!.world!.ledger(81, ledger.length, (data) =>
-      data.set(ledger),
-    )
-    const growth: {
-      from: Port
-      item: number
-      name: string
-      room: number
-      price: number
-    }[] = []
-    for (const { from, item, offset, name } of plans) {
-      if (!result[offset + 9]) continue
-      const p = from.plant
-      ;(p.inquiries ??= numericRow(40))[item] = result[offset + 11]
-      ;(p.netback ??= numericRow(40))[item] = result[offset + 10]
-      const room = result[offset + 12]
-      if (room > 0 && item >= firstPlant)
-        growth.push({ from, item, name, room, price: result[offset + 13] })
-    }
-    for (const { from, item, name, room, price } of growth)
-      growPit(w, from, item, name, room, price)
   }
 }
