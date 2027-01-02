@@ -1,3 +1,4 @@
+import { Armament } from "./Armament"
 import { techTotal } from './techLimits'
 import { traitTerm } from './glossary'
 import { axes, axisKeys, type Axis } from '../data/values'
@@ -786,6 +787,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           day={w.day}
         />
       )}
+      {w.armament && <Armament w={w} country={f.id} />}
       {w.incidents && <IncidentReport w={w} id={f.id} />}
       <Note title="外交関係と技術交流の見方">
         外交関係は−100から＋100の範囲です。中央の目盛りは中立を表します。二国間の通商協定があり関係が＋50以上で共同研究、自由貿易以上で＋72以上なら防衛研究も対象になります。

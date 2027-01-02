@@ -145,6 +145,7 @@ function frame(candidate?: World, fraction = credit, history = series) {
       ),
     incidents: undefined,
     unionLedger: undefined,
+    armament: undefined,
     treaties: undefined,
     deals: undefined,
     ground: undefined,
