@@ -6,6 +6,7 @@ import { creditAmount } from './credits'
 import { Biography, Priorities } from './Observation'
 import { openFacilities } from './businessData'
 import { Living } from './Living'
+import { OpeningUnions } from './OpeningUnions'
 import { Note } from './Note'
 import { useState, type ReactNode } from 'react'
 import {
@@ -773,6 +774,9 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           </tbody>
         </table>
       </div>
+      {w.scenario === 'countries' && f.countryId && (
+        <OpeningUnions country={f.countryId} />
+      )}
       <Note title="外交関係と技術交流の見方">
         外交関係は−100から＋100の範囲です。中央の目盛りは中立を表します。通商協定があり関係が＋50以上で共同研究、自由貿易以上で＋72以上なら防衛研究も対象になります。
       </Note>
