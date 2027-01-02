@@ -2,7 +2,7 @@ import { lot } from './groundRows.fixture'
 import { openBank } from './credit'
 import type { Faction } from './types'
 import { expect, it } from 'vitest'
-import { GroundIndex, noSpotFunds, screenSellers, SpotFunding, invalidateFunds } from './groundIndex'
+import { GroundIndex, deliveredFloor, noSpotFunds, screenSellers, SpotFunding, invalidateFunds } from './groundIndex'
 import type { Agreement } from './agreements'
 import type { Depot, Request, Supply } from './ground'
 
@@ -92,10 +92,10 @@ it('screens spot sellers at the exact freight boundary without reordering equal 
     { ask: 7 },
   ] as Supply[]
   const freight = 0.4
+  for (const offer of offers) offer.floor = deliveredFloor(offer.ask, freight)
   screenSellers(
     offers,
     [{ bid: 3 }, { bid: 10 + (freight + 10 * 0.008) }] as Request[],
-    freight,
   )
   expect(offers).toHaveLength(3)
   expect(offers[0]).toBe(first)
@@ -183,4 +183,26 @@ it('keeps contractual precedence in a sparse round and ignores retired and repea
   index.visit(1, index.resolve(nodes), (_, a) => seen.push(a.from))
   expect(seen.at(-1)).toBe('new')
   expect(seen).toHaveLength(5)
+})
+
+it('keeps precedence and observes sold out lots in larger sparse batches', () => {
+  const index = new GroundIndex(2)
+  const rows = Array.from({ length: 300 }, (_, i) => entry('s' + i, 'b', i))
+  const nodes = market(['b', ...rows.map(r => r.agreement.from)])
+  index.begin()
+  rows.forEach((r, i) => index.mark(r, i))
+  index.resolve(nodes)
+  for (const count of [9, 64, 65]) {
+    index.begin()
+    for (let i = count - 1; i >= 0; i--) index.mark(rows[i], i)
+    const ports = index.resolve(nodes)
+    const order = nodes.get('b')!.order!
+    order.columns.left[order.id] = count - 1
+    const starts: number[] = []
+    index.visit(1, ports, (_, a, _s, buyer) => {
+      starts.push(a.start)
+      buyer.columns.left[buyer.id]--
+    })
+    expect(starts).toEqual(Array.from({ length: count - 1 }, (_, i) => i))
+  }
 })

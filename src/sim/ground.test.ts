@@ -1285,3 +1285,23 @@ it('prefers an affiliated steel supplier only for close industrial bids on both 
     expect(costly.ground!.flows[source.id].exports[item]).toBeCloseTo(70)
   }
 })
+
+it('skips checking resale stock when cost plus minimum freight meets the highest bid', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'closed'
+  const p = source.plant!
+  p.target[item] = 1
+  p.unitCost = Array(products.length).fill(0)
+  p.unitCost[item] = 100
+  const bid = 100 + localFreight(source, local, item, 100)
+  local.plant!.price[item] = bid
+  const read = vi.fn(() => undefined)
+  w.resale = { [source.id]: { get [item]() { return read() } } } as unknown as World['resale']
+  clear(w)
+  expect(read).not.toHaveBeenCalled()
+  expect(p.stock[item]).toBe(100)
+  local.plant!.price[item] = bid + 1
+  clear(w)
+  expect(read).toHaveBeenCalled()
+  expect(p.stock[item]).toBeLessThan(100)
+})

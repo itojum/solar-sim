@@ -16,7 +16,7 @@ const routes = defineTable({
 type Route = { agreement: Agreement; groundId?: number }
 // Record at most a small batch of due IDs. Once the batch overflows,
 // visiting the already sorted bucket avoids sorting the whole book again.
-const smallBatch = 8
+const smallBatch = 64
 type Bucket = { ids: number[]; added: number[]; removed: boolean; due: number; batch: number[] }
 const lexical = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -153,7 +153,9 @@ export class GroundIndex {
     const bucket = this.buckets[item]
     if (bucket.due !== this.round) return
     const batch = bucket.batch
-    const sparse = batch.length <= smallBatch && 8 * batch.length < bucket.ids.length
+    // A few dozen due routes can still be a small fraction of one item.
+    // Bound both the sort size and the share of the full sorted index.
+    const sparse = batch.length <= smallBatch && 4 * batch.length < bucket.ids.length
     if (sparse && batch.length > 1) batch.sort(this.compare)
     const candidates = sparse ? batch : bucket.ids
     for (const id of candidates) {
@@ -169,20 +171,19 @@ export class GroundIndex {
 
 // Even a zero-distance shipment has to pay this much freight.
 // Keep the grouping used in localFreight, including at an exact tie.
-export function pricedOut(ask: number, bid: number, baseFreight: number) {
-  return ask >= bid || (ask >= 0 && ask + (baseFreight + ask * 0.008) >= bid)
+export function deliveredFloor(ask: number, baseFreight: number) {
+  return ask >= 0 ? ask + (baseFreight + ask * 0.008) : ask
 }
 
 export function screenSellers(
   sellers: Supply[],
   orders: Request[],
-  baseFreight: number,
 ) {
   let highest = -Infinity
   for (const order of orders) highest = Math.max(highest, order.bid)
   let kept = 0
   for (const seller of sellers)
-    if (!pricedOut(seller.ask, highest, baseFreight)) sellers[kept++] = seller
+    if (seller.floor < highest) sellers[kept++] = seller
   sellers.length = kept
 }
 
