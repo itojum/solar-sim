@@ -22,6 +22,7 @@
 - [地球25か国の連合台帳・条項と域内自由貿易](earth-treaties.md)
 - [地球25か国の文化人口の保存と移動](earth-culture.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
+- [創業の規模と持分の買い増し](founding-scale.md)
 - [旧セーブの互換コードの削除](save-compat-removal.md)
 - [一時データの再利用による計算削減](ported-savings.md)
 - [Zig・Wasm版の削除](wasm-removal.md)
