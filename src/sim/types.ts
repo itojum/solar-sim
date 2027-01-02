@@ -35,6 +35,7 @@ export type Faction = {
   frontier?: { turn: number; promising: string[] }
   researchFreezeUntil?: number
   landingReview?: number
+  fleet?: import('./standingFleet').StandingFleet
   // Expeditions bought since the last budget, already paid by the treasury.
   settlementBill?: number
   // Ships built for other states since the last budget, already in the treasury.

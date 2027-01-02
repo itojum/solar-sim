@@ -30,6 +30,7 @@ export function layOutFaction(x: Faction): Faction {
     frontier: x.frontier,
     researchFreezeUntil: x.researchFreezeUntil,
     landingReview: x.landingReview,
+    fleet: x.fleet,
     settlementBill: x.settlementBill,
     yardReceipts: x.yardReceipts,
     expansionReview: x.expansionReview,

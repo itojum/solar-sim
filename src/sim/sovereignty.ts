@@ -281,6 +281,15 @@ function absorb(w: World, old: Faction, heir: Faction) {
   old.customsPartner = undefined
   old.overlordId = undefined
   old.subjectSince = undefined
+  if (old.fleet) {
+    if (!heir.fleet) heir.fleet = old.fleet
+    else {
+      heir.fleet.hulls.push(...old.fleet.hulls)
+      heir.fleet.bill += old.fleet.bill
+      heir.fleet.retired += old.fleet.retired
+    }
+    old.fleet = undefined
+  }
   old.mergedInto = heir.id
   if (old.settlementBill) {
     heir.settlementBill = (heir.settlementBill ?? 0) + old.settlementBill

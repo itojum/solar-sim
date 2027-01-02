@@ -1,0 +1,97 @@
+import { expect, it } from 'vitest'
+import { createWorld, step } from './index'
+import { YEAR } from './core'
+import { forces } from './occupationCatalog'
+import { layOutWorld } from './shapes'
+import { fleetConstraint, maintainFleet, orderWarship } from './standingFleet'
+
+it('建造資金と就役後の各期の支払余力を分ける', () => {
+  const room = Array<number>(12).fill(3)
+  expect(fleetConstraint(100, 80, room, 4)).toBe('維持費不足')
+  expect(fleetConstraint(100, 80, room, 2)).toBeUndefined()
+  expect(fleetConstraint(70, 80, room, 2)).toBe('建造費不足')
+  room[11] = 1
+  expect(fleetConstraint(100, 80, room, 2)).toBe('維持費不足')
+})
+
+function fixture() {
+  const w = createWorld(2026, 'countries')
+  for (let i = 0; i < 30; i++) step(w)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const budget = f.budget!
+  budget.balance = budget.reserves = 1e10
+  b.occupations!.employed[forces] = 1000
+  return { w, b, f, budget }
+}
+
+it('発注時の資金・物資・軍務人員・船台を同時に検査し失敗時は引き落とさない', () => {
+  const { w, b, budget } = fixture()
+  const stock = { ...b.stock }
+  const parts = [...b.dockParts!]
+  budget.balance = 0
+  expect(orderWarship(w, b, 10)).toBe('維持費不足')
+  expect(budget.reserves).toBe(1e10)
+  budget.balance = 1e10
+  budget.reserves = 0
+  expect(orderWarship(w, b, 10)).toBe('建造費不足')
+  b.occupations!.employed[forces] = 0
+  expect(orderWarship(w, b, 10)).toBe('人員不足')
+  expect(b.stock).toEqual(stock)
+  b.occupations!.employed[forces] = 1000
+  budget.reserves = 1e10
+  const warrant = b.plant!.warrant!
+  warrant.arms = budget.reserves
+  expect(orderWarship(w, b, 10)).toBe('建造費不足')
+  warrant.arms = 0
+  for (const port of Object.values(w.bases))
+    if (port.ownerId === b.ownerId) port.stock.metal = 0.2 * port.reserves.metal
+  expect(orderWarship(w, b, 10)).toBe('物資不足')
+  expect(b.dockParts).toEqual(parts)
+}, 60000)
+
+it('船台と初月を前払いし、決算・保存をまたいで維持、予備役化、退役する', () => {
+  const { w, b, f, budget } = fixture()
+  expect(orderWarship(w, b, 10)).toBe('発注済み')
+  const first = f.fleet!.bill
+  expect(first).toBeGreaterThan(0)
+  expect(budget.reserves).toBe(1e10 - first)
+  expect(b.buildUntil).toBe(f.fleet!.hulls[0].ready)
+  expect(orderWarship(w, b, 10)).toBe('船台不足')
+  for (let i = 0; i < 30; i++) step(w)
+  expect(f.budget!.fleetSpending).toBeCloseTo((first * YEAR) / 30)
+  expect(f.fleet!.bill).toBe(0)
+  const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(saved)
+  const owner = saved.factions[f.id]
+  expect(owner.fleet).toEqual(f.fleet)
+  const fleet = owner.fleet!
+  const h = fleet.hulls[0]
+  saved.bases[b.id].occupations!.employed[forces] = 1000
+  owner.budget!.reserves = 1e10
+  saved.day = h.ready
+  maintainFleet(saved, owner)
+  expect(h.state).toBe('現役')
+  expect(fleet.bill).toBe(0)
+  saved.day += 30
+  maintainFleet(saved, owner)
+  const paid = fleet.bill
+  expect(paid).toBeGreaterThan(0)
+  maintainFleet(saved, owner)
+  expect(fleet.bill).toBe(paid)
+  owner.budget!.reserves = 0
+  const advance = () => {
+    saved.day += 30
+    maintainFleet(saved, owner)
+  }
+  advance()
+  expect(h.state).toBe('稼働制限')
+  advance()
+  expect(h.state).toBe('予備役')
+  expect(fleet.hulls).toHaveLength(1)
+  advance()
+  advance()
+  advance()
+  expect(fleet.hulls).toHaveLength(0)
+  expect(fleet.retired).toBe(1)
+}, 60000)
