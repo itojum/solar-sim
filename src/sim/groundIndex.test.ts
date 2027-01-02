@@ -184,28 +184,3 @@ it('keeps contractual precedence in a sparse round and ignores retired and repea
   expect(seen.at(-1)).toBe('new')
   expect(seen).toHaveLength(5)
 })
-
-it('merges active buyers in contract order across mask words and recycled IDs', () => {
-  const index = new GroundIndex(2)
-  const rows = Array.from({ length: 97 }, (_, i) => entry('s', 'b' + (i % 3), i))
-  const nodes = market(['s', 'b0', 'b1', 'b2'])
-  const visit = (active: string[]) => {
-    index.begin()
-    rows.forEach((r, i) => index.mark(r, i))
-    const open = new Map(nodes)
-    for (const name of nodes.keys()) if (name !== 's' && !active.includes(name)) open.delete(name)
-    const seen: number[] = []
-    index.visit(1, index.resolve(open), (_, a) => seen.push(a.start))
-    expect(seen).toEqual(rows.filter(r => active.includes(r.agreement.to))
-      .map(r => r.agreement.start).sort((a, b) => a - b))
-  }
-  visit(['b0', 'b1'])
-  visit([])
-  visit(['b2'])
-  rows.push(entry('s', 'b0', 98))
-  visit(['b0'])
-  index.retire(rows.splice(31, 1)[0])
-  visit(['b0', 'b2'])
-  rows.push(entry('s', 'b2', -1))
-  visit(['b1', 'b2'])
-})

@@ -196,16 +196,20 @@ test('detail intervals accumulate across regions, include skipped markets as zer
 
 test('ground contract counters follow the chosen index including skipped entries', () => {
   for (const list of ['bucket.ids', 'candidates']) {
+    const floor = list === 'bucket.ids'
+      ? 'function pricedOut(ask: number, bid: number, baseFreight: number) {} pricedOut(3, 3, 1); pricedOut(1, 3, 1);'
+      : 'function deliveredFloor(ask: number, baseFreight: number) {} deliveredFloor(1, 1); deliveredFloor(-1, 1);'
     const code = benchPlugin(false, true).transform(
-      'for (const id of ' + list + ') { if (!id) continue; break }',
+      floor + 'for (const id of ' + list + ') { if (!id) continue; break }',
       '/src/sim/groundIndex.ts',
     )
     const counts = scanCounts()
     const rows = [0, 1, 2]
-    new Function('globalThis', 'bucket', 'candidates', code)(
+    new Function('globalThis', 'bucket', 'candidates', code.replaceAll(': number', ''))(
       { __benchScans: counts }, { ids: rows }, rows,
     )
     assert.equal(counts.groundRoutes, 2)
+    assert.equal(counts.groundFloors, 1)
   }
 })
 
