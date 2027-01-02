@@ -147,3 +147,28 @@ it('全面禁輸でも無償の緊急給水便が出航し、禁輸品は通さ�
   expect(dest.stock.water).toBeGreaterThan(0)
   expect(dest.stock.metal).toBe(0)
 }, 60000)
+
+it('地域帰属を加盟・再審査の間で共有して、外交審査を通った欧州候補国を加盟させる', () => {
+  const { w, eu, ids } = fixture()
+  w.unionLedger!.unions = [eu]
+  const applicant = w.factions.f4
+  applicant.countryId = 'tr'
+  applicant.budget!.reserves = applicant.budget!.spending + 1000
+  applicant.values.control = 45
+  applicant.values.welfare = 65
+  applicant.values.trade = 70
+  applicant.bilateral = {}
+  for (const m of ids) {
+    applicant.bilateral[m] = 100
+    w.relations[relationKey(m, applicant.id)] = 90
+  }
+  let visits = 0
+  w.day = START_DAY + 360
+  reviewUnionPolitics(w, () => {
+    visits++
+    return 90
+  })
+  expect(visits).toBe(5)
+  expect(electorate(w.unionLedger!.unions[0], w.day)).toContain(applicant.id)
+  expect(w.unionLedger!.politics!.recent[0].votes).toHaveLength(4)
+})

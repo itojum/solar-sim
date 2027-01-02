@@ -299,7 +299,7 @@ function apply(
       ) / members.length
     return (
       support + f.values.trade * 0.2 - f.values.autonomy * 0.15 >=
-      (u.sharedRegion === '地球' ? 0 : 35)
+      (u.clauses.some((c) => c.required && c.name === '停戦協議') ? 0 : 35)
     )
   })
   if (!prospective.length) return false
@@ -444,8 +444,19 @@ function council(
   )
     return false
   const region = u.sharedRegion === '地球' ? 'earth' : u.sharedRegion
+  // Membership bids and post-withdrawal checks share the same snapshot.
+  const ties = new Map<string, number>()
   const attachment =
-    region && belonging ? (id: string) => belonging(id, region) : undefined
+    region && belonging
+      ? (id: string) => {
+          let value = ties.get(id)
+          if (value === undefined) {
+            value = belonging(id, region)
+            ties.set(id, value)
+          }
+          return value
+        }
+      : undefined
   const cap = (ids: readonly string[]) =>
     integrationCap(ids, distance, attachment)
   const state: Review = (book.reviews[u.id] ??= {
@@ -457,7 +468,7 @@ function council(
     cap: 1,
   })
   const score = (ids: readonly string[]) =>
-    assess(w, u, ids, stats.pop, belonging)
+    assess(w, u, ids, stats.pop, attachment)
   const result = score(members)
   state.support = result.support
   state.cohesion = result.cohesion

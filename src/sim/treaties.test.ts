@@ -206,3 +206,17 @@ it('limits diplomatic restraint to substantial reciprocal deliveries', () => {
   review()
   expect(w.treaties![key].restraint).toBe(0)
 })
+
+it('12期の取引実績と純益から関係が中立の二国も協定を結び、24期継続後に自由貿易へ進む', () => {
+  const { w, a, b, key, review } = fixture()
+  w.unionLedger = { unions: [], protected: {} }
+  w.relations[key] = 0
+  review()
+  expect(regime(w, a.id, b.id)).toBe('優遇貿易協定')
+  review(7)
+  expect(regime(w, a.id, b.id)).toBe('優遇貿易協定')
+  review()
+  expect(regime(w, a.id, b.id)).toBe('自由貿易協定')
+  w.relations[key] = -50
+  expect(tariff(w, a.id, b.id, 15)).toBe(Infinity)
+}, 60000)
