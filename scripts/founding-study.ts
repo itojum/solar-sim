@@ -1,4 +1,4 @@
-import { step } from '../src/sim/index'
+import { createWorld, step } from '../src/sim/index'
 import { START_DAY } from '../src/sim/core'
 import { availableCash } from '../src/sim/branchCash'
 import {
@@ -58,10 +58,12 @@ function obstacle(w: World, b: Base, name: string, minimum: number, scale: numbe
   return '拠点で年1社の順番待ち'
 }
 
-export function audit(save: Save, days: number) {
-  const w = save.world
-  layOutWorld(w)
-  upgradeResearchSave(w, save.version)
+export function audit(source: Save | number, days: number) {
+  const w = typeof source === 'number' ? createWorld(source) : source.world
+  if (typeof source !== 'number') {
+    layOutWorld(w)
+    upgradeResearchSave(w, source.version)
+  }
   const known = new Set(Object.keys(w.companies ?? {}))
   // First annual review at which a facility met each condition.
   const large = new Map<string, number>()
@@ -139,5 +141,22 @@ export function audit(save: Save, days: number) {
       }
     }
   }
-  return { seed: w.seed, year: (w.day - START_DAY) / 365.25, totals, found }
+  // How today's largest companies started, and how much they bought since.
+  const ranked = Object.values(w.companies ?? {})
+    .filter((c) => !c.closed && c.reports?.flows.length)
+    .sort((a, b) => b.reports!.flows.at(-1)![0] - a.reports!.flows.at(-1)![0])
+  const stake = (id: string, r: { base: string; name: string }) =>
+    w.bases[r.base]?.plots?.[r.name]?.lots.find((l) => l.owner === id)?.units ?? 0
+  const top = ranked.slice(0, 10).map((c) => ({
+    id: c.id,
+    specialty: c.specialty,
+    founded: Math.round(((c.founded ?? 0) - START_DAY) / 365.25),
+    split: !!c.parentCompany,
+    rankAtFounding: found.find((r) => r.id === c.id)?.rankSales,
+    workers: Math.round(c.reports!.workers),
+    purchases: c.purchases,
+    branches: c.branches.length,
+    home: stake(c.id, { base: c.home, name: c.specialty }),
+  }))
+  return { top, seed: w.seed, year: (w.day - START_DAY) / 365.25, totals, found }
 }

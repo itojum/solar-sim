@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib'
 
 const [path, days = '3600'] = process.argv.slice(2)
 if (!path || !Number.isSafeInteger(+days) || +days <= 0)
-  throw Error('保存ファイル [日数]')
+  throw Error('保存ファイルまたは新規世界のシード [日数]')
 const { output } = await build({
   configFile: false,
   logLevel: 'error',
@@ -15,4 +15,5 @@ const { output } = await build({
 const { audit } = await import(
   'data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64')
 )
-console.log(JSON.stringify(audit(JSON.parse(gunzipSync(readFileSync(path))), +days)))
+const source = /^\d+$/.test(path) ? +path : JSON.parse(gunzipSync(readFileSync(path)))
+console.log(JSON.stringify(audit(source, +days)))
