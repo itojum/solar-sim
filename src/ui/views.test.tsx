@@ -31,7 +31,6 @@ it('renders Japanese resource, weather, faction and fleet panels for a new Earth
         mode="base"
         setTab={noop}
         setFid={noop}
-        intervene={noop}
         clearShip={noop}
         inspectShip={noop}
       />,
@@ -200,6 +199,7 @@ it('keeps settlement identity across pages and scopes histories to the actual pa
     expect(html).not.toContain('調査記録1')
   }
   expect(render(visit(focused, { page: '資源' }))).toContain('残り日数')
-  expect(render(visit(country, { page: '財政' }))).toContain('歳入の構成比')
-  expect(render(visit(country, { page: '財政' }))).toContain('歳出の構成比')
+  const finance = render(visit(country, { page: '財政' }))
+  expect(finance).toContain('最初の30日分')
+  expect(finance).not.toContain('budgetTrack')
 })

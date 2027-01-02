@@ -1,7 +1,19 @@
 import { appendSnapshot, currentRegion, cursor } from './worker/live'
 import { isDetail, start, visit, switchView, type Place } from './ui/navigation'
 import { initialPolicy } from './ui/policy'
-import { useState, useEffect, useRef, lazy, Suspense } from 'react'
+import { Outliner } from './ui/Outliner'
+import {
+  lenses,
+  legend,
+  includesEvent,
+  observe,
+  delta,
+  type Lens,
+} from './ui/lenses'
+import { headcount } from './ui/credits'
+import type { Overview } from './worker/overview'
+import './ui/observer.css'
+import { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react'
 import {
   Play,
   Pause,
@@ -17,7 +29,6 @@ import {
   Sparkles,
   CalendarDays,
   Check,
-  ChevronsRight,
 } from 'lucide-react'
 import type { HistoryEvent, World } from './sim/types'
 import type {
@@ -40,7 +51,10 @@ import './ui/dashboard.css'
 const Analysis = lazy(() => import('./ui/Analysis'))
 const engineName = new URLSearchParams(location.search).get('engine')
 const worker = new Worker(new URL('./worker/boot.ts', import.meta.url), {
-  name: engineName === 'zig' || engineName === 'zig-live' ? engineName : 'ts-monthly',
+  name:
+    engineName === 'zig' || engineName === 'zig-live'
+      ? engineName
+      : 'ts-monthly',
   type: 'module',
 })
 const send = (r: Request) => worker.postMessage(r)
@@ -64,6 +78,20 @@ const titles = {
 }
 type Dialog = keyof typeof titles
 function App() {
+  const [lens, setLens] = useState<Lens>('政治')
+  const [info, setInfo] = useState<Overview>()
+  const [hidden, changeHidden] = useState<HistoryEvent['kind'][]>(() => {
+    try {
+      const value = JSON.parse(
+        localStorage.getItem('solarHiddenEvents') ?? '[]',
+      )
+      return Array.isArray(value) ? value : []
+    } catch {
+      return []
+    }
+  })
+  const [watch, setWatch] = useState(true)
+  const [pins, setPins] = useState<string[]>([])
   const [world, setWorld] = useState<World>(),
     [renderDay, setRenderDay] = useState(0),
     [speed, setSpeed] = useState(0),
@@ -91,7 +119,7 @@ function App() {
     }),
     [menu, toggle] = useState(false)
   const [collapsed, collapse] = useState(false),
-    [filter, filterBy] = useState(0),
+    [filter, filterBy] = useState(1),
     [notice, notify] = useState('')
   const selectedOnMap = useRef<Partial<Place> | null>(null)
   const liveDay = useRef(0)
@@ -105,9 +133,22 @@ function App() {
   useEffect(() => {
     const receivePaths = pathReceiver()
     worker.onmessage = ({ data: r }: MessageEvent<Response>) => {
+      if (r.type === 'export') {
+        if (!r.file) {
+          toast('書き出しに失敗しました')
+          return
+        }
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(r.file)
+        link.download = 'solar-sim-' + date(r.day) + '.json'
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+        return
+      }
       if (r.type === 'clock') return setRenderDay(r.renderDay)
       if (r.type === 'frame') {
         setRenderDay(r.renderDay)
+        setInfo(r.overview)
         const w = {
           ...r.world,
           ships: receivePaths(r.world.ships, r.paths, r.reset),
@@ -116,6 +157,8 @@ function App() {
         if (r.reset) {
           selectedOnMap.current = null
           navigate(start)
+          setPins([])
+          setWatch(true)
         }
         setWorld((prev) => ({
           ...w,
@@ -222,7 +265,12 @@ function App() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return
+      if (
+        e.isComposing ||
+        e.defaultPrevented ||
+        document.getElementById('actions')?.matches(':popover-open')
+      )
+        return
       if (e.key === 'Escape') {
         if (e.repeat || document.querySelector('.pickList')) return
         if (dialog) close()
@@ -231,6 +279,7 @@ function App() {
           selectedOnMap.current = null
           setMode('system')
           setFocused(false)
+          setWatch(true)
           setBody('')
           setBase('')
           setShip('')
@@ -261,7 +310,19 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  if (!world)
+  const data = useMemo(
+    () => world && observe(world, info, lens),
+    [world, info, lens],
+  )
+  const feed = useMemo(
+    () =>
+      world?.chronicle.filter(
+        (e) =>
+          !hidden.includes(e.kind) && (filter !== -1 || includesEvent(lens, e)),
+      ) ?? [],
+    [world?.chronicle, lens, hidden, filter],
+  )
+  if (!world || !data)
     return <div className="loading">{notice || '太陽系を構築中…'}</div>
   const w = world,
     base =
@@ -269,6 +330,7 @@ function App() {
         ? w.bases[baseId]
         : Object.values(w.bases).find((b) => b.bodyId === body)
   function openBase(id: string) {
+    setWatch(false)
     if (!w.bases[id]) return
     selectedOnMap.current = {
       section: '拠点別統計',
@@ -285,6 +347,7 @@ function App() {
     if (dialog) close()
   }
   function openShip(id: string) {
+    setWatch(false)
     if (!w.ships[id]) {
       close()
       toast('艦隊の任務はすでに終了しました')
@@ -301,6 +364,7 @@ function App() {
     if (dialog) close()
   }
   function choose(id: string, zoom: boolean) {
+    setWatch(false)
     if (w.ships[id]) {
       openShip(id)
       return
@@ -321,9 +385,31 @@ function App() {
       s = e.actors.find((id) => w.ships[id])
     if (s) openShip(s)
     else if (a) openBase(a)
-    else choose(e.bodyId ?? 'earth', true)
+    else {
+      const nation = e.actors.find(
+        (id) => w.factions[id] && !w.factions[id].mergedInto,
+      )
+      const capital = nation && w.bases[w.factions[nation].capitalId]
+      choose(e.bodyId ?? (capital ? capital.bodyId : 'earth'), true)
+      if (nation) {
+        setTab(2)
+        setFid(nation)
+        selectedOnMap.current = { section: '国別統計', nation }
+      }
+    }
   }
   const controls = { w, body, base, shipId, mode, choose, focus, focused }
+  function switchLens(l: Lens) {
+    selectedOnMap.current = null
+    setLens(l)
+    setWatch(true)
+    setMode('system')
+    setFocused(false)
+    setShip('')
+    filterBy(-1)
+    collapse(false)
+    toggle(false)
+  }
   const timeline = (
     <div className="timeline">
       <div className="date">
@@ -359,26 +445,27 @@ function App() {
             aria-label={'速度' + i + '、' + pace(i)}
             className={i === preset ? 'active' : ''}
             onClick={() => rate(i)}
-            title={'速度' + i + '（' + i + 'キー）: ' + pace(i)}
+            title={'速度' + i + '（' + i + 'キー）'}
           >
             {i}
             <small>{paces[i]}</small>
           </button>
         ))}
       </div>
-      <span className="status" data-running={!!speed} role="status">
-        {speed ? (
-          <>
-            <ChevronsRight size={17} />
-            進行中
-          </>
-        ) : (
-          <>
-            <Pause size={13} fill="currentColor" />
-            停止中
-          </>
-        )}
-      </span>
+      {!dialog && (
+        <div className="worldPulse">
+          <span title="太陽系の居住人口">{headcount(data.total)}</span>
+          {data.growth != null && (
+            <span title="実質GDP・12決算前比">GDP {delta(data.growth)}</span>
+          )}
+          {!!w.wars.length && <span>戦争 {w.wars.length}</span>}
+          {!!data.alerts.length && (
+            <button onClick={() => switchLens('危機')}>
+              異常 {data.alerts.length}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
   const detail = isDetail(navigation.current)
@@ -412,14 +499,28 @@ function App() {
             <ChartNoAxesCombined />
             統計
           </button>
-          <button title="保存・読込" onClick={() => open('archive')}>
-            <Save />
-            <span>保存</span>
-          </button>
-          <button title="設定" onClick={() => open('settings')}>
+          <button popoverTarget="actions" title="保存・設定・介入">
             <Settings />
-            <span>設定</span>
+            メニュー
           </button>
+          <div
+            id="actions"
+            popover="auto"
+            onClick={(e) => e.currentTarget.hidePopover()}
+          >
+            <button onClick={() => open('archive')}>
+              <Save />
+              保存・読込
+            </button>
+            <button onClick={() => open('settings')}>
+              <Settings />
+              設定
+            </button>
+            <button onClick={() => open('intervention')}>
+              <Sparkles />
+              介入する
+            </button>
+          </div>
         </nav>
       </header>
       <Freeze when={covered}>
@@ -430,6 +531,7 @@ function App() {
             paused={!speed || covered}
             setMode={(m) => {
               setMode(m)
+              setWatch(m === 'system' && !shipId)
               if (m !== 'system') setFocused(false)
               toggle(false)
               if (m === 'planet' || m === 'base') setShip('')
@@ -442,9 +544,26 @@ function App() {
               )
               setFid('')
             }}
+            overlay={{ colors: data.colors, trade: lens === '貿易・航路' }}
             layers={layers}
             toggle={() => toggle(!menu)}
           />
+          {mode === 'system' && (
+            <div className="lensDock glass">
+              {lenses.map((l) => (
+                <button
+                  key={l}
+                  aria-pressed={lens === l}
+                  onClick={() => switchLens(l)}
+                >
+                  {l}
+                </button>
+              ))}
+              <small data-scale={lens !== '政治' && lens !== '危機'}>
+                {legend[lens]}
+              </small>
+            </div>
+          )}
           {menu && (
             <div className="menu glass layers">
               {(Object.keys(labels) as (keyof Layers)[]).map((k) => (
@@ -460,57 +579,90 @@ function App() {
           )}
           {notice && <div className="notice glass">{notice}</div>}
         </div>
-        <Detail
-          renderDay={renderDay}
-          {...controls}
-          choose={(id, open) => choose(id, open && (!focused || id === body))}
-          tab={tab}
-          clearShip={() => {
-            setShip('')
-            setMode('system')
-          }}
-          inspectShip={() => setMode('fleet')}
-          setTab={(t) => {
-            setTab(t)
-            if (t !== 3 && shipId) {
-              setShip('')
-              setMode('system')
+        {watch ? (
+          <Outliner
+            key={lens}
+            w={w}
+            data={data}
+            lens={lens}
+            pins={pins}
+            body={body}
+            pin={(id) =>
+              setPins((p) =>
+                p.includes(id) ? p.filter((x) => x !== id) : [...p, id],
+              )
             }
-          }}
-          fid={fid}
-          setFid={(id) => {
-            selectedOnMap.current = id
-              ? { section: '国別統計', nation: id }
-              : null
-            setFid(id)
-          }}
-          openBase={openBase}
-          openShip={openShip}
-          showAccounts={() =>
-            open('analysis', { section: '天体統計', page: '経済', body })
-          }
-          showBaseStats={(base) =>
-            open('analysis', { section: '拠点別統計', body, base })
-          }
-          showStats={() =>
-            open('analysis', { section: '天体統計', body, page: '人口' })
-          }
-          showBodyOverview={() =>
-            open('analysis', { section: '天体統計', body })
-          }
-          showNationalOverview={(nation) =>
-            open('analysis', { section: '国別統計', nation, body })
-          }
-          compare={(id) => {
-            open('analysis', {
-              section: '天体統計',
-              body,
-              page: '衛星比較',
-              parent: id,
-            })
-          }}
-          intervene={() => open('intervention')}
-        />
+            showBody={(id) => choose(id, false)}
+            inspect={(r) => {
+              if (r.type === 'ship') openShip(r.id)
+              else if (r.type === 'body') choose(r.id, false)
+              else if (r.type === 'base') openBase(r.id)
+              else
+                open('analysis', {
+                  section: '国別統計',
+                  nation: r.id,
+                  page:
+                    lens === '経済'
+                      ? '経済'
+                      : lens === '貿易・航路'
+                        ? '貿易・関税'
+                        : '基本情報',
+                })
+            }}
+          />
+        ) : (
+          <div className="inspector">
+            <button className="backWatch" onClick={() => switchLens(lens)}>
+              ← {lens}の一覧
+            </button>
+            <Detail
+              renderDay={renderDay}
+              {...controls}
+              choose={(id, open) =>
+                choose(id, open && (!focused || id === body))
+              }
+              tab={tab}
+              clearShip={() => {
+                setShip('')
+                setMode('system')
+              }}
+              inspectShip={() => setMode('fleet')}
+              setTab={(t) => {
+                setTab(t)
+                if (t !== 3 && shipId) {
+                  setShip('')
+                  setMode('system')
+                }
+              }}
+              fid={fid}
+              setFid={(id) => {
+                selectedOnMap.current = id
+                  ? { section: '国別統計', nation: id }
+                  : null
+                setFid(id)
+              }}
+              openBase={openBase}
+              openShip={openShip}
+              showBaseStats={(base) =>
+                open('analysis', { section: '拠点別統計', body, base })
+              }
+              showStats={() =>
+                open('analysis', { section: '天体統計', body, page: '人口' })
+              }
+              showNationalOverview={(nation) =>
+                open('analysis', { section: '国別統計', nation, body })
+              }
+              compare={(id) => {
+                open('analysis', {
+                  section: '天体統計',
+                  body,
+                  page: '衛星比較',
+                  parent: id,
+                })
+              }}
+            />
+          </div>
+        )}
         <section className="log">
           <div className="logBar">
             <button className="logTitle" onClick={() => collapse(!collapsed)}>
@@ -520,20 +672,15 @@ function App() {
                 style={{ transform: collapsed ? 'rotate(180deg)' : '' }}
               />
             </button>
-            <div className="logFilters">
-              {['すべて', '重要', '介入', '危機'].map((k, i) => (
-                <button
-                  key={k}
-                  className={filter === i ? 'active' : ''}
-                  onClick={() => {
-                    filterBy(i)
-                    collapse(false)
-                  }}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
+            <button
+              className="feedMode"
+              onClick={() =>
+                filterBy(filter === 1 ? -1 : filter === -1 ? 0 : 1)
+              }
+              title="重要・レンズ・すべてを順に切り替える"
+            >
+              {filter === 1 ? '重要' : filter === 0 ? 'すべて' : lens} ↻
+            </button>
             <button
               title="年表を開く"
               onClick={() => open('analysis', { section: '歴史' })}
@@ -545,9 +692,9 @@ function App() {
           {!collapsed && (
             <div className="events" key={filter}>
               <RecentChronicle
-                entries={w.chronicle}
+                entries={feed}
                 jump={jump}
-                kind={['', 'important', 'intervention', 'crisis'][filter]}
+                kind={filter === 1 ? 'important' : ''}
               />
             </div>
           )}
@@ -596,12 +743,7 @@ function App() {
               {dialog === 'analysis' ? (
                 <>
                   {timeline}
-                  <small
-                    className="dashboardStamp"
-                    title="表示データは自動更新されます"
-                  >
-                    {snap ? '表示 ' + date(snap.world.day) : '読込中'}
-                  </small>
+                  {!snap && <small>読込中</small>}
                 </>
               ) : (
                 <small className="simulationState">
@@ -639,7 +781,20 @@ function App() {
               </Suspense>
             )}
             {dialog === 'settings' && (
-              <Options policy={policy} update={setPolicy} />
+              <Options
+                policy={policy}
+                update={setPolicy}
+                hidden={hidden}
+                changeHidden={(items) => {
+                  changeHidden(items)
+                  try {
+                    localStorage.setItem(
+                      'solarHiddenEvents',
+                      JSON.stringify(items),
+                    )
+                  } catch {}
+                }}
+              />
             )}
             {dialog === 'intervention' && (
               <Intervention
@@ -658,6 +813,10 @@ function App() {
               <Archive
                 w={w}
                 slots={slots}
+                download={() => {
+                  send({ type: 'export' })
+                  close()
+                }}
                 save={(slot) => {
                   send({ type: 'save', slot })
                   close()
@@ -678,7 +837,7 @@ function App() {
                   setFocused(false)
                   choose('earth', false)
                   setMode('system')
-                  filterBy(0)
+                  filterBy(1)
                 }}
               />
             )}

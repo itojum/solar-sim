@@ -1,3 +1,5 @@
+import { GdpValue } from './Breakdown'
+import { delta } from './lenses'
 import { countryLimit } from './countryLimit'
 import { GdpGap } from './GdpGap'
 import { Origins } from './Origins'
@@ -1876,7 +1878,17 @@ export function Accounts({
             <div className="acctKPIs acctHeadline">
               {(
                 [
-                  ['名目GDP', money(a?.gdp), 'Cr / 年'],
+                  [
+                    '名目GDP',
+                    a ? (
+                      <GdpValue a={a} rate={rate} bases={active.bases}>
+                        {money(a.gdp)}
+                      </GdpValue>
+                    ) : (
+                      money(undefined)
+                    ),
+                    'Cr / 年',
+                  ],
                   ['実質GDP', money(a?.real), 'Cr / 年'],
                   [
                     '1人当たり名目GDP',
@@ -1894,18 +1906,30 @@ export function Accounts({
                   <span>{title}</span>
                   <b>
                     {value} <small>{unit}</small>
+                    {title === '名目GDP' && series.nominalGrowth != null && (
+                      <small
+                        title="名目成長率・前年比"
+                        className="trend"
+                        data-down={series.nominalGrowth < 0}
+                      >
+                        {' '}
+                        {delta(100 * series.nominalGrowth)}
+                      </small>
+                    )}
+                    {title === '実質GDP' &&
+                      series.growth != null &&
+                      series.growth >= 0 && (
+                        <small className="trend" data-down={false}>
+                          {' '}
+                          {delta(100 * series.growth)}
+                        </small>
+                      )}
                   </b>
                 </div>
               ))}
             </div>
             <div className="acctKPIs acctMinor">
               {[
-                [
-                  '名目成長率・前年比',
-                  series.nominalGrowth == null
-                    ? '未集計'
-                    : percent(series.nominalGrowth),
-                ],
                 ['消費者物価指数（CPI）', fmt(series.cpi ?? undefined)],
                 ['GDPデフレーター', fmt(series.deflator)],
                 [

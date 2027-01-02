@@ -1,16 +1,16 @@
+import { Breakdown } from './Breakdown'
 import { orbitResidents } from '../sim/bodyStats'
 import { orbitStatus } from './orbitStatus'
 import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { publicLevel } from '../sim/basicCatalog'
-import { asteroids } from '../data/asteroids'
 import { Movement, Biography } from './Observation'
 import { creditAmount } from './credits'
 import { factoryDelay } from '../sim/industrialPolicy'
 import { factorySlots, landUsed, enterprises } from '../sim/factories'
 import { Combo } from './Combo'
 import { Technology, TechPage, FacilityCost } from './Costs'
-import { ChartNoAxesCombined, LayoutDashboard } from 'lucide-react'
+import { LayoutDashboard } from 'lucide-react'
 import {
   canExport,
   canGrow,
@@ -20,7 +20,6 @@ import {
   ageYears,
 } from '../sim/stability'
 import { expired, foodOutlook, larder, localShelfLife } from '../sim/spoilage'
-import { Environment } from './Environment'
 import { environments } from '../data/environments'
 import { moons, parentOf } from '../data/moons'
 import { Satellites, thumbnail } from './Satellites'
@@ -35,7 +34,6 @@ import {
   Building2,
   Boxes,
   ChevronRight,
-  Sparkles,
   CloudSun,
   Orbit,
   MapPin,
@@ -63,10 +61,8 @@ type Props = {
   shipId: string
   mode: Mode
   renderDay?: number
-  showAccounts?: () => void
   showBaseStats?: (id: string) => void
   showStats?: () => void
-  showBodyOverview?: () => void
   showNationalOverview?: (nation: string) => void
   compare?: (parent: string) => void
   focus?: (active: boolean) => void
@@ -78,7 +74,6 @@ type Props = {
   choose: (id: string, open: boolean) => void
   openBase: (id: string) => void
   openShip: (id: string) => void
-  intervene: () => void
   clearShip: () => void
   inspectShip: () => void
 }
@@ -86,7 +81,10 @@ function Treasury({ w, id }: { w: World; id: string }) {
   const { bases, available, cargo } = nationalLedger(w, id)
   return (
     <>
-      <h3>
+      <h3
+        title="封鎖中・輸出不可の植民地と船内を除く全国の備蓄。通常の出航費は出発天体の自国備蓄から支出します。"
+        tabIndex={0}
+      >
         <Boxes />
         国家備蓄<span>全{bases.length}拠点</span>
       </h3>
@@ -96,9 +94,6 @@ function Treasury({ w, id }: { w: World; id: string }) {
         )}
         ledger={{ available, cargo }}
       />
-      <small>
-        封鎖中・輸出不可の植民地と船内を除く全国の備蓄。通常の出航費は出発天体の自国備蓄から支出します。
-      </small>
     </>
   )
 }
@@ -123,7 +118,7 @@ export function LocalStock({
   const items = local.filter((b) => b.ownerId === owner)
   return (
     <>
-      <h3>
+      <h3 title="選択国の天体内の備蓄。船内の物資を除く" tabIndex={0}>
         <Boxes />
         {names[body]}の備蓄<span>{items.length} 拠点の合計</span>
       </h3>
@@ -144,10 +139,7 @@ export function LocalStock({
         ))}
       </Combo>
       <Stock items={items} />
-      <small>
-        この天体にある選択国の備蓄。船内の物資を除く
-        {items.some((b) => b.blockade) ? '（封鎖中の在庫を含む）' : ''}
-      </small>
+      {items.some((b) => b.blockade) && <small>封鎖中の在庫を含む</small>}
     </>
   )
 }
@@ -225,15 +217,15 @@ function FoodLife({ items }: { items: Base[] }) {
   }
   if (!(stock > 0)) return null
   return (
-    <small>
-      <span data-term="食料の期限" tabIndex={0}>
-        食料の期限
-      </span>
-      ： 約{Math.round(days)}日で使い切るか腐敗（
-      {Math.round((100 * lost) / stock)}%が腐敗）。現在は1日に{' '}
-      {creditAmount(rot)} が腐敗。腐らない加工食品は {creditAmount(kept)}
-      {use > 0 && `（約${Math.round(kept / use)}日分）`}
-    </small>
+    <div className="foodLife" tabIndex={0}>
+      食料の期限
+      <small role="tooltip">
+        約{Math.round(days)}日で使い切るか腐敗（
+        {Math.round((100 * lost) / stock)}%が腐敗）。現在は1日に{' '}
+        {creditAmount(rot)} が腐敗。腐らない加工食品は {creditAmount(kept)}
+        {use > 0 && `（約${Math.round(kept / use)}日分）`}
+      </small>
+    </div>
   )
 }
 function Stock({
@@ -249,11 +241,10 @@ function Stock({
         const Icon = goods[r],
           sum =
             ledger?.available[r] ?? items.reduce((s, b) => s + b.stock[r], 0),
-          limit =
-            items.reduce(
-              (s, b) => s + (ledger && b.blockade ? 0 : b.reserves[r]),
-              0,
-            ) || 1,
+          limit = items.reduce(
+            (s, b) => s + (ledger && b.blockade ? 0 : b.reserves[r]),
+            0,
+          ),
           balance = items.reduce(
             (s, b) =>
               s +
@@ -261,6 +252,13 @@ function Stock({
               (r === 'energy' ? b.energyDelta : r === 'food' ? b.foodDelta : 0),
             0,
           )
+        if (
+          !sum &&
+          !balance &&
+          !ledger?.cargo[r] &&
+          !items.some((b) => b.reserves[r])
+        )
+          return null
         return (
           <div
             className="stockrow"
@@ -268,7 +266,7 @@ function Stock({
             title={
               resourceNames[r] +
               '　備蓄率 ' +
-              Math.round((sum / limit) * 100) +
+              (limit ? Math.round((sum / limit) * 100) : '―') +
               '% ／ 日次収支 ' +
               (balance > 0 ? '+' : '') +
               creditAmount(balance) +
@@ -282,12 +280,50 @@ function Stock({
             <div className="meter">
               <i
                 style={{
-                  width: Math.min(100, (sum / limit) * 100) + '%',
+                  width: (limit ? Math.min(100, (sum / limit) * 100) : 0) + '%',
                   backgroundColor: colors[r],
                 }}
               />
             </div>
-            <strong>{creditAmount(sum)}</strong>
+            <Breakdown
+              label={resourceNames[r] + 'の備蓄'}
+              rows={[
+                [
+                  '現在量',
+                  creditAmount(sum),
+                  sum.toLocaleString('ja-JP') + '（船内を除く）',
+                ],
+                [
+                  '目標量',
+                  creditAmount(limit),
+                  '拠点ごとの備蓄目標の合計。' +
+                    (limit
+                      ? '達成率 ' + ((100 * sum) / limit).toFixed(1) + '%'
+                      : ''),
+                ],
+                [
+                  '日次収支',
+                  creditAmount(balance),
+                  items
+                    .map(
+                      (b) =>
+                        b.name +
+                        ' ' +
+                        creditAmount(
+                          b.balance[r] +
+                            (r === 'energy'
+                              ? b.energyDelta
+                              : r === 'food'
+                                ? b.foodDelta
+                                : 0),
+                        ),
+                    )
+                    .join(' ／ '),
+                ],
+              ]}
+            >
+              <strong>{creditAmount(sum)}</strong>
+            </Breakdown>
           </div>
         )
       })}
@@ -468,9 +504,7 @@ export function Detail({
   focus,
   focused = false,
   renderDay = w.day,
-  showAccounts,
   showStats,
-  showBodyOverview,
   showNationalOverview,
   showBaseStats,
   compare,
@@ -481,7 +515,6 @@ export function Detail({
   choose,
   openBase,
   openShip,
-  intervene,
   clearShip,
   inspectShip,
 }: Props) {
@@ -492,11 +525,8 @@ export function Detail({
   const limit = countryLimit(w)
   const living =
     tab === 2 ? Object.values(w.factions).filter((x) => !x.mergedInto) : []
-  const directory = usePages(
-    living.sort((a, b) => (b.accounts?.gdp ?? 0) - (a.accounts?.gdp ?? 0)),
-    '国家一覧',
-    body,
-    limit,
+  const directory = living.sort(
+    (a, b) => (b.accounts?.gdp ?? 0) - (a.accounts?.gdp ?? 0),
   )
   const relations = usePages(
     tab === 2
@@ -566,12 +596,6 @@ export function Detail({
             ))}
           </Combo>
         </div>
-        <div className="asideFoot">
-          <button className="outline interveneButton" onClick={intervene}>
-            <Sparkles size={19} />
-            介入する
-          </button>
-        </div>
       </aside>
     )
   }
@@ -622,20 +646,8 @@ export function Detail({
   }
   return (
     <aside>
-      <div
-        className={'banner ' + body + (focus ? ' hasFocusControl' : '')}
-        style={{
-          backgroundImage:
-            moons[body] || asteroids[body]
-              ? 'linear-gradient(90deg,#0c1829 3%,#0c1929af 46%,transparent 90%),' +
-                thumbnail(body)
-              : 'linear-gradient(90deg,#0c1829 1%,#0c1929b5 32%,transparent 82%),url(/small/' +
-                body +
-                '.jpg)',
-        }}
-      >
+      <div className={'banner ' + body + (focus ? ' hasFocusControl' : '')}>
         {selector}
-        <div className="english">{body.toUpperCase()}</div>
         {focus && (
           <button
             className="bodyFocus"
@@ -682,55 +694,29 @@ export function Detail({
         ))}
       </div>
       <div className="tabs">
-        {['詳細', '拠点', '国家', '艦隊', '軌道'].map((s, i) => (
-          <button
-            key={s}
-            className={tab === i ? 'active' : ''}
-            onClick={() => {
-              setTopic(undefined)
-              if (i === 1 && currentBase) backToBases()
-              else setTab(i)
-              setFid('')
-            }}
-          >
-            {s}
-          </button>
-        ))}
+        {['詳細', '拠点', '国家', '艦隊'].map((s, i) =>
+          i === 3 && !Object.keys(w.ships).length && tab !== 3 ? null : (
+            <button
+              key={s}
+              className={tab === i ? 'active' : ''}
+              onClick={() => {
+                setTopic(undefined)
+                if (i === 1 && currentBase) backToBases()
+                else setTab(i)
+                setFid('')
+              }}
+            >
+              {s}
+            </button>
+          ),
+        )}
       </div>
       <div
         className={tab === 0 ? 'detailScroll overview' : 'detailScroll'}
         key={[tab, fid, body, currentBase?.id, reading].join(':')}
       >
-        {tab === 0 && showBodyOverview && (
-          <button className="openStats" onClick={showBodyOverview}>
-            <LayoutDashboard /> 天体の詳細を開く <ChevronRight />
-          </button>
-        )}
-        {tab === 0 && showAccounts && (
-          <button className="openStats" onClick={showAccounts}>
-            <ChartNoAxesCombined />
-            天体GDP{' '}
-            {w.bodyAccounts?.[body]
-              ? creditAmount(w.bodyAccounts[body].gdp * (w.usdPerCr ?? 1)) +
-                ' Cr / 年'
-              : w.accountsDay
-                ? '—'
-                : '初回決算前'}
-            <ChevronRight />
-          </button>
-        )}
-        {tab === 0 && showStats && (
-          <button className="openStats" onClick={showStats}>
-            <ChartNoAxesCombined />
-            天体統計・人口推移
-            <ChevronRight />
-          </button>
-        )}
         {tab === 0 && (
           <Satellites w={w} body={body} choose={choose} compare={compare} />
-        )}
-        {tab === 0 && uninhabited && body !== 'sun' && (
-          <Environment w={w} body={body} />
         )}
         {tab === 0 &&
           !giant &&
@@ -840,13 +826,18 @@ export function Detail({
               {body === 'sun' && <Diameter body={body} />}
               {body !== 'sun' && (
                 <>
-                  <h3>資源の産出倍率</h3>
-                  {resources.map((r, i) => (
-                    <div className="pair" key={r}>
-                      {resourceNames[r]}
-                      <b>× {bodies[body].yield[i].toFixed(2)}</b>
-                    </div>
-                  ))}
+                  {bodies[body].yield.some((v) => v.toFixed(2) !== '1.00') && (
+                    <h3>資源の産出倍率</h3>
+                  )}
+                  {resources.map(
+                    (r, i) =>
+                      bodies[body].yield[i].toFixed(2) !== '1.00' && (
+                        <div className="pair" key={r}>
+                          {resourceNames[r]}
+                          <b>× {bodies[body].yield[i].toFixed(2)}</b>
+                        </div>
+                      ),
+                  )}
                 </>
               )}
               <button className="outline" onClick={() => choose(body, true)}>
@@ -855,7 +846,6 @@ export function Detail({
               </button>
             </>
           ))}
-        {tab === 0 && !uninhabited && <Environment w={w} body={body} />}
         {currentBase && (
           <BasePage
             b={currentBase}
@@ -898,7 +888,8 @@ export function Detail({
                   )}
                   <small className="weatherRow">
                     {b.status && statusNames[b.status] + ' ・ '}
-                    {b.weather.name}　{b.weather.temp}°C
+                    {b.damage > 0.01 &&
+                      b.weather.name + ' ' + b.weather.temp + '°C'}
                     {b.visitors ? '　旅行客 ' + amount(b.visitors) + '人' : ''}
                     {b.damage > 0.01 && (
                       <em>　損傷 {Math.round(b.damage * 100)}%</em>
@@ -921,8 +912,7 @@ export function Detail({
                 <Flag />
                 国家一覧<span>名目GDPの大きい順</span>
               </h3>
-              {directory.pager}
-              {directory.rows
+              {directory
                 .map((x) => ({
                   x,
                   bases: Object.values(w.bases).filter(
@@ -1133,19 +1123,12 @@ export function Detail({
             closeUp={inspectShip}
           />
         )}
-        {tab === 4 && <Elements body={body} day={w.day} />}
-      </div>
-      <div className="asideFoot">
-        <button className="outline interveneButton" onClick={intervene}>
-          <Sparkles size={19} />
-          介入する
-        </button>
       </div>
     </aside>
   )
 }
 
-function Elements({ body, day }: { body: string; day: number }) {
+export function Elements({ body, day }: { body: string; day: number }) {
   if (body === 'sun') return <Diameter body={body} />
   const moon = parentOf(body),
     el = elementsAt(body, day)

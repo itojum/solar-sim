@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld, step } from '../sim'
 import { relationKey } from '../sim/core'
 import { products } from '../sim/products'
-import { Finance, BudgetPies } from './Finance'
+import { Finance, BudgetBreakdown } from './Finance'
 import { fiscalSnapshot } from '../sim/budget'
 import type { Sample } from '../worker/types'
 function agreement(level: number, since: number): Treaty {
@@ -53,7 +53,7 @@ it('exposes the selected country, fiscal graph, tax breakdown and import duties'
 it('draws annual government receipts and spending separately, including a safe first-month state', () => {
   const world = createWorld(19),
     f = world.factions.f0
-  const render = () => renderToStaticMarkup(<BudgetPies f={f} />)
+  const render = () => renderToStaticMarkup(<BudgetBreakdown f={f} />)
   expect(render()).toContain('最初の30日分')
   for (let i = 0; i < 30; i++) step(world)
   const html = render()
@@ -69,7 +69,9 @@ it('draws annual government receipts and spending separately, including a safe f
     '社会保障',
   ])
     expect(html).toContain(label)
-  expect(html).toContain('stroke-dasharray')
+  expect(html).toContain('budgetTrack')
+  expect(html).not.toContain('stroke-dasharray')
+  expect(html).not.toContain('>0.0%<')
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
 })
 it('separates current government accounts from their time series in credits', () => {
@@ -322,8 +324,8 @@ it('separates transfer flows in finance and shows the matching partner in diplom
   }
   w.bases.b1.damage = 0.15
   closeBudget(w)
-  const payer = renderToStaticMarkup(<BudgetPies f={lord} />)
-  const receiver = renderToStaticMarkup(<BudgetPies f={subject} />)
+  const payer = renderToStaticMarkup(<BudgetBreakdown f={lord} />)
+  const receiver = renderToStaticMarkup(<BudgetBreakdown f={subject} />)
   expect(payer).toContain('上納金収入')
   expect(payer).toContain('交付金支出')
   expect(payer).toContain('属国への投資')
@@ -346,7 +348,7 @@ it('separates annual reparations from active cumulative peace terms and infrastr
   const [payer, recipient, other] = Object.values(world.factions)
   world.usdPerCr = 5
   const pie = (f: typeof payer) =>
-    renderToStaticMarkup(<BudgetPies f={f} rate={world.usdPerCr} />)
+    renderToStaticMarkup(<BudgetBreakdown f={f} rate={world.usdPerCr} />)
   const detail = (id: string, part: 'detail' | 'statistics' = 'detail') =>
     renderToStaticMarkup(
       <Finance

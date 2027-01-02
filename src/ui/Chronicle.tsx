@@ -117,11 +117,7 @@ export function RecentChronicle({
     () => timeline(entries, kind, true).slice(0, 100),
     [entries, kind],
   )
-  return groups.length ? (
-    <BatchRows groups={groups} jump={jump} />
-  ) : (
-    <p>該当する出来事はまだありません。</p>
-  )
+  return groups.length ? <BatchRows groups={groups} jump={jump} /> : null
 }
 
 type ChronicleProps = { w: World; actor?: string; location?: string } & Jump

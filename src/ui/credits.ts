@@ -73,10 +73,10 @@ export function headcount(n: number, full = false) {
 // is different from full employment.
 export function percentPoints(value?: number | null, fixed = false) {
   if (value == null || !Number.isFinite(value)) return '―'
-  if (value > 0 && value < 0.005) return '<0.01%'
-  if (value < 0 && value > -0.005) return '>−0.01%'
+  if (value > 0 && value < 0.05) return '<0.1%'
+  if (value < 0 && value > -0.05) return '>−0.1%'
   const v = Math.abs(value)
-  const digits = v >= 100 ? 0 : v >= 1 ? 1 : 2
+  const digits = v >= 100 ? 0 : 1
   // 99.97% must not read as complete.
   const shown =
     v < 100 && v >= 99.95 ? Math.sign(value) * 99.9 : value.toFixed(digits)

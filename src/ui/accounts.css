@@ -148,7 +148,7 @@
 .markets .acctCosts td button {
   color: var(--an-active);
 }
-.analysisContent .an:has(.acctCostDetail) > .budgetPies {
+.analysisContent .an:has(.acctCostDetail) > .budgetBreakdown {
   display: none;
 }
 .acctCostDetail .an-tools > .an-action {

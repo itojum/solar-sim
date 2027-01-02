@@ -171,7 +171,7 @@ function budgetRows(b: Budget | undefined, income: boolean) {
     (income ? receipts : payments).filter(([, key]) => (b[key] ?? 0) > 0),
   )
 }
-function BudgetPie({
+function BudgetBars({
   title,
   rows,
   total,
@@ -182,89 +182,59 @@ function BudgetPie({
   total: number
   b?: Budget
 }) {
-  const [active, pick] = useState<number>()
-  const slices = []
-  let start = 0
-  for (const [label, key] of rows) {
-    const value = b?.[key] ?? 0
-    const share = total > 0 ? (value / total) * 100 : 0
-    slices.push({ key, label, value, share, start })
-    start += share
-  }
-  const selected = active == null ? undefined : slices[active]
-  return (
-    <section>
-      <h3>
-        {title}の内訳 <small>年換算・Cr</small>
-      </h3>
-      <div className="pieLayout">
-        <div className="pieChart">
-          <svg
-            role="img"
-            aria-label={title + 'の構成比'}
-            viewBox="0 0 120 120"
-            onMouseLeave={() => pick(undefined)}
-          >
-            <circle
-              cx={60}
-              cy={60}
-              r={46}
-              fill="none"
-              stroke="#23364c"
-              strokeWidth={21}
-            />
-            {slices.map(
-              (s, i) =>
-                s.share > 0 && (
-                  <circle
-                    key={s.key}
-                    cx={60}
-                    cy={60}
-                    r={46}
-                    fill="none"
-                    strokeWidth={active === i ? 25 : 21}
-                    stroke={palette[i]}
-                    pathLength={100}
-                    strokeDasharray={s.share + ' ' + (100 - s.share)}
-                    strokeDashoffset={-s.start}
-                    transform="rotate(-90 60 60)"
-                    opacity={active === undefined || active === i ? 1 : 0.4}
-                    onMouseEnter={() => pick(i)}
-                  >
-                    <title>
-                      {s.label +
-                        ' ' +
-                        precise(s.value) +
-                        ' Cr（' +
-                        s.share.toFixed(1) +
-                        '%）'}
-                    </title>
-                  </circle>
-                ),
-            )}
-          </svg>
-          <div>
-            <small>{selected?.label ?? title + '合計'}</small>
-            <strong>{b ? fmt(selected?.value ?? total) : '―'}</strong>
-          </div>
-        </div>
-        <div className="pieLegend" onMouseLeave={() => pick(undefined)}>
-          {slices.map((s, i) => (
-            <div
-              key={s.key}
-              onMouseEnter={() => pick(i)}
-              className={active === i ? 'pieActive' : ''}
-            >
-              <i style={{ background: palette[i] }} />
-              <span>{s.label}</span>
-              <b title={b ? precise(s.value) + ' Cr' : ''}>
-                {b ? fmt(s.value) : '―'}
-              </b>
-              <small>{total > 0 ? s.share.toFixed(1) + '%' : '―'}</small>
-            </div>
-          ))}
-        </div>
+  if (!b) return null
+  const items = rows
+    .map(([label, key]) => {
+      const value = b[key] ?? 0
+      return { label, key, value, share: total > 0 ? (value / total) * 100 : 0 }
+    })
+    .sort((a, b) => b.value - a.value)
+  const minor = items.filter((item) => item.share < 0.05 && item.value > 0)
+  const zero = items.filter((item) => !item.value)
+  function row({ key, label, value, share }: (typeof items)[number]) {
+    return (
+      <div className="budgetRow" key={key}>
+        <span>{label}</span>
+        <span className="budgetTrack" aria-hidden="true">
+          <i style={{ width: Math.min(100, share) + '%' }} />
+        </span>
+        <b
+          title={
+            value.toLocaleString('ja-JP', { maximumSignificantDigits: 15 }) +
+            ' Cr'
+          }
+        >
+          {fmt(value)}
+        </b>
+        <small>
+          {!total || !value
+            ? '―'
+            : share < 0.05
+              ? '0.1%未満'
+              : share.toFixed(1) + '%'}
+        </small>
       </div>
+    )
+  }
+  return (
+    <section aria-label={title + 'の構成比'}>
+      <h3>
+        {title}
+        <small>{fmt(total)}　年換算・Cr</small>
+      </h3>
+      {items.filter((item) => item.share >= 0.05).map(row)}
+      {minor.length > 0 && (
+        <details>
+          <summary>少額項目（{minor.length}件）</summary>
+          {minor.map(row)}
+        </details>
+      )}
+      {zero.length > 0 && (
+        <details>
+          <summary>0の項目を表示（{zero.length}件）</summary>
+          {zero.map(row)}
+        </details>
+      )}
     </section>
   )
 }
@@ -281,17 +251,23 @@ function displayBudget(b: Budget | undefined, rate: number) {
       scaled[k] = (b[k] ?? 0) * rate
   return scaled
 }
-export function BudgetPies({ f, rate = 1 }: { f: Faction; rate?: number }) {
+export function BudgetBreakdown({
+  f,
+  rate = 1,
+}: {
+  f: Faction
+  rate?: number
+}) {
   const b = displayBudget(f.budget, rate)
   return (
-    <div className="budgetPies" aria-label={f.name + 'の歳入・歳出'}>
-      <BudgetPie
+    <div className="budgetBreakdown" aria-label={f.name + 'の歳入・歳出'}>
+      <BudgetBars
         title="歳入"
         rows={budgetRows(b, true)}
         total={b?.revenue ?? 0}
         b={b}
       />
-      <BudgetPie
+      <BudgetBars
         title="歳出"
         rows={budgetRows(b, false)}
         total={b?.spending ?? 0}
