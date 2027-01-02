@@ -948,7 +948,14 @@ it('keeps a viable company in a group and funds its later buyback from free cash
   const { testEngine } = await import('../test/wasm')
   const { acquireBusinesses } = await import('./reorganizationWasm')
   const wasm = structuredClone(w)
-  acquireBusinesses(testEngine().world!, wasm, Object.values(wasm.companies!))
+  const { setEngine } = await import('../wasm/engine')
+  const engine = testEngine()
+  setEngine(engine)
+  try {
+    acquireBusinesses(engine.world!, wasm, Object.values(wasm.companies!))
+  } finally {
+    setEngine(undefined)
+  }
   reviewSuccession(w, live)
   expect(wasm.companies).toEqual(w.companies)
   expect(f.closed).toBeUndefined()
