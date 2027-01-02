@@ -44,3 +44,40 @@ export function stages(profile, detail = {}) {
   visit(profile.nodes[0].id, names.length)
   return counts
 }
+
+// Count end-of-day populations separately from month-end ownership rows.
+// Keep only scalars. A transfer or abandonment must be visible the next day.
+export function eraVolumes() {
+  let baseDays = 0, inhabitedDays = 0, shipDays = 0
+  let closings = 0, workplaces = 0, lots = 0, privateLots = 0
+  return {
+    afterDay(world) {
+      for (const id in world.bases) {
+        const b = world.bases[id]
+        baseDays++
+        if (!b.unmanned && b.status !== 'abandoned' && b.population >= 1)
+          inhabitedDays++
+      }
+      for (const id in world.ships) if (world.ships[id]) shipDays++
+    },
+    closing(world) {
+      closings++
+      for (const b of Object.values(world.bases)) {
+        if (b.status === 'abandoned') continue
+        for (const name in b.plots) {
+          workplaces++
+          for (const lot of b.plots[name].lots) {
+            lots++
+            if (lot.owner) privateLots++
+          }
+        }
+      }
+    },
+    take() {
+      const row = { baseDays, inhabitedDays, shipDays, closings, workplaces, lots, privateLots }
+      baseDays = inhabitedDays = shipDays = 0
+      closings = workplaces = lots = privateLots = 0
+      return row
+    },
+  }
+}
