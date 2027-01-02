@@ -16,7 +16,7 @@ import {
   release,
   type Escrow,
 } from './importFunds'
-import type { Business, Ship } from './types'
+import type { Business } from './types'
 
 it('draws actual bank cash once across desks and repays the recorded balance', () => {
   const w = coldWorld(0)
@@ -51,17 +51,15 @@ it('draws actual bank cash once across desks and repays the recorded balance', (
   expect(bank.loans).toBe(0)
 })
 
-it('waits for unfunded old cargo to settle and carries negative cash forward', () => {
+it('reserves cash for funded cargo and carries negative cash forward', () => {
   const w = coldWorld(0),
     b = w.bases.b0
   b.merchants = 50
-  w.ships.old = {
-    targetId: b.id,
-    contract: { quantity: 5, unitPrice: 10 },
-  } as Ship
+  const order: Escrow = {}
+  hold(b, order, 50)
   expect(importRoom(w, b)).toBe(0)
   expect(fundImport(w, b, 25)).toBe(false)
-  delete w.ships.old
+  release(b, order)
   expect(importRoom(w, b)).toBe(50)
   b.merchants = -40
   const bank = (w.factions[b.ownerId].bank = openBank())
