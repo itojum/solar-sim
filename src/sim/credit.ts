@@ -1393,7 +1393,6 @@ export function recoveryLoan(
     f.mergedInto ||
     !b.businesses?.[name] ||
     b.blockade ||
-    b.damage >= 0.65 ||
     b.status === 'abandoned' ||
     b.unmanned ||
     !b.population ||

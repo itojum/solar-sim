@@ -58,7 +58,7 @@ function outlook(b: Base, name: string, x: Business) {
       demand,
       Math.max(
         p.available?.[i] ?? 0,
-        installed(b) * normal[i],
+        installed(b) * (1 - b.damage) * normal[i],
         x.recentOutput ?? 0,
         p.made[i],
       ),
@@ -118,7 +118,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
   const trial = basic === 3 && (entry || !x.rate) ? farmTrial(b) : undefined
   const expected =
     trial ??
-    (relief > 0 && b.damage >= 0.65
+    (relief > 0
       ? relief - wage - 0.015
       : offer > 0
       ? Math.max(outlook(b, name, x), offer - wage - 0.015)
@@ -141,7 +141,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     amount > 0 &&
     expected * 36 >= amount &&
     !b.blockade &&
-    (b.damage < 0.65 || (trial ?? 0) > 0 || relief > 0)
+    (b.damage < 1 || (trial ?? 0) > 0 || relief > 0)
   if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
   const bid = viable && investor(b, amount, name)
   const funding =
@@ -205,7 +205,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       (x.disbursed ?? 0) > (x.payroll ?? 0) &&
       expected > 0 &&
       !b.blockade &&
-      b.damage < 0.65
+      b.damage < 1
     ) {
       x.liquidationDeferred = w.day
       x.reason = '未払い賃金の返済が進み、次の四半期まで清算猶予'
@@ -215,7 +215,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       (x.delinquent ?? 0) >= 24 ? '賃金未払いの長期化' : '赤字継続'
     const cause = viable
       ? '再建資金の調達失敗'
-      : b.blockade || b.damage >= 0.65
+      : b.blockade || b.damage >= 1
         ? '封鎖・設備被害で再建困難'
         : '再建採算不足'
     close(w, b, name, x, trigger + '・' + cause)

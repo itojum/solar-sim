@@ -1157,11 +1157,8 @@ it('prefers an affiliated steel supplier only for close industrial bids', async 
   })
   w.companies = {
     parent: firm('parent', local.id, '製鋼所'),
-    child: {
-      ...firm('child', foreign.id, '建材工場'),
-      parentCompany: 'parent',
-      group: { parent: 'parent', since: w.day, equity: false },
-    },
+    child: {...firm('child', foreign.id, '建材工場'), parentCompany: 'parent',
+      group: { parent: 'parent', since: 0, equity: false }},
   }
   for (const f of Object.values(w.companies)) {
     w.bases[f.home].plots = { [f.specialty]: {
