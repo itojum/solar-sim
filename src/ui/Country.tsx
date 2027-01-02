@@ -788,7 +788,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           day={w.day}
         />
       )}
-      {w.unionLedger && <UnionPolitics w={w} id={f.id} />
+      {w.unionLedger && <UnionPolitics w={w} id={f.id} />}
       {w.armament && <Armament w={w} country={f.id} />}
       {w.incidents && <IncidentReport w={w} id={f.id} />}
       <Note title="外交関係と技術交流の見方">
