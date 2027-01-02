@@ -6,6 +6,8 @@
 
 ## 2027-01-02
 
+- [締めた期の取引表を連続した配列で読む](trade-rows.md)
+- [地球25か国を既定の開始条件にする](earth-default.md)
 - [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
 
 - [日次進行と決算の計測範囲](earth-day-profile.md)
@@ -14,6 +16,16 @@
 - [地球25か国の連合台帳・条項と域内自由貿易](earth-treaties.md)
 - [地球25か国の文化人口の保存と移動](earth-culture.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
+- [暦年の統計を決算回数によらず1年分に換算](annual-scaling.md)
+- [損傷・電力・人口の境界で能力が0になる打ち切りの廃止](damage-continuity.md)
+- [広域環境改造後の地表で雨水を利用する](terraform-water.md)
+- [1,000年の国別人口収支・実質給与・保守状況を追跡する](seed168-07-monitor.md)
+- [人口減少時に地球都市の余剰設備を保守不足の前から休止する](seed168-06-capacity.md)
+- [地球の断水時に自家取水と天水農業を残す](seed168-05-water.md)
+- [地球都市の移住受け入れを次回決算までの生活物資で制限](seed168-04-migration.md)
+- [地球都市で通常死による空き住居を出生に使う](seed168-03-births.md)
+- [新規契約の物価目標と募集賃金を同じ価格尺度で調整](seed168-02-prices.md)
+- [創業の規模と持分の買い増し](founding-scale.md)
 - [旧セーブの互換コードの削除](save-compat-removal.md)
 - [一時データの再利用による計算削減](ported-savings.md)
 - [Zig・Wasm版の削除](wasm-removal.md)
