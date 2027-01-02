@@ -1,9 +1,5 @@
-import { academyFunding } from './academyFunding'
 import { fundAcademies } from './labs'
-import { products } from './products'
-import { numericRow } from './numericRows'
-import { engine } from '../wasm/engine'
-import { planOffice, officeInputs, postOffices } from './merchantOffice'
+import { planOffice } from './merchantOffice'
 import { settleSlot, type Ticket } from './freightSlots'
 import { exportLimit } from './exportFunds'
 import { release } from './importFunds'
@@ -79,16 +75,18 @@ function blank(day: number): Market {
 }
 
 function aggregate(m: Market, b: Base, index: number) {
-  for (const r of resources) {
+  const plant = b.plant
+  const references = b.blockade ? undefined : (m.referenceValue ??= empty())
+  const demandValue = (m.demandValue ??= empty())
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
     if (b.unmanned && r === 'food') continue
     const rate = surplusRate(b, r)
-    if (!b.blockade) {
+    if (references) {
       const planned = 90 * Math.max(0, rate)
-      const i = resources.indexOf(r)
-      const plant = b.plant
-      m.supply[r] += b.stock[r] + planned
-      const references = (m.referenceValue ??= empty())
-      references[r] += (b.stock[r] + planned) * index
+      const supply = b.stock[r] + planned
+      m.supply[r] += supply
+      references[r] += supply * index
       const unit = plant?.stockFreight?.[i] ?? 0
       if (unit) (m.freight ??= empty())[r] += unit * b.stock[r]
       // Accumulate net of freight already scheduled for a separate posting.
@@ -99,10 +97,9 @@ function aggregate(m: Market, b: Base, index: number) {
         planned * (plant?.productionCost?.[i] ?? reference[r])
       if (b.stock[r] > 0 || planned > 0) m.sellers![r]++
     }
-    const orders = b.supplyOrders?.[resources.indexOf(r)] ?? 0
+    const orders = b.supplyOrders?.[i] ?? 0
     const demand = 0.75 * b.reserves[r] + 90 * Math.max(0, -rate) + orders
     m.demand[r] += demand
-    const demandValue = (m.demandValue ??= empty())
     demandValue[r] += demand * index
   }
 }
@@ -154,10 +151,6 @@ function price(m: Market, id: string, previous?: Market) {
 // Post a single clearing price per body every 30 days. Each base contributes
 // its reserve target and its projected operating shortfall or surplus.
 export function updateMarkets(w: World, offices = false): void {
-  if (engine?.world) {
-    openMarkets(w, offices)
-    return
-  }
   const markets: Record<string, Market> = {}
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
@@ -190,6 +183,7 @@ export function tradeQuote(
   resource: Resource,
   quantity: number,
   consumed: Goods,
+  includeOrigins = true,
 ): TradeQuote {
   const local = marketPrices(w, origin.bodyId)
   const item = resources.indexOf(resource)
@@ -211,7 +205,7 @@ export function tradeQuote(
   return {
     upstreamFreightCr: (origin.plant?.embeddedFreight?.[item] ?? 0) * quantity,
     resource,
-    origins: departureMix(origin, item),
+    origins: includeOrigins ? departureMix(origin, item) : undefined,
     quantity,
     buyPrice,
     localPrice: local[resource],
@@ -344,150 +338,7 @@ export function freightExpenses(
 }
 
 export function openProductionMonth(w: World, offices = true) {
-  if (engine?.world) return { prices: openMarkets(w, offices, true) }
   updateMarkets(w, offices)
   fundAcademies(w)
-  return { prices: undefined }
-}
-function openMarkets(w: World, offices: boolean, production = false) {
-  const all = baseIndex(w).all,
-    sites = all.filter((b) => b.status !== 'abandoned')
-  const clerks = offices ? all.filter((b) => b.office) : []
-  const ids = new Map<string, number>()
-  const markets: Record<string, Market> = {}
-  for (const b of sites) {
-    if (!ids.has(b.bodyId)) ids.set(b.bodyId, ids.size)
-    const m = (markets[b.bodyId] ??= blank(w.day))
-    if (!b.blockade) m.referenceValue ??= empty()
-    m.demandValue ??= empty()
-  }
-  const officeStart = 2 + ids.size * 55 + sites.length * 54
-  const live = engine!.world!
-  const total = officeStart + clerks.length * 10
-  const offset = production ? 7 : 0
-  // Closing an office can dismiss specialists before academy resizing.
-  const defer =
-    production && clerks.some((b) => !!b.businesses?.商社?.specialists)
-  const academy = production && !defer ? academyFunding(w) : undefined
-  const prices = offset + total + (academy?.words ?? 0)
-  const ledger = live.ledger(
-    production ? 241 : 99,
-    prices + (production ? sites.length * 30 : 0),
-    (buffer) => {
-      const row = buffer.subarray(offset, offset + total)
-      row[0] = ids.size
-      row[1] = sites.length
-      let k = 2
-      for (const [id] of ids) {
-        const previous = w.markets?.[id],
-          m = markets[id]
-        if (previous && previous.day < w.day) {
-          const local = (m.previousLocal = empty())
-          for (const r of resources)
-            local[r] = previous.prices[r] - (previous.freight?.[r] ?? 0)
-        } else if (previous?.previousLocal)
-          m.previousLocal = previous.previousLocal
-        const yields = bodies[id]?.yield
-        for (const [i, r] of resources.entries()) {
-          row[k++] = reference[r]
-          row[k++] = yields?.[i] ?? 1
-          row[k++] = m.previousLocal?.[r] ?? 0
-          row.fill(0, k, k + 8)
-          k += 8
-        }
-      }
-      for (const b of sites) {
-        const p = b.plant
-        row[k++] = ids.get(b.bodyId)!
-        row[k++] = w.factions[b.ownerId].priceTerms?.index ?? 1
-        row[k++] = Number(!!b.blockade)
-        row[k++] = Number(!!b.unmanned)
-        for (const [i, r] of resources.entries()) {
-          row[k++] = b.balance[r]
-          row[k++] =
-            r === 'food' ? b.foodDelta : r === 'energy' ? b.energyDelta : 0
-          row[k++] = b.maintenance?.[r] ?? 0
-          row[k++] = b.stock[r]
-          row[k++] = b.reserves[r]
-          row[k++] = b.supplyOrders?.[i] ?? 0
-          row[k++] = p?.stockFreight?.[i] ?? 0
-          row[k++] = p?.embeddedFreight?.[i] ?? 0
-          row[k++] = p?.unitCost?.[i] ?? reference[r]
-          row[k++] = p?.productionCost?.[i] ?? reference[r]
-        }
-      }
-      officeInputs(clerks, row.subarray(k))
-      if (!production) return
-      buffer[0] = total
-      buffer[1] = academy?.words ?? 0
-      for (let i = 0; i < 5; i++) buffer[2 + i] = products[i].price
-      academy?.write(buffer, offset + total)
-      let j = prices
-      for (const b of sites) {
-        const p = b.plant
-        if (!p) {
-          buffer.fill(0, j, j + 30)
-          j += 30
-          continue
-        }
-        for (let i = 0; i < 5; i++) {
-          const d = p.deliveries?.[i]
-          buffer[j++] = p.lastBasicCost?.[i] || 0
-          buffer[j++] = p.price[i]
-          buffer[j++] = p.freight?.[i] ?? 0
-          buffer[j++] = d?.share ?? 0
-          buffer[j++] = d?.net ?? 0
-          buffer[j++] = Number(!!d)
-        }
-      }
-    },
-  )
-  const data = ledger.subarray(offset, offset + total)
-  let k = 2
-  for (const [id] of ids) {
-    const m = markets[id]
-    for (const r of resources) {
-      m.freight![r] = data[k + 3]
-      m.supply[r] = data[k + 4]
-      m.demand[r] = data[k + 5]
-      m.sellers![r] = data[k + 6]
-      m.unitCost![r] = data[k + 7]
-      if (m.referenceValue) m.referenceValue[r] = data[k + 8]
-      m.demandValue![r] = data[k + 9]
-      m.prices[r] = data[k + 10]
-      k += 11
-    }
-  }
-  w.markets = markets
-  postOffices(clerks, w.day, data.subarray(officeStart))
-  if (!production) return
-  // Funding and housing updates between these phases can reuse the scratch
-  // ledger. Hold the compact result until the plants have been initialized.
-  const results = ledger.slice(prices)
-  if (academy) academy.read(ledger, offset + total)
-  else {
-    const next = academyFunding(w)
-    const out = live.ledger(244, next.words, (row) => next.write(row, 0))
-    next.read(out, 0)
-  }
-  const missing = sites.filter((b) => !b.plant)
-  return () => {
-    let j = 0
-    for (const b of sites) {
-      if (missing.includes(b)) {
-        j += 30
-        continue
-      }
-      const p = b.plant!
-      const freight = (p.freight ??= numericRow(products.length))
-      for (let i = 0; i < 5; i++) {
-        p.stock[i] = results[j]
-        p.target[i] = results[j + 1]
-        p.price[i] = results[j + 2]
-        freight[i] = results[j + 3]
-        j += 6
-      }
-    }
-    return missing
-  }
+  return true
 }

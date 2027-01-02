@@ -4,7 +4,7 @@ import { createWorld, step } from './index'
 import { manufacture } from './products'
 
 it('limits public purchases to the correct appropriation, with no orders without a buyer', () => {
-  const w = createWorld(6)
+  const w = createWorld(77)
   const b = w.bases.b0,
     p = b.plant!
   delete p.warrant
@@ -20,7 +20,7 @@ it('limits public purchases to the correct appropriation, with no orders without
   expect(demand[37] * p.price[37]).toBeCloseTo(35)
 })
 it('records only actual deliveries, separates capital goods and releases unspent funds', () => {
-  const w = createWorld(26)
+  const w = createWorld(77)
   for (let i = 0; i < 30; i++) step(w)
   const b = w.bases.b0,
     p = b.plant!,

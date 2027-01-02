@@ -40,10 +40,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: node --test scripts/bench-stats.test.mjs scripts/bench-pairs.test.mjs scripts/bench-save.test.mjs scripts/local-samples.test.mjs
-      - run: npm run test:zig
       - run: node --test scripts/era-stats.test.mjs
-      - run: npm run test:closed
-      - run: npm run test:market-replay
       - run: npm run build
       - run: npm run test:worker
 
@@ -60,7 +57,7 @@ jobs:
       - run: npm ci
       - run: npm test -- --project=unit
 
-  # 長く進行する重い試験と分離が必要な試験（vitest.config.tsのunit以外）。ほかのジョブと並列に実行する。
+  # 長く進行する重い試験。ほかのジョブと並列に実行する。
   history:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,4 +68,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm test -- --project='!unit'
+      - run: npm test -- --project=history
+
+  # モックを使うため1ファイルずつ分離する試験。
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --project=isolated

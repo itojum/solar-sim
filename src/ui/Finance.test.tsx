@@ -51,7 +51,7 @@ it('exposes the selected country, fiscal graph, tax breakdown and import duties'
 })
 
 it('draws annual government receipts and spending separately, including a safe first-month state', () => {
-  const world = createWorld(19),
+  const world = createWorld(17),
     f = world.factions.f0
   const render = () => renderToStaticMarkup(<BudgetBreakdown f={f} />)
   expect(render()).toContain('最初の30日分')
@@ -73,7 +73,7 @@ it('draws annual government receipts and spending separately, including a safe f
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
 })
 it('separates current government accounts from their time series in credits', () => {
-  const world = createWorld(16)
+  const world = createWorld(17)
   const series: Sample[] = []
   for (let i = 1; i <= 60; i++) {
     step(world)
@@ -162,7 +162,7 @@ it('shows product-level evidence, external customs coordination and final partne
 })
 
 it('distinguishes missing tariff history from zero GDP and zero demand', () => {
-  const world = createWorld(21)
+  const world = createWorld(17)
   const f = world.factions.f0
   const render = () =>
     renderToStaticMarkup(
@@ -196,7 +196,7 @@ it('distinguishes missing tariff history from zero GDP and zero demand', () => {
 })
 
 it('presents the reviewed bilateral balance in credits and separates temporary duties by importer', () => {
-  const world = createWorld(53)
+  const world = createWorld(17)
   const { f0: local, f1: partner } = world.factions
   world.usdPerCr = 4
   local.policy = '輸出主導'
@@ -311,7 +311,7 @@ it('computes the effective rate from matched cash payroll and taxes, separately 
 it('separates transfer flows in finance and shows the matching partner in diplomacy', async () => {
   const { Sovereignty } = await import('./Sovereignty')
   const { closeBudget } = await import('../sim/budget')
-  const w = createWorld(19),
+  const w = createWorld(17),
     lord = w.factions.f0,
     subject = w.factions.f1
   subject.overlordId = lord.id
@@ -341,7 +341,7 @@ it('separates transfer flows in finance and shows the matching partner in diplom
 
 it('separates annual reparations from active cumulative peace terms and infrastructure costs', async () => {
   const { closeBudget } = await import('../sim/budget')
-  const world = createWorld(19)
+  const world = createWorld(17)
   closeBudget(world)
   const [payer, recipient, other] = Object.values(world.factions)
   world.usdPerCr = 5

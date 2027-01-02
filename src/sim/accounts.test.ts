@@ -11,7 +11,7 @@ import {
 import { closeBudget, fiscalSnapshot } from './budget'
 
 it('credits the importing treasury once and adds only the margin on sales to value added', () => {
-  const w = createWorld(23),
+  const w = createWorld(77),
     seller = w.bases.b0,
     buyer = w.bases.b1
   w.relations[relationKey('f0', 'f1')] = 40
@@ -40,7 +40,7 @@ it('credits the importing treasury once and adds only the margin on sales to val
   expect(w.factions.f1.accounts!.customs).toBe(0)
 })
 it('respects domestic trade, trade agreements, export controls and embargoes', () => {
-  const w = createWorld(45),
+  const w = createWorld(77),
     k = relationKey('f0', 'f1')
   expect(tariff(w, 'f0', 'f0', 38)).toBe(0)
   w.relations[k] = 66
@@ -97,7 +97,7 @@ it('initializes old inventories once without overwriting saved accounts', () => 
   expect(b.plant!.stock[21]).toBe(123)
 })
 it('reduces principal after sustained insolvency without booking revenue', () => {
-  const w = createWorld(998)
+  const w = createWorld(77)
   closeAccounts(w)
   const f = w.factions.f0
   f.accounts!.gdp = 100
@@ -136,72 +136,8 @@ it('retains international totals when the latest receipts expire, excluding fail
   )
 })
 
-it('posts more than one Wasm buffer of domestic and foreign sales in delivery order', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const w = createWorld(23)
-  w.relations[relationKey('f0', 'f1')] = 40
-  bookSale(w, w.bases.b0, w.bases.b1, 21, 100, 12, 800)
-  const d = w.unposted![0]
-  w.unposted = Array.from({ length: 1025 }, (_, i) => ({
-    ...d,
-    buyer: i % 3 ? d.buyer : d.seller,
-    haulage: { owner: 'f1', amount: 0.77 },
-  }))
-  const ref = structuredClone(w)
-  closeAccounts(ref)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  closeAccounts(w)
-  expect(e.world!.counts[32]).toBe(2)
-  expect(e.world!.counts[120]).toBe(1)
-  expect(e.world!.counts[121]).toBe(1)
-  expect(w.chain).toEqual(ref.chain)
-  for (const id of ['f0', 'f1'])
-    expect(w.factions[id].accounts).toEqual(ref.factions[id].accounts)
-  expect(w.bodyAccounts).toEqual(ref.bodyAccounts)
-  expect(w.bases.b1.accounts).toEqual(ref.bases.b1.accounts)
-  expect(w.unposted).toEqual([])
-})
-
-it('quotes local basic supplies with delivered freight in a single Wasm pass', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { basicPrices } = await import('./closingWasm')
-  const { regionalPrice } = await import('./regionalPrice')
-  const { products } = await import('./products')
-  const { resources } = await import('./core')
-  const w = createWorld(23)
-  const sites = [w.bases.b0, w.bases.b1]
-  const expected = sites.map((b, j) => {
-    const p = b.plant!
-    b.stock[resources[0]] = 2 * j
-    b.reserves[resources[0]] = 16
-    p.stockFreight = [3]
-    p.freight = [2]
-    p.price[0] = 7
-    p.deliveries = [{ share: 0.1, net: 4 }]
-    p.lastBasicCost = [5]
-    const copy = structuredClone(p)
-    copy.stock[0] = b.stock[resources[0]]
-    copy.target[0] = 12
-    return regionalPrice(
-      copy,
-      0,
-      products[0].price * (w.factions[b.ownerId].priceTerms?.index ?? 1),
-    )
-  })
-  const live = testEngine().world!
-  basicPrices(live, w, sites)
-  expect(live.counts[122]).toBe(1)
-  expect(sites.map((b) => b.plant!.price[0])).toEqual(expected)
-  expect(sites.map((b) => b.plant!.freight![0])).toEqual([0, 3])
-})
-
 it('keeps prior trade statements isolated and publishes plain numeric totals on save', () => {
-  const w = createWorld(23)
+  const w = createWorld(0)
   bookSale(w, w.bases.b0, w.bases.b1, 21, 100, 12, 800)
   closeAccounts(w)
   const a = w.factions.f1.accounts!

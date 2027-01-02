@@ -1,6 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import type { liveWorld } from '../wasm/live'
 import { numericRow } from './numericRows'
 import { resources } from './core'
 import { facilityName } from './factories'
@@ -197,7 +195,6 @@ function relative(home: number, foreign: number) {
 
 /** Pure quarterly snapshot. No quotes, hiring decisions or RNG are advanced. */
 export function tradeProfiles(w: World): Record<string, TradeProfile> {
-  if (engine?.world) return snapshot(engine.world, w)
   const ledgers: Record<string, Ledger> = {},
     global = ledger()
   for (const id in w.factions)
@@ -212,87 +209,4 @@ export function tradeProfiles(w: World): Record<string, TradeProfile> {
   for (const id in ledgers)
     profiles[id] = profile(w.factions[id], ledgers[id], global)
   return profiles
-}
-
-function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
-  const ids = new Map<string, number>()
-  for (const id in w.factions)
-    if (!w.factions[id].mergedInto) ids.set(id, ids.size)
-  const result: Record<string, TradeProfile> = {}
-  if (!ids.size) return result
-  const n = products.length
-  const start = 2 + 4 * n
-  const width = 2 + 15 * n
-  let words = start + width * ids.size
-  const sites: { b: Base; index: number; p: Base['plant'] }[] = []
-  for (const id in w.bases) {
-    const b = w.bases[id],
-      index = ids.get(b.ownerId)
-    if (index == null || b.status === 'abandoned') continue
-    const p = b.status === 'evacuating' ? undefined : b.plant
-    sites.push({ b, index, p })
-    words += 5 + (p ? 17 * n : 0)
-  }
-  const data = live.ledger(106, words, (d) => {
-    d.fill(0, 0, start + width * ids.size)
-    d[0] = n
-    d[1] = ids.size
-    for (let i = 0; i < n; i++) d[2 + 4 * i] = products[i].price
-    for (const [id, index] of ids) {
-      const dependency = w.factions[id].duties?.dependency
-      if (dependency)
-        for (let i = 0; i < n; i++)
-          d[start + index * width + 2 + 15 * i] = dependency[i] ?? 0
-    }
-    let k = start + width * ids.size
-    for (const { b, index, p } of sites) {
-      const f = w.factions[b.ownerId]
-      d[k++] = index
-      d[k++] = b.unmanned ? 0 : (b.labor?.force ?? 0)
-      d[k++] = b.unmanned ? 0 : (b.labor?.unemployed ?? 0)
-      d[k++] = Number(!!p && canExport(w, b))
-      d[k++] = Number(!!p)
-      if (!p) continue
-      for (let i = 0; i < n; i++) {
-        const name = facilityName(b, i)
-        const shop = name ? b.businesses?.[name] : undefined
-        const room = p.available?.[i] ?? p.made[i]
-        const blocked =
-          !!b.blockade || shop?.state === '閉鎖' || !!siteRestriction(b, f, i)
-        d[k++] = p.used[i]
-        d[k++] = p.forecast?.[i] ?? 0
-        d[k++] = b.supplyOrders?.[i] ?? 0
-        d[k++] = i < 5 ? b.stock[resources[i]] : p.stock[i]
-        d[k++] = p.target[i]
-        d[k++] = p.price[i]
-        d[k++] = Number(blocked)
-        d[k++] = b.unmanned ? 0 : (shop?.jobs ?? 0)
-        d[k++] = Number(shop?.state === '休止')
-        d[k++] = shop?.rate ?? 0
-        d[k++] = shop?.openings ?? shop?.jobs ?? 0
-        d[k++] = shop?.payroll ?? 0
-        d[k++] = shop?.arrears ?? 0
-        d[k++] = branchFacts.losses(shop) ?? 0
-        d[k++] = room
-        d[k++] = p.made[i]
-        d[k++] = !blocked && room > 0 && shop?.state !== '休止' ? cost(b, i) : 0
-      }
-    }
-  })
-  for (const [id, index] of ids) {
-    const k = start + width * index
-    const column = (offset: number) =>
-      Array.from({ length: n }, (_, i) => data[k + 2 + i * 15 + offset])
-    result[id] = {
-      unemployment: data[k],
-      competitive: column(0),
-      protect: column(1).map(Boolean),
-      need: column(2),
-      pressure: column(3),
-      spare: column(4),
-      price: column(5),
-      cost: column(6),
-    }
-  }
-  return result
 }

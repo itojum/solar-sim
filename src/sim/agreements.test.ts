@@ -238,11 +238,7 @@ it('resolves both ports again when the base table changes under an existing ledg
   expect(terms.state).toBe('終了')
 })
 
-it('reconciles open, expired and missed commodity agreements in batches in Wasm', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('reconciles open, expired and missed commodity agreements in batches', async () => {
   const { w, a, b, terms, key } = pair(true)
   const copy = (item: number) => {
     const k = lineKey(a, b, item)
@@ -272,11 +268,7 @@ it('reconciles open, expired and missed commodity agreements in batches in Wasm'
     }
   }
   const expected = review(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   expect(review(structuredClone(w))).toEqual(expected)
-  for (const kind of [138, 139, 140]) expect(e.world!.counts[kind]).toBeGreaterThan(0)
   expect(expected.agreements![lineKey(a, b, 20)]).toBeUndefined()
   expect(expected.agreements![lineKey(a, b, 22)].state).toBe('終了')
 })

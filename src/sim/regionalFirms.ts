@@ -2,8 +2,6 @@ import { Action, FirmDecisions, decisionReason } from './firmDecisions'
 import { factoryItems, firstPlant } from './factories'
 import { branchRow, present } from './branchLedger'
 import { regionalBooks } from './regionalBooks'
-import { engine } from '../wasm/engine'
-import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
   invalidateWorkplaces,
   workplaces as listWorkplaces,
@@ -14,7 +12,7 @@ import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
-import { reinvest, reinvestRegion, reviewFactories } from './industrialPolicy'
+import { reinvest, reviewFactories } from './industrialPolicy'
 import {
   expireInquiry,
   reviewSlips,
@@ -375,7 +373,6 @@ function refreshBranches(register: Register, sites: Base[]) {
 export function prepareRegionalFirms(
   market: Base,
   sites: Base[],
-  includeLabor = false,
 ) {
   let register = branchRegister(market)
   const prior = register
@@ -384,30 +381,26 @@ export function prepareRegionalFirms(
   }
   const { books, order, byName, estates, firms } = register
   invalidateWorkplaces(books)
-  if (regionalBooks && !engine?.world) {
+  if (regionalBooks) {
     if (register.decisions) register.decisions.begin()
     else register.decisions = new FirmDecisions(order, byName)
   } else register.decisions = undefined
-  if (engine?.world)
-    poolFirms(engine.world, market, sites, register, includeLabor)
-  else {
-    if (regionalBooks) {
-      // The market can rebuild its membership while retaining the two
-      // workspaces. They contain no membership IDs or worker results.
-      const current = prior?.spare ?? []
-      register.spare = prior?.pooled
-      register.pooled = current
-      if (current.length > order.length) current.length = order.length
+  if (regionalBooks) {
+    // The market can rebuild its membership while retaining the two
+    // workspaces. They contain no membership IDs or worker results.
+    const current = prior?.spare ?? []
+    register.spare = prior?.pooled
+    register.pooled = current
+    if (current.length > order.length) current.length = order.length
+  }
+  for (let i = 0; i < order.length; i++) {
+    const name = order[i]
+    const { branches: list, weights } = firms[i]
+    if (!list) {
+      books[name] = layOutBusiness(estates[name])
+      continue
     }
-    for (let i = 0; i < order.length; i++) {
-      const name = order[i]
-      const { branches: list, weights } = firms[i]
-      if (!list) {
-        books[name] = layOutBusiness(estates[name])
-        continue
-      }
-      books[name] = combine(register, i, list, weights)
-    }
+    books[name] = combine(register, i, list, weights)
   }
   market.businesses = books
 }
@@ -581,18 +574,13 @@ export function reviewRegionalFirms(
   market.recoveryDividends = undefined
   market.fundDividends = undefined
   market.dividends = 0
-  const invoices: Record<string, number>[] | undefined = engine?.world
-    ? []
-    : undefined
   for (const b of sites) {
     openOfficeBook(b)
     b.subsidy = 0
-    if (!invoices) market.repairs.used += b.repairs?.used ?? 0
+    market.repairs.used += b.repairs?.used ?? 0
     const local = materialBills(b)
     chargeHomes(b, local)
-    if (invoices) invoices.push(local)
-    else
-      for (const name in local)
+    for (const name in local)
         if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
   }
   yardOrders(w, market, sites)
@@ -602,19 +590,7 @@ export function reviewRegionalFirms(
   const register = branchRegister(market)
   const names = register?.order ?? []
   const firms = byName ? register!.firms : []
-  if (engine?.world && invoices)
-    districtBills(
-      engine.world,
-      market,
-      sites,
-      invoices,
-      bills,
-      byName,
-      names,
-      dome,
-    )
-  else
-    for (let i = 0; i < firms.length; i++) {
+  for (let i = 0; i < firms.length; i++) {
       const { branches } = firms[i]
       if (!branches) continue
       let remaining = 0
@@ -632,11 +608,6 @@ export function reviewRegionalFirms(
     // any investor branch, or the subsequent posting can overwrite it.
     if (market.recoveryDividends) forwardDividends(market, sites[0])
     payFunds(w, market)
-    if (engine?.world && byName) {
-      postFirms(engine.world, market, sites, names, byName, localOnly, deposits)
-      reinvestRegion(w, sites, owner)
-      return
-    }
     for (let firm = 0; firm < firms.length; firm++) {
       const name = names[firm]
       const { branches, local } = firms[firm]
