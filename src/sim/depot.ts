@@ -32,21 +32,6 @@ export function onboard(f: TechSource, engine?: number) {
     : { tech: { ...f.tech, propulsion: engine } }
 }
 
-export function migrateDocks(w: World) {
-  for (const b of Object.values(w.bases)) {
-    const level = w.factions[b.ownerId].tech.propulsion
-    for (const h of b.parked ?? []) h.engine ??= level
-    for (const o of b.shipOrders ?? []) o.hull.engine ??= level
-  }
-  for (const s of Object.values(w.ships)) {
-    s.engine ??=
-      s.freighter?.engine ??
-      s.delivery?.hull.engine ??
-      w.factions[s.ownerId].tech.propulsion
-    if (s.freighter) s.freighter.engine ??= s.engine
-    if (s.delivery) s.delivery.hull.engine ??= s.engine
-  }
-}
 export function fuelPort(b: Base) {
   return (
     !b.blockade &&

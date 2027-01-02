@@ -30,7 +30,7 @@ export function populationComparison(series: Sample[], metric: number) {
           if (row[0] > 0) values[id] = row[0]
       } else if (
         metric >= 7 ||
-        (!p.annual?.legacyFlows && p.day - START_DAY >= 360)
+        p.day - START_DAY >= 360
       ) {
         const residents: Record<string, number> = {}
         for (const entry of Object.values(p.research ?? {})) {

@@ -16,7 +16,7 @@ export function economyTier(b: Base): EconomyTier {
 }
 
 // Leave all books in place. Only change when the next matching round runs.
-// Opening calibration never calls this function. An old save with no tier
+// Opening calibration never calls this function. A site with no tier
 // gets a complete auction before any abbreviated payroll can be posted.
 export function reviewEmployment(b: Base, day: number, reasons: number) {
   const previous = b.economyTier

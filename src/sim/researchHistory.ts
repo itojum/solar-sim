@@ -41,7 +41,7 @@ export function researchSnapshot(w: World) {
     for (const name in b.equipment) {
       const shop = b.businesses?.[name]
       if (!shop || shop.state === '閉鎖') continue
-      const units = (b.industry ?? 1) * plantLines(b, shop)
+      const units = (b.industry ?? 1) * plantLines(shop)
       capacity += units
       const levels = b.equipment[name].levels
       if (

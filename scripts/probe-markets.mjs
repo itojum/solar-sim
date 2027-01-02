@@ -198,7 +198,7 @@ const instrument = {
     if (file === 'index')
       return (
         source +
-        "\nexport { layOutWorld } from './shapes'\nexport { upgradeResearchSave } from './researchSave'\n"
+        "\nexport { layOutWorld } from './shapes'\n"
       )
     for (const [pattern, name, legs] of hooks[file] ?? []) {
       // #120 のソースでも同じ印を一意に見つけられるようにする。
@@ -262,18 +262,13 @@ try {
   if (transformed.size !== counters.size)
     throw Error('計測対象が欠落しています')
   globalThis.__marketHit = hit
-  const { step, layOutWorld, upgradeResearchSave } = await import(
+  const { step, layOutWorld } = await import(
     pathToFileURL(join(outDir, 'step.mjs')).href
   )
   for (const path of files) {
     const data = readFileSync(path)
-    const {
-      world: w,
-      version,
-      code,
-    } = JSON.parse((data[0] === 0x1f ? gunzipSync(data) : data).toString())
+    const { world: w, code } = JSON.parse((data[0] === 0x1f ? gunzipSync(data) : data).toString())
     layOutWorld(w)
-    upgradeResearchSave(w, version)
     const start = snapshot(w)
     firstLookups = {}
     for (const c of counters.values()) {

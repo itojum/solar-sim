@@ -71,7 +71,7 @@ it('transfers once per closing, excludes escrow and preserves both GDP and total
   settlePeace(w)
   expect(c.paid).toBe(0.5)
 })
-it('retains the prewar floor across a mid-war save, handles occupations and legacy wars', () => {
+it('retains the prewar floor across a mid-war save, handles occupations', () => {
   const { w, b, war } = scenario()
   delete w.postwar
   w.wars = [war]
@@ -84,9 +84,6 @@ it('retains the prewar floor across a mid-war save, handles occupations and lega
     host: b.ownerId,
     floor: 0.02,
   })
-  delete war.prewarDamage
-  agreePeace(w, war, false)
-  expect(w.postwar![0].remainingDamage).toBe(0)
 })
 it('reserves ordinary maintenance and books only paid repairs above the pre-war floor', () => {
   const { w, b, a, c } = scenario()

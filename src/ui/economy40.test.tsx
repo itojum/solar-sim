@@ -16,7 +16,7 @@ test('shows bank reporting period, lot grades and per-capita durable assets in d
         part="detail"
         scope="nation"
         id={f.id}
-        save={{ world, version: 1, series: [] }}
+        save={{ world, version: 4, series: [] }}
         choose={() => {}}
         goNation={() => {}}
         openBase={() => {}}

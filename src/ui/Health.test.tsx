@@ -65,7 +65,7 @@ it('separates uninsured demand from supply shortfalls in every scope', () => {
     <>
       <Health w={world} bases={[b]} />
       <ResearchHistory
-        save={{ world, version: 1, series: [sample] }}
+        save={{ world, version: 4, series: [sample] }}
         health
         scope="world"
         id=""

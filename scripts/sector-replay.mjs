@@ -20,7 +20,7 @@ const { output } = await build({
               '    closeAccounts(w)',
               '    closeAccounts(w);globalThis.transferBalance(w)',
             ) +
-            "\nexport {layOutWorld} from './shapes'\nexport {upgradeResearchSave} from './researchSave'"
+            "\nexport {layOutWorld} from './shapes'"
           )
         if (id.endsWith('/sim/sales.ts'))
           return code
@@ -53,13 +53,12 @@ ${start}`,
   },
 })
 if (output.length !== 1) throw Error('unexpected chunks')
-const { step, layOutWorld, upgradeResearchSave } = await import(
+const { step, layOutWorld } = await import(
   'data:text/javascript;base64,' +
     Buffer.from(output[0].code).toString('base64')
 )
-const { world: w, version } = JSON.parse(gunzipSync(readFileSync(path)))
+const { world: w } = JSON.parse(gunzipSync(readFileSync(path)))
 layOutWorld(w)
-upgradeResearchSave(w, version)
 let closing
 globalThis.transferBalance = (world) => {
   closing = {}

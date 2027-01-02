@@ -32,7 +32,7 @@ it('shows unique tech IDs and branch counts, selected research, costs and the ap
 })
 it('keeps historical research spending and staff under the original owner', () => {
   const world = createWorld(2026)
-  const save: Save = { world, version: 2, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   for (let i = 0; i < 60; i++) {
     step(world)
     if (world.accountsDay === world.day)
@@ -69,7 +69,7 @@ import { populationComparison } from './NationalPopulation'
 it('compares population rates using each historical owner and the pooled denominator', () => {
   const world = createWorld(2026)
   const save: Save = {
-    version: 3,
+    version: 4,
     world,
     series: [
       {

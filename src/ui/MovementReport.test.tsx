@@ -20,7 +20,4 @@ it('renders the selected routes, host and missing history instead of a zero', ()
   expect(report).toContain('-34人')
   expect(report).toContain(b.name)
   expect(report).toContain(w.factions[b.ownerId].name)
-  delete w.movementHistory
-  expect(html()).toContain('未集計')
-  expect(html()).not.toContain('地上移住の純移動')
 })

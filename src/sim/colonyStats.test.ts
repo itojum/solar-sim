@@ -20,7 +20,7 @@ it.each([
     b.status = i < stable ? 'stable' : 'settling'
   }
   const rows: Row[] = []
-  simulate({ version: 3, world, series: [] }, 1 / YEAR, 1, (row) => rows.push(row))
+  simulate({ version: 4, world, series: [] }, 1 / YEAR, 1, (row) => rows.push(row))
   expect(rows[0]).toMatchObject({
     type: 'period',
     bases: cities + 1 + colonies,

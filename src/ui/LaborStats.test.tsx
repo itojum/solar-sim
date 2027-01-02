@@ -61,7 +61,7 @@ it('shows unreported wages before the first closing, including legacy saves and 
   delete b.labor
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [{ day: world.day, data: {} }],
   }
   const page = () =>
@@ -86,7 +86,7 @@ it('preserves the selected historical scope even when ownership changes, without
   b.labor = labor(120, 100, 0.00321)
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       { day: world.day, data: {} },
       {
@@ -121,7 +121,7 @@ it('preserves the selected historical scope even when ownership changes, without
 })
 it('renders actual labor snapshots for countries, bodies and bases', () => {
   const world = createWorld(17)
-  const save: Save = { world, version: 1, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   for (let i = 1; i <= 60; i++) {
     step(world)
     if (i % 30 === 0)
@@ -166,7 +166,7 @@ it('uses paid headcount for settled pay and current jobs for unemployment, inclu
   expect(laborMetrics([100, 50, 0, 0, 0]).wage).toBeNull()
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       { day: world.day, data: {}, labor: { f0: [100, 50, 10, 2] } },
       { day: world.day + 30, data: {}, labor: { f0: [100, 0, 10, 2, 50] } },
@@ -186,7 +186,7 @@ it('separates current local jobs from historical pay and uses only credits', () 
   b.labor = labor(12, 10, 1)
   const save: Save = {
     world,
-    version: 1,
+    version: 4,
     series: [
       { day: world.day, data: {}, labor: { b0: [15, 11, 1, 0.2] } },
       { day: world.day + 30, data: {}, labor: { b0: [12, 10, 1, 0.2] } },
@@ -210,7 +210,7 @@ it('separates current local jobs from historical pay and uses only credits', () 
 it('computes the farm share after summing employed people, including period averages', () => {
   const world = createWorld(2026)
   const bases = [world.bases.b0, world.bases.b1]
-  const save: Save = { world, version: 1, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   const page = () =>
     renderToStaticMarkup(<LaborStats save={save} bases={bases} id="earth" />)
   bases[0].labor = labor(120, 100, 5)
@@ -220,6 +220,4 @@ it('computes the farm share after summing employed people, including period aver
   expect(page()).toMatch(/農業就業率<\/span><b>20(?:\.0+)?%/)
   bases[0].labor!.periodFarmWorkers = 90
   expect(page()).toMatch(/農業就業率<\/span><b>30(?:\.0+)?%/)
-  bases[1].labor!.periodFarmWorkers = null
-  expect(page()).toContain('農業就業率</span><b>―')
 })

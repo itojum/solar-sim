@@ -19,7 +19,7 @@ import { resources, resourceNames } from '../sim/core'
 import { populationRows } from './populationRows'
 import { bodySummary, systemShares } from '../sim/bodyStats'
 import type { Save } from '../worker/types'
-import { amount, colors, date, goods, names, planets } from './common'
+import { amount, colors, goods, names, planets } from './common'
 import { thumbnail } from './Satellites'
 import './bodyStats.css'
 
@@ -75,7 +75,6 @@ function Population({ save, body }: { save: Save; body: string }) {
     [rows, ids, body],
   )
   const offEarth = settled.filter((id) => id !== 'earth')
-  const historyGap = save.series.length > 0 && !save.series[0].population
   return (
     <section className="bs-pop">
       <div className="an-tools">
@@ -168,9 +167,6 @@ function Population({ save, body }: { save: Save; body: string }) {
       </div>
       <small>
         軌道上の拠点を含む居住者を集計。訪問者と船内の乗客は含みません。
-        {historyGap &&
-          rows.length > 0 &&
-          '旧セーブの天体別記録は' + date(rows[0].day) + 'からです。'}
       </small>
     </section>
   )

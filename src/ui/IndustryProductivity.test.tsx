@@ -66,7 +66,7 @@ it('weights by scheduled hours and handles gaps in older rolling windows', () =>
   ).toBeCloseTo(3)
   const html = renderToStaticMarkup(
     <IndustryProductivity
-      save={{ world: w, version: 3, average, series: [] }}
+      save={{ world: w, version: 4, average, series: [] }}
       averaged
     />,
   )

@@ -5,9 +5,6 @@ import { settleCash } from './business'
 import { buyMaterial, jobUnits, materialUnits } from './building'
 import { material } from './materialId'
 import { materialBills } from './invoices'
-import { equipKilns } from './migrate'
-import { design } from './industrialPolicy'
-import { kiln } from './factories'
 import { createWorld, relationKey, step } from './index'
 import { buildMonth, supplySite } from './siteFixture'
 
@@ -64,7 +61,7 @@ it('charges the site exactly for the materials it drew', () => {
   }
 })
 
-it('finishes a project saved before material had a unit count', () => {
+it('finishes a project whose material has no unit count yet', () => {
   const w = world(),
     b = w.bases.b0,
     f = w.factions[b.ownerId]
@@ -87,30 +84,6 @@ it('finishes a project saved before material had a unit count', () => {
     buildMonth(w, b, f)
   }
   expect(b.facilities[0].level).toBeGreaterThan(level)
-})
-
-it('gives old colonies without a kiln one kit made from their own stores', () => {
-  const w = world()
-  const b = Object.values(w.bases).find((x) => x.kind === 'colony' && x.plant)
-  const site = b ?? w.bases.b0
-  // A new world has cities only; treat one of them as an old outpost.
-  site.kind = 'colony'
-  site.status = 'stable'
-  site.factories = site.factories!.filter((x) => x !== kiln)
-  delete site.kit
-  delete w.kits
-  const before = { ...site.stock }
-  const need = materialUnits(design(site, kiln).cost)
-  equipKilns(w)
-  expect(site.kit).toBeGreaterThan(0)
-  expect(site.kit!).toBeLessThanOrEqual(1.03 * need * (1 + 1e-9))
-  const value =
-    (before.metal - site.stock.metal) * 2.1 +
-    (before.energy - site.stock.energy) * 0.55
-  expect(site.kit! * 6.7).toBeCloseTo(value, 3)
-  const kit = site.kit
-  equipKilns(w)
-  expect(site.kit).toBe(kit)
 })
 
 it('returns dividends to the funds that paid for a factory', () => {

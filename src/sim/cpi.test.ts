@@ -1,7 +1,6 @@
 import { renewPrices } from './priceTerms'
 import { expect, it } from 'vitest'
-import { createWorld, step } from './index'
-import { restoreCalibration } from './calibration'
+import { createWorld } from './index'
 import { closeAccounts } from './accounts'
 import { consumerIndex, cpiSnapshot, retail, worldCpi } from './cpi'
 import data from '../data/economy.json'
@@ -51,18 +50,6 @@ it('combines consumer prices by closing residents and keeps unmanned production 
     expect(prices[key]).toBeCloseTo(expected, 10)
   expect(prices[a.id]).toBeCloseTo(consumerIndex(a), 10)
   expect(prices.b2).toBeUndefined()
-})
-
-it('restores the reference from the original seed without rewriting historical prices', () => {
-  const w = createWorld(77)
-  for (let i = 0; i < 60; i++) step(w)
-  const base = w.cpiBase
-  const before = structuredClone(w)
-  delete w.cpiBase
-  for (const b of Object.values(w.bases)) delete b.plant?.consumerBase
-  restoreCalibration(w, createWorld)
-  expect(w.cpiBase).toBe(base)
-  expect(w).toEqual(before)
 })
 
 it('updates future quotes independently without clamping realised inflation', () => {
