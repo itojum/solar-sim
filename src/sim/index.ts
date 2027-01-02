@@ -210,6 +210,7 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
             ...city,
             shipyard: slot < 2,
             capitalShare: country.cities[0].share,
+            linesPerThousand: countryEquipment[country.id].linesPerThousand,
           },
           city.population - crew,
         )

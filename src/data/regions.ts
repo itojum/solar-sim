@@ -5,6 +5,7 @@ import type { Resource, Tech } from '../sim/types'
 export type City = {
   shipyard?: boolean
   capitalShare?: number
+  linesPerThousand?: number
   name: string
   coordinates: [number, number]
   officeTools?: ToolLevel
