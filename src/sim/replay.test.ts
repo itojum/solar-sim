@@ -25,21 +25,26 @@ const input: Replay = {
 it('replays every day and intervention in two independently generated worlds', () => {
   let steps = 0
   let applied = 0
-  const diff = compareReplay(input, sim, {
-    ...sim,
-    step(w) {
-      sim.step(w)
-      steps++
+  const diff = compareReplay(
+    input,
+    sim,
+    {
+      ...sim,
+      step(w) {
+        sim.step(w)
+        steps++
+      },
+      intervene(w, command) {
+        sim.intervene(w, command)
+        const { after, command: expected } = input.actions[applied++]
+        expect(w.commands.at(-1)).toEqual({
+          ...expected,
+          day: sim.START_DAY + after,
+        })
+      },
     },
-    intervene(w, command) {
-      sim.intervene(w, command)
-      const { after, command: expected } = input.actions[applied++]
-      expect(w.commands.at(-1)).toEqual({
-        ...expected,
-        day: sim.START_DAY + after,
-      })
-    },
-  })
+    10,
+  )
   expect(diff).toBeUndefined()
   expect(steps).toBe(input.days)
   expect(applied).toBe(input.actions.length)
@@ -89,6 +94,29 @@ it('stops on the first divergent day even without interventions', () => {
     actions: [],
   })
   expect(diff?.rngState.reference).not.toBe(diff?.rngState.candidate)
+})
+
+it('finds the exact first divergent day when comparing at intervals', () => {
+  const run = { seed: 0, days: 25, actions: [] }
+  const alter = () => {
+    let start = 0
+    return {
+      ...sim,
+      createWorld(seed: number) {
+        const w = sim.createWorld(seed)
+        start = w.day
+        return w
+      },
+      step(w: ReturnType<typeof sim.createWorld>) {
+        sim.step(w)
+        if (w.day - start === 13) w.rngState ^= 1
+      },
+    }
+  }
+  expect(compareReplay(run, sim, alter(), 10)).toMatchObject({
+    elapsed: 13,
+    path: ['rngState'],
+  })
 })
 
 it('rejects commands that would be skipped or replayed out of order', () => {
@@ -147,7 +175,7 @@ function wasmReplay(live = true) {
 it('replays 360 days in two Wasm instances with one production call per closing and none on other days', () => {
   const a = wasmReplay()
   const b = wasmReplay()
-  expect(compareReplay(input, a.replay, b.replay)).toBeUndefined()
+  expect(compareReplay(input, a.replay, b.replay, 10)).toBeUndefined()
   expect(a.count()).toBe(12)
   expect(b.count()).toBe(12)
 }, 180_000)
@@ -155,7 +183,7 @@ it('replays 360 days in two Wasm instances with one production call per closing 
 it('locates the first TS difference after grouping pre-production financing', () => {
   // Isolate the phase 2 change in financing order from the live route solver.
   const { replay } = wasmReplay(false)
-  const diff = compareReplay(input, sim, replay)
+  const diff = compareReplay(input, sim, replay, 10)
   // All regions now obtain pre-production financing before the first
   // settlement. Allow only the observed first rounding difference here.
   if (diff) {

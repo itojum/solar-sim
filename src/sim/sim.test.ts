@@ -23,8 +23,9 @@ describe('deterministic history', () => {
     const [first, other] = [sim.createWorld(456), sim.createWorld(456)]
     expect(other).toEqual(first)
     expect(sim.createWorld(457)).not.toEqual(first)
-    advance(first, 720)
-    advance(other, 720)
+    // 年をまたぐ進行は replay.test.ts で確かめる。
+    advance(first, 90)
+    advance(other, 90)
     expect(other).toEqual(first)
   })
   it('replays commands across a mid-campaign JSON round trip', () => {
