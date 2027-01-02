@@ -11,7 +11,7 @@ export function populationRows({ series, world, annualView }: Save): Row[] {
       population,
     })
   }
-  if (!rows.length || (!annualView && rows.at(-1)!.day < world.day))
+  if (!annualView && (!rows.length || rows.at(-1)!.day < world.day))
     rows.push({ day: world.day, population: bodyPopulation(world) })
   return rows
 }

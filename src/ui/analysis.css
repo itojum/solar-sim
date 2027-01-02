@@ -433,9 +433,6 @@
   padding: 6px 0 2px;
   line-height: 1.85;
 }
-.metricPicker .combo {
-  min-width: 190px;
-}
 .an .chartTools {
   gap: 10px 16px;
   margin-bottom: 12px;

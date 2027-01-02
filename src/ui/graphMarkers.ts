@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type uPlot from 'uplot'
 import type { HistoryEvent, World } from '../sim/types'
 import { YEAR } from '../sim/core'
@@ -12,6 +12,8 @@ import {
 import { date } from './common'
 
 export const noMarkers: uPlot.Plugin[] = []
+export const MarkerLegend = createContext<ReactNode>(null)
+export const useMarkerLegend = () => useContext(MarkerLegend)
 export const Markers = createContext(noMarkers)
 export const useMarkers = () => useContext(Markers)
 
@@ -46,13 +48,19 @@ export function importance(e: HistoryEvent) {
   }
 }
 
-export function graphEvents(w: World, years: number, subject?: string) {
+export function graphEvents(
+  w: World,
+  years: number,
+  subject?: string,
+  end = w.day,
+) {
   const start = years ? w.day - years * YEAR : -Infinity
   const local = subject ? w.bases[subject] : undefined
   const manual: Point[] = []
   const found: (Point & { weight: number })[] = []
   for (let i = w.chronicle.length - 1; i >= 0; i--) {
     const e = w.chronicle[i]
+    if (e.day > end) continue
     if (e.day < start) break
     if (intervention(e)) {
       manual.push({ e, topic: 'intervention' })

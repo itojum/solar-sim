@@ -1,7 +1,3 @@
-import { Combo } from './Combo'
-
-// A long list of measures folds into one searchable field, so the controls
-// stay on a single line above the chart.
 export function MetricPicker({
   labels,
   value,
@@ -12,19 +8,20 @@ export function MetricPicker({
   onChange: (index: number) => void
 }) {
   return (
-    <label className="metricPicker">
-      <span>指標</span>
-      <Combo
-        aria-label="グラフの指標"
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-      >
-        {labels.map((label, i) => (
-          <option key={label} value={i}>
-            {label}
-          </option>
-        ))}
-      </Combo>
-    </label>
+    <div
+      className="an-switch metricPicker"
+      role="group"
+      aria-label="グラフの指標"
+    >
+      {labels.map((label, i) => (
+        <button
+          key={label}
+          aria-pressed={value === i}
+          onClick={() => onChange(i)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   )
 }

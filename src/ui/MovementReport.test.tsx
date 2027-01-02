@@ -13,6 +13,8 @@ it('renders the selected routes, host and missing history instead of a zero', ()
     renderToStaticMarkup(
       <MovementReport w={w} scope="base" id={a.id} years={0} />,
     )
+  expect(html()).toContain('翌年から')
+  w.day += 366
   const report = html()
   expect(report).toContain('地上移住の純移動')
   expect(report).toContain('-34人')
