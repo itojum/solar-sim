@@ -1,6 +1,10 @@
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
+import { engine } from '../wasm/engine'
+import type { Household, Households } from './households'
+import type { Academy } from './labs'
+import { newLoan } from './loanLedger'
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'
 import type { Plant } from './accounts'
@@ -162,12 +166,27 @@ export function layOutInstitutions(x: Institutions): Institutions {
   return full
 }
 
+type BaseTail = Pick<
+  Full<Base>,
+  | 'production'
+  | 'blockade'
+  | 'capacity'
+  | 'distance'
+  | 'balance'
+  | 'reserves'
+  | 'growth'
+  | 'shortages'
+>
+// V8 shares the layout of an object literal only up to 128 fields. Beyond
+// that, each object made before the function warms up gets a layout of its
+// own, and every reader of a base has to look its fields up. Keep the literal
+// below the limit and add the remaining fields one by one, in the same order.
 export function layOutBase(x: Base): Base {
   // These quantities often start as whole numbers on Earth. Reserve
   // double fields before copying the actual values so the first fractional
   // update or off-world site does not invalidate optimized Base readers.
   // All placeholders are overwritten before the record escapes.
-  const full: Full<Base> = {
+  const head = {
     orbitalLink: x.orbitalLink,
     operationBatch: x.operationBatch,
     larder: x.larder,
@@ -294,15 +313,16 @@ export function layOutBase(x: Base): Base {
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
     identity: NaN,
-    production: NaN,
-    blockade: x.blockade,
-    capacity: NaN,
-    distance: NaN,
-    balance: x.balance,
-    reserves: x.reserves,
-    growth: NaN,
-    shortages: NaN,
   }
+  const full = head as typeof head & BaseTail as Full<Base>
+  full.production = NaN
+  full.blockade = x.blockade
+  full.capacity = NaN
+  full.distance = NaN
+  full.balance = x.balance
+  full.reserves = x.reserves
+  full.growth = NaN
+  full.shortages = NaN
   full.damage = x.damage
   full.normalFood = x.normalFood
   full.normalEnergy = x.normalEnergy
@@ -612,9 +632,26 @@ export const academyFields = {
   engineeringSeats: undefined,
   retraining: undefined,
   archive: undefined,
-} satisfies Partial<import('./labs').Academy>
+} satisfies Partial<Academy>
 
-export const groupFields = {
+export const blankAcademy = (): Academy => ({
+  force: 0,
+  skilled: 0,
+  engineers: 0,
+  scientists: 0,
+  seats: 0,
+  faculty: 0,
+  researchers: 0,
+  power: 0,
+  education: 0,
+  allowance: 0,
+  spent: 0,
+  uptime: 0,
+  training: 0,
+  ...academyFields,
+})
+
+const groupFields = {
   companyTransfer: undefined,
   durables: undefined,
   bonds: undefined,
@@ -626,9 +663,23 @@ export const groupFields = {
   leisure: undefined,
   incomeRecord: undefined,
   fundUnits: undefined,
-} satisfies Partial<import('./households').Household>
+} satisfies Partial<Household>
 
-export const householdFields = {
+export const blankGroup = (): Household => ({
+  population: 0,
+  savings: 0,
+  wages: 0,
+  support: 0,
+  dividends: 0,
+  benefits: 0,
+  spent: 0,
+  standard: 0,
+  essential: 0,
+  optional: 0,
+  ...groupFields,
+})
+
+const householdFields = {
   spillover: undefined,
   retiredGoods: undefined,
   secondary: undefined,
@@ -645,13 +696,47 @@ export const householdFields = {
   means: undefined,
   support: undefined,
   mortgage: undefined,
-} satisfies Partial<import('./households').Households>
+} satisfies Partial<Households>
 
+export function blankHouseholds(groups: Household[]): Households {
+  const h = {
+    groups,
+    poverty: 0,
+    inequality: 0,
+    duration: 0,
+    hardship: 0,
+    basics: 0,
+    essentials: NaN,
+    extra: 0,
+    basicScale: 1,
+    realized: 1,
+    income: 0,
+    ...householdFields,
+  }
+  h.essentials = 0
+  return h
+}
+
+// Deleting a field other than the last one turns an object into a slow
+// dictionary for good. Remove fields from the end, down to the first one
+// out of place, and add them again in the order of a new record.
 function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
   const saved = { ...record }
-  const keys = Object.keys(fields) as (keyof T)[]
-  for (let i = keys.length - 1; i >= 0; i--) delete record[keys[i]]
-  for (const key of keys) record[key] = saved[key]
+  const keys = Object.keys(saved) as (keyof T)[]
+  const order = keys
+    .filter((key) => !Object.hasOwn(fields, key))
+    .concat(Object.keys(fields) as (keyof T)[])
+  let first = 0
+  while (first < keys.length && keys[first] === order[first]) first++
+  for (let i = keys.length - 1; i >= first; i--) delete record[keys[i]]
+  for (let i = first; i < order.length; i++) record[order[i]] = saved[order[i]]
+}
+
+// Copy a saved record into a new one of the common layout. A field missing
+// from an older save stays undefined instead of taking the opening value.
+function refill<T extends object>(blank: T, saved: T): T {
+  for (const key of Object.keys(blank) as (keyof T)[]) blank[key] = saved[key]
+  return Object.assign(blank, saved)
 }
 
 export function layOutWorld(w: World) {
@@ -674,6 +759,10 @@ export function layOutWorld(w: World) {
     const f = w.factions[id]
     if (f.knowledge)
       f.knowledge = Object.assign(layOutKnowledge(f.knowledge), f.knowledge)
+    // Binding a loan later would replace its balance field in place and turn
+    // it into a dictionary. Nothing else refers to the loans yet.
+    if (f.bank && !engine?.world)
+      f.bank.book = f.bank.book.map((loan) => newLoan(f.bank!, loan))
   }
   // The base table survives, but its indexed objects are about to change.
   invalidateBases(w)
@@ -689,13 +778,12 @@ export function layOutWorld(w: World) {
       }
     }
     if (b.academy) {
-      restoreOptional(b.academy, academyFields)
+      b.academy = refill(blankAcademy(), b.academy)
     }
     if (b.households) {
-      const h = b.households
-      // Required fields precede the optional fields in each saved row.
-      restoreOptional(h, householdFields)
-      for (const group of h.groups) restoreOptional(group, groupFields)
+      const groups = b.households.groups.map((g) => refill(blankGroup(), g))
+      b.households = refill(blankHouseholds(groups), b.households)
+      b.households.groups = groups
     }
     if (b.demography)
       b.demography = Object.assign(layOutDemography(b.demography), b.demography)

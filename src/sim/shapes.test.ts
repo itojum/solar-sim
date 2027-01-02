@@ -1,3 +1,5 @@
+// @ts-expect-error The app project has no Node.js types.
+import { setFlagsFromString } from 'node:v8'
 import { expect, it } from 'vitest'
 import { baseIndex } from './baseIndex'
 import { newFaction } from './core'
@@ -136,4 +138,73 @@ it('preserves legacy fields when restoring national and local records', () => {
   expect(site.demography).toHaveProperty('legacy', 3)
   expect(site.institutions).toHaveProperty('legacy', 4)
   expect(JSON.stringify(copy) === JSON.stringify(w)).toBe(true)
+})
+
+// Reads V8 itself: equal key lists can still hide separate internal layouts.
+function inspectV8() {
+  setFlagsFromString('--allow-natives-syntax')
+  return {
+    fast: new Function('x', 'return %HasFastProperties(x)') as (
+      x: object,
+    ) => boolean,
+    same: new Function('a', 'b', 'return %HaveSameMap(a, b)') as (
+      a: object,
+      b: object,
+    ) => boolean,
+  }
+}
+
+it('shares fast V8 layouts among site records in new and reloaded worlds', () => {
+  const v8 = inspectV8()
+  const w = createWorld(3)
+  for (let day = 0; day < 120; day++) step(w)
+  const saved = JSON.parse(JSON.stringify(w)) as World
+  // Contracts as a save keeps them: plain balances in the middle of the row.
+  const bank = Object.values(saved.factions).find((f) => f.bank)!.bank!
+  const terms = { base: 'b0', name: '農業', balance: 1, principal: 1, rate: 0 }
+  bank.book.push({ ...terms, missed: 0, stake: 0, age: 0 })
+  const copy = JSON.parse(JSON.stringify(saved)) as World
+  layOutWorld(copy)
+  const loans = Object.values(copy.factions).flatMap((f) => f.bank?.book ?? [])
+  expect(loans.every((x) => v8.fast(x))).toBe(true)
+  expect(bank.book.at(-1)!.balance).toBe(1)
+  expect(JSON.stringify(copy) === JSON.stringify(saved)).toBe(true)
+  for (let day = 0; day < 60; day++) step(copy)
+  for (const world of [w, copy]) {
+    const sites = Object.values(world.bases)
+    const groups = [
+      sites,
+      sites.flatMap((b) => b.academy ?? []),
+      sites.flatMap((b) => b.households ?? []),
+      sites.flatMap((b) => b.households?.groups ?? []),
+    ]
+    for (const rows of groups) {
+      // V8 may leave a few rows on the layout before its last migration.
+      const kinds: object[] = []
+      for (const x of rows)
+        if (!kinds.some((k) => v8.same(k, x))) kinds.push(x)
+      expect(rows.length).toBeGreaterThan(10)
+      expect(rows.filter((x) => !v8.fast(x))).toHaveLength(0)
+      expect(kinds.length).toBeLessThanOrEqual(3)
+    }
+  }
+})
+
+it('leaves figures absent from older resident records undefined', () => {
+  const w = createWorld(3)
+  for (let day = 0; day < 30; day++) step(w)
+  const copy = JSON.parse(JSON.stringify(w)) as World
+  const h = copy.bases.b0.households!
+  Object.assign(h, { legacy: 1 })
+  Object.assign(h.groups[0], { legacy: 2 })
+  Reflect.deleteProperty(h, 'basicScale')
+  Reflect.deleteProperty(h.groups[0], 'essential')
+  Reflect.deleteProperty(copy.bases.b0.academy!, 'uptime')
+  const text = JSON.stringify(copy)
+  layOutWorld(copy)
+  const site = copy.bases.b0
+  expect(site.households!.basicScale).toBeUndefined()
+  expect(site.households!.groups[0].essential).toBeUndefined()
+  expect(site.academy!.uptime).toBeUndefined()
+  expect(JSON.stringify(copy) === text).toBe(true)
 })
