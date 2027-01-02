@@ -5,7 +5,7 @@ import { groundMarket } from './ground'
 import { coldWorld, type World } from './index'
 import { products } from './products'
 
-it('prices a whole surface once per item before flights remove complete orders', ({
+it('prices the selected national lots once per item before flights remove complete orders', ({
   onTestFinished,
 }) => {
   const w = coldWorld(2026)
@@ -53,7 +53,9 @@ it('prices a whole surface once per item before flights remove complete orders',
   }
 
   const expected = run(structuredClone(w))
-  expect(expected.flights.length).toBe(48)
+  // Both sides have 24 distinct prices. Two leaders and one rotating
+  // alternative per side reach the auction for each of the two items.
+  expect(expected.flights.map(([, item]) => item)).toEqual([15, 15, 15, 16, 16, 16])
   const engine = testEngine()
   setEngine(engine)
   onTestFinished(() => setEngine(undefined))
@@ -63,6 +65,6 @@ it('prices a whole surface once per item before flights remove complete orders',
   const sizes = calls.mock.calls
     .filter(([id]) => id === 238)
     .map(([, words]) => (words - 1) / 11)
-  expect(sizes).toEqual([24 * 24, 24 * 24])
+  expect(sizes).toEqual([3 * 3, 3 * 3])
   expect(engine.world!.counts[22]).toBe(0)
 })
