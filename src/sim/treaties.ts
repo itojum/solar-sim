@@ -1,8 +1,10 @@
 import { record, relationKey } from './core'
+import { products } from './products'
+import { packTrade } from './tradeRows'
 import { tradeProfiles, type TradeProfile } from './tradeProfile'
 import type { World, Faction } from './types'
 
-type Basket = Record<number, number>
+type Basket = Float64Array
 type Side = {
   benefit: number
   balance: number
@@ -26,7 +28,11 @@ export type Treaty = {
   restraint?: number
   waitUntil: number
 }
-const sum = (a: Basket) => Object.values(a).reduce((n, v) => n + v, 0)
+function sum(a: Basket) {
+  let total = 0
+  for (let i = 0; i < a.length; i++) total += a[i]
+  return total
+}
 function position(
   f: Faction,
   profile: TradeProfile,
@@ -57,7 +63,7 @@ function position(
     protectedItems: number[] = []
   const priority: number[] = []
   for (let i = 0; i < profile.need.length; i++) {
-    const incoming = imports[i] ?? 0
+    const incoming = imports[i]
     const need = profile.need[i],
       advantage = profile.competitive[i]
     const shield =
@@ -67,7 +73,7 @@ function position(
       priority.push(i)
     relief += incoming * need
     if (shield) exposure += incoming
-    access += ((exports[i] ?? 0) * (advantage + other.need[i])) / 2
+    access += (exports[i] * (advantage + other.need[i])) / 2
   }
   // Narrow preferences to proven suppliers of goods with the largest domestic benefit.
   priority.sort(
@@ -107,26 +113,35 @@ export function negotiate(
   if (w.treatyDay === w.day) return
   w.treatyDay = w.day
   const flows: Record<string, Record<string, Basket>> = {},
-    totals: Record<string, number> = {}
+    totals: Record<string, { value: number }> = {}
   const coverage: Record<string, number> = {}
+  const nothing: Basket = new Float64Array(products.length)
   const keys = new Set(Object.keys(w.treaties ?? {}))
   for (const f of members) {
     f.customsPartner = undefined
     const buyers: Record<string, Basket> = {}
+    const own = (totals[f.id] ??= { value: 0 })
     flows[f.id] = buyers
     coverage[f.id] = 0
     for (const row of f.tradeWindow ?? []) {
       if (!row.suppliers) continue
       coverage[f.id]++
-      for (const [seller, goods] of Object.entries(row.suppliers)) {
-        const basket = (buyers[seller] ??= {})
-        keys.add(relationKey(seller, f.id))
-        for (const key in goods) {
-          const i = Number(key),
-            value = goods[i]
-          basket[i] = (basket[i] ?? 0) + value
-          totals[f.id] = (totals[f.id] ?? 0) + value
-          totals[seller] = (totals[seller] ?? 0) + value
+      const { partners, ends, items, values } = packTrade(row.suppliers)
+      for (let j = 0, k = 0; j < partners.length; j++) {
+        const seller = partners[j]
+        let basket = buyers[seller]
+        if (!basket) {
+          basket = buyers[seller] = new Float64Array(products.length)
+          keys.add(relationKey(seller, f.id))
+        }
+        const other = (totals[seller] ??= { value: 0 })
+        // Add one entry at a time to both turnovers, in ledger order, so
+        // the rounding does not depend on this layout.
+        for (; k < ends[j]; k++) {
+          const value = values[k]
+          basket[items[k]] += value
+          own.value += value
+          other.value += value
         }
       }
     }
@@ -147,8 +162,8 @@ export function negotiate(
       !profiles[y]
     )
       continue
-    const left = flows[x]?.[y] ?? {},
-      right = flows[y]?.[x] ?? {}
+    const left = flows[x]?.[y] ?? nothing,
+      right = flows[y]?.[x] ?? nothing
     const old = previous[key],
       level = old?.level ?? 0
     const volume = sum(left) + sum(right)
@@ -159,7 +174,7 @@ export function negotiate(
       profiles[y],
       left,
       right,
-      totals[x] ?? 0,
+      totals[x]?.value ?? 0,
       old?.sides[x],
     )
     const B = position(
@@ -168,7 +183,7 @@ export function negotiate(
       profiles[x],
       right,
       left,
-      totals[y] ?? 0,
+      totals[y]?.value ?? 0,
       old?.sides[y],
     )
     const trust = w.relations[key] ?? -100
