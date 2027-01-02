@@ -11,7 +11,9 @@ if (parentPort && workerData?.monthlyBundle) {
     pathToFileURL(workerData.monthlyBundle).href
   )
   parentPort.on('message', (data) => {
+    const start = workerData.trace && performance.now()
     closeRegions(data.page)
+    if (workerData.trace) data.computeMs = performance.now() - start
     // Older monthly bundles sent a single packed array.
     const legacy = data.page.data?.buffer
     parentPort.postMessage(
@@ -26,9 +28,9 @@ if (parentPort && workerData?.monthlyBundle) {
   parentPort.postMessage('ready')
 }
 
-async function connect(sim, bundle, counts) {
+async function connect(sim, bundle, counts, traffic) {
   const worker = new Worker(new URL(import.meta.url), {
-    workerData: { monthlyBundle: bundle, memory: globalThis.crossOriginIsolated ? 'shared' : 'copy' },
+    workerData: { monthlyBundle: bundle, trace: !!traffic, memory: globalThis.crossOriginIsolated ? 'shared' : 'copy' },
   })
   await once(worker, 'message')
   let termination, invalidPacket
@@ -41,6 +43,7 @@ async function connect(sim, bundle, counts) {
         invalidPacket = error
         throw error
       }
+      traffic?.sent(data, transfer)
       worker.postMessage(data, transfer)
       counts.verified++
       counts.sent++
@@ -51,6 +54,7 @@ async function connect(sim, bundle, counts) {
   }
   const controller = new sim.Monthly(port)
   worker.on('message', (data) => {
+    traffic?.received(data, sim.transfers)
     counts.replies++
     port.onmessage({ data })
   })
@@ -89,7 +93,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
   }
   const enabled = mode === 'worker'
   const economy = []
-  const session = enabled ? await connect(sim, bundle, counts) : undefined
+  const session = enabled ? await connect(sim, bundle, counts, observe?.traffic) : undefined
   const controller = mode === 'wasm' ? null : session?.controller ?? new sim.Monthly()
   const runDay = () => sim.step(world)
   const close = () => {

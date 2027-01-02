@@ -9,6 +9,7 @@
 - [年次の企業投資の候補探索を計測](investment-time.md)
 - [拠点規模別に月次処理を計測](site-cost.md)
 - [企業グループへの参加・調達・独立](company-groups.md)
+- [月次Workerの通信量と往復時間の年代別診断](monthly-traffic.md)
 - [地上取引で注文のない市場を省く](ground-orders.md)
 - [入金予定と企業与信の台帳走査を削減](finance-ledger.md)
 

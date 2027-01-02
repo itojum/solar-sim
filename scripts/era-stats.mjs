@@ -4,6 +4,7 @@ export function closingTimes(values) {
   const percentile = p => sorted[Math.ceil(n * p) - 1]
   return {
     n,
+    mean: n ? values.reduce((a, b) => a + b, 0) / n : null,
     median: n ? (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2 : null,
     p95: percentile(.95) ?? null,
     p99: percentile(.99) ?? null,
@@ -77,6 +78,61 @@ export function eraVolumes() {
       const row = { baseDays, inhabitedDays, shipDays, closings, workplaces, lots, privateLots }
       baseDays = inhabitedDays = shipDays = 0
       closings = workplaces = lots = privateLots = 0
+      return row
+    },
+  }
+}
+
+// Count backing stores once per message, before transferring detaches them.
+// Shared capacity is referenced, not copied. Exclude JS envelope metadata.
+function addPage(totals, page, transfer) {
+  const seen = new Set()
+  function visit(value) {
+    if (!value || typeof value !== 'object') return
+    if (ArrayBuffer.isView(value)) return visit(value.buffer)
+    if (seen.has(value)) return
+    seen.add(value)
+    if (value instanceof SharedArrayBuffer) totals.sharedBytes += value.byteLength
+    else if (value instanceof ArrayBuffer) {
+      if (transfer.includes(value)) totals.transferredBytes += value.byteLength
+      else totals.clonedBytes += value.byteLength
+    } else for (const child of Object.values(value)) visit(child)
+  }
+  visit(page)
+  totals.count++
+}
+
+// Monthly allows one request in flight. Attribute a reply and its latencies
+// to the interval in which the progress thread receives it, even if sent earlier.
+export function monthlyTraffic(now = () => performance.now()) {
+  const empty = () => ({ count: 0, sharedBytes: 0, transferredBytes: 0, clonedBytes: 0 })
+  let requests = empty(), replies = empty(), pending
+  const trips = [], compute = []
+  return {
+    sent(data, transfer) {
+      if (pending) throw Error('月次Workerの要求が重複しました')
+      addPage(requests, data.page, transfer)
+      pending = { seq: data.seq, start: now() }
+    },
+    received(data, transfers) {
+      const end = now()
+      if (!pending || pending.seq !== data.seq)
+        throw Error('月次Workerの返信番号が一致しません')
+      if (!Number.isFinite(data.computeMs) || data.computeMs < 0)
+        throw Error('月次Workerの計算時間が不正です')
+      addPage(replies, data.page, transfers(data.page))
+      trips.push(end - pending.start)
+      compute.push(data.computeMs)
+      pending = undefined
+    },
+    take() {
+      const row = {
+        requests, replies, pending: !!pending,
+        roundTripMs: closingTimes(trips), computeMs: closingTimes(compute),
+      }
+      requests = empty()
+      replies = empty()
+      trips.length = compute.length = 0
       return row
     },
   }

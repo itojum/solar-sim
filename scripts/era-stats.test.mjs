@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { closingTimes, eraVolumes, stages } from './era-stats.mjs'
+import { closingTimes, eraVolumes, monthlyTraffic, stages } from './era-stats.mjs'
 
 test('reports the median, nearest ranks and count without modifying the input', () => {
   const times = [8, 1, 7, 3]
-  assert.deepEqual(closingTimes(times), { n: 4, median: 5, p95: 8, p99: 8, max: 8 })
+  assert.deepEqual(closingTimes(times), { n: 4, mean: 4.75, median: 5, p95: 8, p99: 8, max: 8 })
   assert.equal(times[0], 8)
   assert.equal(closingTimes([]).median, null)
   assert.equal(closingTimes(Array.from({ length: 100 }, (_, i) => i + 1)).p95, 95)
@@ -55,4 +55,46 @@ test('separates daily presence from closing rows and resets only the interval', 
     baseDays: 2, inhabitedDays: 0, shipDays: 1, closings: 0,
     workplaces: 0, lots: 0, privateLots: 0,
   })
+})
+
+test('counts distinct shared, cloned and transferred storage before detachment across eras', () => {
+  let clock = 1
+  const traffic = monthlyTraffic(() => clock)
+  const shared = new SharedArrayBuffer(64)
+  const mask = new Uint32Array(2)
+  const page = {
+    input: { facts: { buffer: shared }, ids: new Uint32Array(shared, 4, 2),
+      jobs: { mask }, other: new Uint8Array(5) },
+    statements: { buffer: shared },
+  }
+  traffic.sent({ seq: 7, page }, [mask.buffer])
+  structuredClone(mask, { transfer: [mask.buffer] })
+  const first = traffic.take()
+  assert.deepEqual(first.requests, { count: 1, sharedBytes: 64, transferredBytes: 8, clonedBytes: 5 })
+  assert.equal(first.pending, true)
+  assert.equal(first.roundTripMs.mean, null)
+  clock = 9
+  const offers = new ArrayBuffer(24)
+  traffic.received({ seq: 7, computeMs: 2, page: { offers: { buffer: offers } } }, () => [offers])
+  traffic.sent({ seq: 8, page: {} }, [])
+  clock = 11
+  traffic.received({ seq: 8, computeMs: 1, page: {} }, () => [])
+  const next = traffic.take()
+  assert.equal(next.requests.count, 1)
+  assert.equal(next.replies.count, 2)
+  assert.equal(next.replies.transferredBytes, 24)
+  assert.equal(next.pending, false)
+  assert.equal(next.roundTripMs.mean, 5)
+  assert.equal(next.roundTripMs.p99, 8)
+  assert.equal(next.computeMs.mean, 1.5)
+  assert.equal(traffic.take().replies.count, 0)
+})
+
+test('rejects overlapping requests, stale replies and missing worker timings', () => {
+  const traffic = monthlyTraffic()
+  const request = { seq: 1, page: {} }
+  traffic.sent(request, [])
+  assert.throws(() => traffic.sent(request, []), /重複/)
+  assert.throws(() => traffic.received({ seq: 2 }), /返信番号/)
+  assert.throws(() => traffic.received(request), /計算時間/)
 })
