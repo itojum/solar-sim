@@ -202,3 +202,15 @@ it('leaves orders for space delivery when there is no local supply', () => {
   }
   expect(w.unposted?.length ?? 0).toBe(0)
 })
+
+it('does not quote a seller at the surface bid ceiling and still clears a cheaper offer', () => {
+  const { w, a, b, c, d } = fixture()
+  a.plant!.price[steel] = c.plant!.price[steel]
+  const before = a.plant!.stock[steel]
+  a.plant!.target[steel] = before
+  b.plant!.target[steel] = b.plant!.stock[steel]
+  groundMarket(w, [], new Map(), new Map())
+  expect(a.plant!.stock[steel]).toBe(before)
+  expect(b.plant!.stock[steel]).toBeCloseTo(0)
+  expect(c.plant!.stock[steel] + d.plant!.stock[steel]).toBeCloseTo(65)
+})

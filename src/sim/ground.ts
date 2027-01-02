@@ -1015,7 +1015,7 @@ function allocate(
   }
 }
 
-function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Region[], i: number) {
+function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Region[], i: number, highest: number) {
   let selling = false
   // Keep the price and remaining quantities with each depot while the
   // current product is on the market. No per-product map rebuild.
@@ -1056,6 +1056,10 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
       if (!depot.available) continue
       const held = stock(b, i)
       if (!(held > 0)) continue
+      // Manufactured goods cannot be sold below their posted price.
+      // Keep two-sided ports: a matching buyer/seller changes the auction's
+      // credit checks even when the offer itself is too expensive.
+      if (i >= 5 && !(left > 0) && b.plant.price[i] >= highest) continue
       const owned = merchantOffer(w, b, i)
       if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
         continue
@@ -1217,7 +1221,7 @@ export function groundMarket(
   }
   // Only two or more surface ports can trade by land. Singletons still
   // contribute to demand, industrial losses and ship orders.
-  const markets: { book: Region[]; demand: Uint8Array; selling: boolean }[] = []
+  const markets: { book: Region[]; demand: Uint8Array; highest: Float64Array; selling: boolean }[] = []
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
       const site = book[0].sites[0]
@@ -1230,7 +1234,8 @@ export function groundMarket(
     // A bid opens only the surface on which it was placed. A shortage on
     // another body cannot use these offers, even under a fixed contract.
     const demand = new Uint8Array(products.length)
-    markets.push({ book, demand, selling: !!wasmGaps })
+    const highest = new Float64Array(products.length)
+    markets.push({ book, demand, highest, selling: !!wasmGaps })
     book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
     for (const region of book) {
       // Input targets are fixed during clearing. Sum in site order while
@@ -1243,7 +1248,10 @@ export function groundMarket(
         let total = 0
         for (let i = 0; i < products.length; i++) {
           const amount = depot.flow.ordered[i]
-          if (amount > 0) demand[i] = 1
+          if (amount > 0) {
+            demand[i] = 1
+            highest[i] = Math.max(highest[i], depot.bids[i])
+          }
           if (!wasmGaps) total += amount * depot.bids[i]
           if (needs && i >= 5 && depot.b.plant.inputs[i] > 0)
             needs[i] += Math.max(0, Math.min(depot.b.plant.inputs[i], storeGoal(depot.b, i)))
@@ -1802,7 +1810,7 @@ export function groundMarket(
       let canTrade = !!lots
       if (lots) lots(i)
       else for (const market of markets) {
-        market.selling = !!market.demand[i] && prepareLots(nextLot, w, market.book, i)
+        market.selling = !!market.demand[i] && prepareLots(nextLot, w, market.book, i, market.highest[i])
         if (market.selling) canTrade = true
       }
       settlement = 0
