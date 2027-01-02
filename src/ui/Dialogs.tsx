@@ -122,7 +122,7 @@ export function Intervention({
           : kind === 'death'
             ? person || w.activePeople[0]
             : f
-  const owner = w.factions[w.bases[b]?.ownerId]
+  const owner = section === 0 ? w.factions[w.bases[b]?.ownerId] : undefined
   const fleet = owner?.fleet?.summary
   const counts = fleet?.counts
   const countries = Object.keys(w.factions).filter(
