@@ -31,6 +31,8 @@ it('isolates the fixed freight term from scalable entry and market quotes', () =
       last: 1080,
       months: 0,
       profit: 0,
+      turnover: 0,
+      units: p.lots[0].units,
       years: Array(3).fill(240 * scale),
     }
     a.businesses = {

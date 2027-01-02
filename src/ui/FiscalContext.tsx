@@ -44,7 +44,6 @@ export function FiscalContext({
       </div>
       <p className="an-note">
         GDPは生産額から中間投入額を引いた付加価値です。歳入には所得税・法人税・消費税・関税・医療保険料と政府間の受取額を含みます。どちらも同じ期間の決算から年換算し、1人当たりの額には決算時の居住人口を使います。
-        {pop == null ? '旧記録の人口は次の決算から反映されます。' : ''}
       </p>
       <div className="incomeBreakdown" aria-label="所得税の計算">
         <div>
@@ -69,9 +68,7 @@ export function FiscalContext({
             {pct(b.nextIncomeRate ?? b.finance.incomeRate)}。{' '}
           </>
         )}
-        {payroll == null
-          ? '旧記録に給与総額がないため、実効税率は未集計です。'
-          : '未払いの給与は支給時に課税します。年換算は30日分 ×（365.2425 ÷ 30）です。'}
+        未払いの給与は支給時に課税します。年換算は30日分 ×（365.2425 ÷ 30）です。
       </p>
       {a.household != null && (
         <p className="an-note">

@@ -102,6 +102,7 @@ it.each(['cargo', 'migration', 'tour', 'return', 'warship'] as const)(
         supply: 70,
         siege: 0,
         cause: 'test',
+        prewarDamage: 0,
       })
     } else if (kind !== 'cargo') {
       s.travel = kind
@@ -122,52 +123,6 @@ it.each(['cargo', 'migration', 'tour', 'return', 'warship'] as const)(
   },
 )
 
-import { renewBookings } from './migrate'
-import { closestSolarAU, isRouteSafe, position, lambert } from '../orbit'
-it('updates a legacy pending Sun-crossing booking before departure', () => {
-  const { w, s, f } = scenario()
-  f.tech.propulsion = 5
-  delete s.engine // Legacy saves did not track the installed propulsion unit.
-  const depart = 9920.5,
-    arrive = depart + 6
-  const r1 = position('earth', depart),
-    r2 = position('mars', arrive)
-  s.route = {
-    from: 'earth',
-    to: 'mars',
-    r1,
-    v1: lambert(r1, r2, 6)!.v1,
-    depart,
-    arrive,
-    dv: 99,
-  }
-  expect(isRouteSafe(s.route)).toBe(false)
-  renewBookings(w)
-  expect(w.ships[s.id]).toBeDefined()
-  expect(isRouteSafe(s.route)).toBe(true)
-})
-
-it('preserves launched legacy routes and replaces future bookings inside 0.3 AU', () => {
-  const { w, s, f } = scenario()
-  f.tech.propulsion = 5
-  delete s.engine
-  const depart = 20000
-  const r1 = position('earth', depart)
-  const old = {
-    from: 'earth', to: 'venus', depart, arrive: depart + 62, r1,
-    v1: lambert(r1, position('venus', depart + 62), 62)!.v1, dv: 75,
-  }
-  expect(closestSolarAU(old)).toBeCloseTo(0.154, 3)
-  s.route = structuredClone(old)
-  w.day = depart + 1
-  renewBookings(w)
-  expect(s.route).toEqual(old)
-  w.day = depart - 1
-  renewBookings(w, 0.1)
-  expect(w.ships[s.id]).toBe(s)
-  expect(isRouteSafe(s.route)).toBe(true)
-  expect(s.route.to).toBe('venus')
-})
 
 it('keeps transit in manifests, wakes for losses and rebuilds at closing', () => {
   const { w, b, f, r, s } = scenario()

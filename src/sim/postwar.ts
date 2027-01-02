@@ -24,12 +24,11 @@ export type PeaceTerms = {
 }
 
 // Open only on actual peace (including a fleet lost in transit).
-// A legacy war has no reliable pre-war baseline. Do not infer damage.
 export function agreePeace(w: World, war: War, attackerWon: boolean) {
   const b = w.bases[war.targetId]
   const payer = attackerWon ? war.defender : war.attacker
   const recipient = attackerWon ? war.attacker : war.defender
-  const floor = war.prewarDamage ?? b.damage
+  const floor = war.prewarDamage
   const limit = Math.max(0, (w.factions[payer].budget?.revenue ?? 0) * 0.02)
   const remainingDamage = Math.max(0, b.damage - floor)
   if (!limit && !remainingDamage) return ''

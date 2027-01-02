@@ -2,7 +2,6 @@ import type { Save, SlotHead } from './types'
 
 // 保存領域の読み書き。画面を止めないよう、JSONへの変換も含めてWorkerで行う。
 // 本体は枠の番号、保存画面に出す見出しは `head:番号` をキーにして同じ場所へ置く。
-// 本体のキーと形式は以前と同じなので、データベースの版は上げない。
 export const slots = [0, 1, 2, 3]
 const key = (id: number) => 'head:' + id
 let db: Promise<IDBDatabase> | undefined
@@ -34,8 +33,7 @@ async function transact<T>(
 const head = (save: Save): SlotHead => ({
   day: save.world.day,
   seed: save.world.seed,
-  // 1品目1施設に再編する前の保存は読み込めない。
-  readable: !!save.world.plants,
+  version: save.version,
 })
 
 export async function writeSave(id: number, save: Save) {
@@ -55,27 +53,9 @@ export function readSlot(id: number) {
       req.result === undefined ? undefined : JSON.parse(req.result)
   })
 }
-// 見出しのない以前の保存は、最初の1回だけ本体を開いて見出しを補う。
-// 1枠ずつ別の取引にして、複数の世界を同時に展開しない。
-export async function listSlots() {
-  const list: (SlotHead | undefined)[] = []
-  for (const id of slots)
-    list.push(
-      await transact('readwrite', (store) => {
-        let found: SlotHead | undefined
-        const top = store.get(key(id))
-        top.onsuccess = () => {
-          found = top.result
-          if (found) return
-          const body = store.get(id)
-          body.onsuccess = () => {
-            if (body.result === undefined) return
-            found = head(JSON.parse(body.result))
-            store.put(found, key(id))
-          }
-        }
-        return () => found
-      }),
-    )
-  return list
+export function listSlots() {
+  return transact('readonly', (store) => {
+    const heads = slots.map((id) => store.get(key(id)))
+    return () => heads.map((req): SlotHead | undefined => req.result)
+  })
 }

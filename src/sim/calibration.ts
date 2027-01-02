@@ -12,7 +12,7 @@ import { openProductionMonth } from './market'
 import { captureInputs } from './quality'
 import { START_DAY, resources } from './core'
 import type { Accounts } from './accounts'
-import type { OpeningMode, World } from './types'
+import type { World } from './types'
 
 // IMF WEO, NGDPD / WEOWORLD, 2026, expressed here in whole US dollars.
 // This fixed conversion is for presentation. Budgets and ledgers stay in Cr.
@@ -269,21 +269,4 @@ export function calibrateOpening(
   openingAccounts(w, sim)
   setConsumerBase(w)
   postCpi(w)
-}
-// A saved world may be centuries old or affected by player actions. Rebuild
-// the opening benchmark from its original seed, never from today's production.
-export function restoreCalibration(
-  w: World,
-  create: (seed: number, mode?: OpeningMode) => World,
-) {
-  const calibrated = w.usdPerCr && w.usdPerCr > 0 && Number.isFinite(w.usdPerCr)
-  if (calibrated && w.cpiBase && w.serviceBasePrices) return
-  const opening = create(w.seed, w.scenario ?? w.randomNations)
-  w.serviceBasePrices ??= opening.serviceBasePrices
-  if (!w.cpiBase) setConsumerBase(w, opening.cpiBase)
-  if (calibrated) return
-  w.usdPerCr = opening.usdPerCr
-  if (w.accountsDay === undefined && w.day < START_DAY + 30)
-    openingAccounts(w, opening)
-  return opening
 }

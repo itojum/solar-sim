@@ -32,7 +32,7 @@ it('exposes the selected country, fiscal graph, tax breakdown and import duties'
       series.push({ day: world.day, fiscal: fiscalSnapshot(world), data: {} })
   }
   const html = renderToStaticMarkup(
-    <Finance save={{ world, series, version: 1 }} />,
+    <Finance save={{ world, series, version: 4 }} />,
   )
   for (const label of [
     '歳入・歳出の推移',
@@ -85,7 +85,7 @@ it('separates current government accounts from their time series in credits', ()
   b.revenue = b.balance = 123.4
   const render = (part: 'detail' | 'statistics') =>
     renderToStaticMarkup(
-      <Finance save={{ world, series, version: 1 }} mode="財政" part={part} />,
+      <Finance save={{ world, series, version: 4 }} mode="財政" part={part} />,
     )
   const detail = render('detail')
   expect(detail).not.toContain('歳入内訳（Cr / 年）')
@@ -125,7 +125,7 @@ it('shows product-level evidence, external customs coordination and final partne
   }
   const html = renderToStaticMarkup(
     <Finance
-      save={{ world, series: [], version: 1 }}
+      save={{ world, series: [], version: 4 }}
       id={f.id}
       mode="貿易"
       part="detail"
@@ -167,7 +167,7 @@ it('distinguishes missing tariff history from zero GDP and zero demand', () => {
   const render = () =>
     renderToStaticMarkup(
       <Finance
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
         id={f.id}
         mode="貿易"
         part="detail"
@@ -222,7 +222,7 @@ it('presents the reviewed bilateral balance in credits and separates temporary d
   const render = () =>
     renderToStaticMarkup(
       <Finance
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
         id={local.id}
         mode="貿易"
         part="detail"
@@ -304,8 +304,6 @@ it('computes the effective rate from matched cash payroll and taxes, separately 
   expect(render()).toContain('25.3%')
   expect(render()).toContain('27.0%')
   expect(render()).toContain('26.0%')
-  first.ff0.pop()
-  expect(render()).not.toContain('25.3%')
 })
 
 it('separates transfer flows in finance and shows the matching partner in diplomacy', async () => {
@@ -353,7 +351,7 @@ it('separates annual reparations from active cumulative peace terms and infrastr
         id={id}
         mode="財政"
         part={part}
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
       />,
     )
   expect(detail(payer.id)).not.toContain('講和後の賠償と復興')

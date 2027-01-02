@@ -35,7 +35,7 @@ export const tradeIndex = trade,
 const zeros = () => Array<number>(size).fill(0)
 
 export function chainOf(w: World): Chain {
-  const c = (w.chain ??= {
+  return (w.chain ??= {
     price: [
       ...w.basePrices!,
       ...w.basePrices!,
@@ -50,20 +50,8 @@ export function chainOf(w: World): Chain {
     volume: zeros(),
     value: zeros(),
   })
-  // Older saves may lack one or both of the last two industries.
-  while (c.price.length < size) {
-    const initial =
-      c.price.length === infrastructure
-        ? infrastructurePrice
-        : c.price.length === housing
-          ? baseRent
-          : 1
-    c.price.push(initial / c.factor)
-    c.volume.push(0)
-    c.value.push(0)
-  }
-  return c
 }
+
 // Opening-price value of one unit of each good, service and research.
 export function realPrices(w: World) {
   const { price, factor } = chainOf(w)

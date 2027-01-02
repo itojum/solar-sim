@@ -1,7 +1,6 @@
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import { auditBudgets, industrySnapshot } from './nationalAccounts'
-import { restoreCalibration } from './calibration'
 import { closeAccounts } from './accounts'
 import { chainOf, realPrices, recordVolumes } from './chain'
 import { consumerIndex } from './cpi'
@@ -91,8 +90,5 @@ it.each([2026, 77])(
     expect(d.expenditure).toBeCloseTo(expenditure - 10)
     expect(a.gdp).toBe(gdp)
     expect(d.expenseGap).toBeCloseTo(d.expenditure - d.market)
-    delete w.serviceBasePrices
-    restoreCalibration(w, createWorld)
-    expect(w.serviceBasePrices).toEqual(basis)
   },
 )

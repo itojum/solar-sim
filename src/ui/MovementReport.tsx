@@ -3,7 +3,6 @@ import { START_DAY, bodyNames } from '../sim/core'
 import { calendarYear } from '../sim/movementHistory'
 import type { World } from '../sim/types'
 import { movementReport, type MovementScope } from '../worker/movements'
-import { date } from './common'
 import { Combo } from './Combo'
 import { usePages } from './Pages'
 
@@ -52,7 +51,6 @@ export function MovementReport({
     return <p className="an-note">移住統計は翌年から表示します。</p>
   const h = w.movementHistory
   const nation = (key: string) => w.factions[key]?.name ?? (key || '不明')
-  const legacy = !h || h.since > START_DAY
   const statuses = ['到着', '帰還', '遭難', '航行中'] as const
   return (
     <section>
@@ -86,14 +84,6 @@ export function MovementReport({
           {first}年〜{last}年末 ・ 延べ人数
         </span>
       </div>
-      {legacy && (
-        <p className="an-note">
-          {h
-            ? date(h.since) +
-              '以前の移住は未集計です。旧保存からの乗船者は下船時の転入だけを含みます。'
-            : 'この保存の移住は未集計です。'}
-        </p>
-      )}
       {h && calendarYear(h.since) <= last && (
         <>
           <div className="an-stocks">

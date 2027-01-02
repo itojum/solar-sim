@@ -38,7 +38,7 @@ it('leads each page with figures of its own subject, coloured but never labelled
   const bases = Object.values(world.bases).filter((b) => b.ownerId === 'f0')
   const signals = (page: string, part?: string) =>
     briefing({
-      save: { world, version: 1, series: [] },
+      save: { world, version: 4, series: [] },
       section: '国別統計',
       page,
       part,
