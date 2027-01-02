@@ -113,13 +113,9 @@ export function LaborStats({ save, bases, id, part }: Props) {
   const [view, pick] = useState(0)
   const rate = world.usdPerCr ?? 1
   const latest = laborTotals(bases)
-  let farmers: number | null = 0
+  let farmers = 0
   for (const b of bases) {
     if (b.status === 'abandoned' || b.unmanned || !b.labor) continue
-    if (b.labor.periodFarmWorkers === null) {
-      farmers = null
-      break
-    }
     farmers += b.labor.periodFarmWorkers ?? b.businesses?.農場?.workers ?? 0
   }
   const current =

@@ -47,9 +47,7 @@ it('uses actual calendar boundaries including a 13-closing year and ignores inte
   const rows = Array.from({ length: 84 }, (_, i) => closing(i + 1))
   const before = JSON.stringify(rows)
   const yearly = annualSeries(
-    [closing(0), { ...closing(1), closing: false }, ...rows],
-    rows.at(-1)!.day,
-  )
+    [closing(0), { ...closing(1), closing: false }, ...rows])
   expect(yearly.some((s) => s.annual?.count === 13)).toBe(true)
   expect(yearly.map((s) => calendarYear(s.day))).toEqual([
     2026, 2027, 2028, 2029, 2030, 2031, 2032,
@@ -69,26 +67,21 @@ it('uses actual calendar boundaries including a 13-closing year and ignores inte
   expect(yearly[0].research!.b0[10]).toEqual([100, 10, 36, 24, 12, 0])
   expect(yearly[0].research!.b0[12]).toEqual([72, 60, 48, 30, 12])
   expect(JSON.stringify(rows)).toBe(before)
-  expect(annualSeries(yearly, rows.at(-1)!.day)).toEqual(yearly)
+  expect(annualSeries(yearly)).toEqual(yearly)
 })
-it('keeps activity with its owner and does not invent totals from old sparse observations', () => {
+it('keeps activity with its owner', () => {
   const a = closing(1),
     b = closing(2)
   b.research!.b0[0] = 'f1'
-  const [s] = annualSeries([a, b], b.day)
+  const [s] = annualSeries([a, b])
   expect(s.research!.b0[3]).toBe(1)
   expect(s.research!['b0@f0'][3]).toBe(1)
-  delete a.movements
-  const [old] = annualSeries([a], a.day + 15 * YEAR)
-  expect(old.trade).toBeUndefined()
-  expect(old.data.f0[0]).toBe(1)
-  expect(old.annual?.legacy).toBe(true)
 })
 it('never substitutes the last monthly ledger for year to date or infers incomplete growth', () => {
   const monthly = Array.from({ length: 25 }, (_, i) => closing(i + 1))
   const day = monthly.at(-1)!.day
   const save = {
-    series: annualSeries(monthly, day),
+    series: annualSeries(monthly),
     world: { day },
     annualView: true,
   } as Save

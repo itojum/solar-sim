@@ -35,7 +35,7 @@ it('keeps detailed industrial ledgers out of live frames but preserves them for 
     const live = send({
       type: 'start',
       seed: 2026,
-      save: { world, version: 1, fraction: 0, series: [] },
+      save: { world, version: 4, fraction: 0, series: [] },
     })
     if (live.type !== 'frame') throw Error('frame')
     expect(live.world.bases.b0.businesses).toEqual({ 造船所: original!.造船所 })

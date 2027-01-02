@@ -102,32 +102,17 @@ async function load(point: Save, success = true) {
   expect(slot.loaded).toBe(success)
 }
 
-it('loads every legacy save version and resumes the result', async () => {
+it('loads a slot and resumes the result', async () => {
   vi.useFakeTimers()
   try {
     send({ type: 'start', seed: 2026 })
-    const ts = advance(67, 30)
-    for (const version of [1, 2, 3] as const) {
-      const old = structuredClone(ts)
-      old.version = version
-      delete old.solarExclusionAU
-      if (version < 3) {
-        delete old.fraction
-        delete old.preserveAccounts
-        old.series = []
-      }
-      await load(old)
-      const upgraded = save()
-      expect(upgraded.version).toBe(3)
-      expect(upgraded.solarExclusionAU).toBe(0.3)
-      expect(upgraded.world.rngState).toBe(ts.world.rngState)
-      expect(upgraded.fraction).toBe(old.fraction ?? 0)
-      expect(upgraded.series.at(-1)?.day).toBe(ts.world.day)
-      const live = advance(67, 60)
-      await load(live)
-      expect(save()).toEqual(live)
-      advance(67, 90)
-    }
+    const first = advance(67, 30)
+    await load(first)
+    expect(save()).toEqual(first)
+    const live = advance(67, 60)
+    await load(live)
+    expect(save()).toEqual(live)
+    advance(67, 90)
   } finally {
     vi.useRealTimers()
   }
@@ -140,6 +125,7 @@ it('keeps the active world and timer on a rejected load', async () => {
     const point = save()
     send({ type: 'speed', speed: 3 })
     await load({ ...point, fraction: 1 }, false)
+    await load({ ...point, version: 3 as never }, false)
     await load({ ...point, world: { ...point.world, bases: null! } }, false)
     await load(
       { ...point, world: { ...point.world, activePeople: null! } },

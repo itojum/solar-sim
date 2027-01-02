@@ -11,7 +11,7 @@ import type { Save } from '../worker/types'
 
 function profile() {
   const world = createWorld(2026)
-  const save: Save = { version: 1, world, series: [] }
+  const save: Save = { version: 4, world, series: [] }
   const id = 'f1'
   return { save, id, goNation: () => {}, goBody: () => {} }
 }
@@ -72,6 +72,7 @@ it('reports a siege and applies the same nation selection on both sides of the c
     supply: 61,
     siege: 33,
     cause: '補給路の争奪',
+    prewarDamage: 0,
   })
   const html = renderToStaticMarkup(<Country {...props} page="軍事" />)
   for (const label of [

@@ -71,7 +71,7 @@ it('renders all analysis subpages before the first day advances', () => {
     for (const page of sections[section]) {
       const html = renderToStaticMarkup(
         <Analysis
-          save={{ world, series, version: 1 }}
+          save={{ world, series, version: 4 }}
           nav={visit(start, { section, page })}
           navigate={noop}
           jump={noop}
@@ -115,7 +115,7 @@ it('separates market results from facility records on the selected body', async 
           part: page === '市場' ? '交易便' : undefined,
         })}
         navigate={noop}
-        save={{ version: 1, world: w, series: [] }}
+        save={{ version: 4, world: w, series: [] }}
         send={noop}
         openBase={noop}
         openShip={noop}
@@ -179,7 +179,7 @@ it('keeps settlement identity across pages and scopes histories to the actual pa
   const render = (nav: typeof start) =>
     renderToStaticMarkup(
       <Analysis
-        save={{ world, series: [], version: 1 }}
+        save={{ world, series: [], version: 4 }}
         nav={nav}
         navigate={noop}
         jump={noop}

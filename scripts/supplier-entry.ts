@@ -1,12 +1,10 @@
 import { step } from '../src/sim/index'
 import { layOutWorld } from '../src/sim/shapes'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import type { Save } from '../src/worker/types'
 import { stock, type Port } from '../src/sim/portQuotes'
 export function audit(save: Save, days: number, buyer: string, seller: string) {
   const w = save.world
   layOutWorld(w)
-  upgradeResearchSave(w, save.version)
   const months = []
   for (let day = 1; day <= days; day++) {
     step(w)

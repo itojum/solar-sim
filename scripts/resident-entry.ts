@@ -1,7 +1,6 @@
 // Offline only. Measure exposure to the historic thresholds at each day end.
 import { step } from '../src/sim/index'
 import { layOutWorld } from '../src/sim/shapes'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import { lifeReserves } from '../src/sim/stability'
 import { usableCapacity } from '../src/sim/habitat'
 import type { Save } from '../src/worker/types'
@@ -14,7 +13,6 @@ export function audit(save: Save, days: number) {
 function measure(save: Save, days: number) {
   const w = save.world
   layOutWorld(w)
-  upgradeResearchSave(w, save.version)
   type Exposure = { personDays: number; weightedAge: number; longest: number }
   const rows: Record<string, Record<string, Exposure>> = {}
   const runs = new Map<string, Record<string, number>>()

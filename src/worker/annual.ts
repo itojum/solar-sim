@@ -16,12 +16,10 @@ function aggregate(rows: Sample[]): Sample {
     contiguous &&
     (rows[0].day === START_DAY + 30 || calendarYear(rows[0].day - 30) < year) &&
     calendarYear(end.day + 30) > year
-  const legacyFlows = rows.some((s) => !s.movements || !s.regionPeriod)
   const annual = {
     first: rows[0].day,
     count: rows.length,
     complete,
-    legacyFlows,
   }
   const result: Sample = { ...end, annual, closing: true }
   delete result.movements
@@ -107,7 +105,7 @@ function aggregate(rows: Sample[]): Sample {
           pop[1] = p[1]
         }
         const move = row.movements?.[id]
-        if (!legacyFlows && move)
+        if (move)
           for (const i of [0, 1, 2, 3] as const) pop[i + 2] += move[i]
       }
       if (m) {
@@ -125,36 +123,18 @@ function aggregate(rows: Sample[]): Sample {
   result.fiscal = fiscal
   result.labor = labor
   result.research = research
-  result.regions = legacyFlows ? undefined : regions
+  result.regions = regions
   return result
 }
 
-export function annualSeries(series: Sample[], today: number) {
+export function annualSeries(series: Sample[]) {
   const out: Sample[] = []
   let group: Sample[] = []
   const flush = () => {
     if (!group.length) return
     const last = group.at(-1)!
     if (last.annual) out.push(last)
-    else if (
-      group.length === 1 &&
-      !last.movements &&
-      calendarYear(last.day) < calendarYear(today) - 1
-    ) {
-      // Sparse legacy records contain only one month. Never label it an annual total.
-      out.push({
-        ...last,
-        annual: { first: last.day, count: 1, complete: false, legacy: true },
-        trade: undefined,
-        gdp: undefined,
-        realGdp: undefined,
-        regions: undefined,
-        fiscal: undefined,
-        occupations: undefined,
-        labor: undefined,
-        research: undefined,
-      })
-    } else out.push(aggregate(group))
+    else out.push(aggregate(group))
     group = []
   }
   for (const s of series) {
