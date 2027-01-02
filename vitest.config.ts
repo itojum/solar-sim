@@ -25,6 +25,7 @@ const history = [
 export default defineConfig({
   plugins: [react()],
   test: {
+    globalSetup: ['scripts/world-store.mjs'],
     setupFiles: ['src/test/worlds.ts'],
     // 40都市の世界を初期化・複製して進行する試験はCIで5秒を超えることがある。
     testTimeout: 15_000,

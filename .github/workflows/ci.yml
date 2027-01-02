@@ -46,9 +46,21 @@ jobs:
       - run: npm run test:market-replay
       - run: npm run build
       - run: npm run test:worker
+
+  # 軽い試験。件数が多いので、checkのビルドや検査を待たずに並列で実行する。
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       - run: npm test -- --project=unit
 
-  # 長く進行する重い試験と分離が必要な試験（vitest.config.tsのunit以外）。checkと並列に実行する。
+  # 長く進行する重い試験と分離が必要な試験（vitest.config.tsのunit以外）。ほかのジョブと並列に実行する。
   history:
     runs-on: ubuntu-latest
     timeout-minutes: 20

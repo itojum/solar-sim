@@ -198,14 +198,17 @@ Bench で years を50、mode を worker、seeds を 2026,0,1,3 にする。新�
 
 ### 自動実行（CI）
 
-PRの作成・再開・更新時に、PR全体の差分に `src/`・`scripts/`（Markdownを除く）、`index.html`、依存関係やビルドなどの設定、ワークフローのいずれかが含まれる場合だけ、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.jsは `.nvmrc` で指定）。
+PRの作成・再開・更新時に、PR全体の差分に `src/`・`scripts/`（Markdownを除く）、`index.html`、依存関係やビルドなどの設定、ワークフローのいずれかが含まれる場合だけ、GitHub Actionsが次の3つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.jsは `.nvmrc` で指定）。
 
 | ジョブ | 内容 |
 |---|---|
-| `check` | `npm run lint`、`npm run build`、軽い試験（`vitest.config.ts` の `unit`） |
+| `check` | `npm run lint`、Zigと統計スクリプトの試験、`npm run build`、Workerの試験 |
+| `unit` | 軽い試験（`vitest.config.ts` の `unit`） |
 | `history` | `unit` 以外の試験。数年から数十年を進める重い試験（`history` に列挙したファイル）と、モックを使うため分離して実行する試験（`isolated`） |
 
-2つを合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
+`unit` と `history` を合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
+
+開始時の世界は、シードごとに1回だけ作って全ワーカーで共有する（`src/test/worlds.ts`、`scripts/world-store.mjs`）。共有用の一時フォルダは実行ごとに作り、終了時に消す。Wasmを有効にして作る世界はワーカー内だけで使い回す。経緯は[試験と描画の高速化](../results/performance.md#初期世界の共有と長い試験の短縮)を参照。
 
 文書や `public/` の画像だけのPRではCIは起動しない。コード変更を含むPRに文書だけを追加すると、PR全体にはコードの差分が残るため再実行される。新しいソースや設定の置き場所を増やすときは `ci.yml` の `paths` と `bench.yml` の比較対象を見直す。
 

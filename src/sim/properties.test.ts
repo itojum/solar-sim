@@ -97,17 +97,18 @@ function act(w: World, a: Action) {
   for (let day = 0; day < a.days; day++) step(w)
 }
 
-function invalidNumber(value: unknown, path: string): string | undefined {
+// 正常な世界では場所を使わないので、見つかったときだけ組み立てる。
+function invalidNumber(value: unknown): string | undefined {
   if (typeof value === 'number')
-    return Number.isFinite(value) ? undefined : path + ' = ' + value
+    return Number.isFinite(value) ? undefined : ' = ' + value
   if (!value || typeof value !== 'object') return
-  for (const [key, child] of Object.entries(value)) {
-    const found = invalidNumber(child, path + '.' + key)
-    if (found) return found
+  for (const key of Object.keys(value)) {
+    const found = invalidNumber((value as Record<string, unknown>)[key])
+    if (found) return '.' + key + found
   }
 }
 function check(w: World) {
-  expect(invalidNumber(w, 'world')).toBeUndefined()
+  expect(invalidNumber(w)).toBeUndefined()
   for (const b of Object.values(w.bases)) {
     expect(b.population, b.id + ' 人口').toBeGreaterThanOrEqual(0)
     if (b.unmanned || b.status === 'abandoned')
