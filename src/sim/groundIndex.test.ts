@@ -185,24 +185,27 @@ it('keeps contractual precedence in a sparse round and ignores retired and repea
   expect(seen).toHaveLength(5)
 })
 
-it('keeps precedence and observes sold out lots in larger sparse batches', () => {
+it('merges active buyers in contract order across mask words and recycled IDs', () => {
   const index = new GroundIndex(2)
-  const rows = Array.from({ length: 300 }, (_, i) => entry('s' + i, 'b', i))
-  const nodes = market(['b', ...rows.map(r => r.agreement.from)])
-  index.begin()
-  rows.forEach((r, i) => index.mark(r, i))
-  index.resolve(nodes)
-  for (const count of [9, 64, 65]) {
+  const rows = Array.from({ length: 97 }, (_, i) => entry('s', 'b' + (i % 3), i))
+  const nodes = market(['s', 'b0', 'b1', 'b2'])
+  const visit = (active: string[]) => {
     index.begin()
-    for (let i = count - 1; i >= 0; i--) index.mark(rows[i], i)
-    const ports = index.resolve(nodes)
-    const order = nodes.get('b')!.order!
-    order.columns.left[order.id] = count - 1
-    const starts: number[] = []
-    index.visit(1, ports, (_, a, _s, buyer) => {
-      starts.push(a.start)
-      buyer.columns.left[buyer.id]--
-    })
-    expect(starts).toEqual(Array.from({ length: count - 1 }, (_, i) => i))
+    rows.forEach((r, i) => index.mark(r, i))
+    const open = new Map(nodes)
+    for (const name of nodes.keys()) if (name !== 's' && !active.includes(name)) open.delete(name)
+    const seen: number[] = []
+    index.visit(1, index.resolve(open), (_, a) => seen.push(a.start))
+    expect(seen).toEqual(rows.filter(r => active.includes(r.agreement.to))
+      .map(r => r.agreement.start).sort((a, b) => a - b))
   }
+  visit(['b0', 'b1'])
+  visit([])
+  visit(['b2'])
+  rows.push(entry('s', 'b0', 98))
+  visit(['b0'])
+  index.retire(rows.splice(31, 1)[0])
+  visit(['b0', 'b2'])
+  rows.push(entry('s', 'b2', -1))
+  visit(['b1', 'b2'])
 })

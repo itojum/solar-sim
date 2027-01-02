@@ -16,8 +16,15 @@ const routes = defineTable({
 type Route = { agreement: Agreement; groundId?: number }
 // Record at most a small batch of due IDs. Once the batch overflows,
 // visiting the already sorted bucket avoids sorting the whole book again.
-const smallBatch = 64
-type Bucket = { ids: number[]; added: number[]; removed: boolean; due: number; batch: number[] }
+const smallBatch = 8
+type Bucket = {
+  ids: number[]
+  added: number[]
+  removed: boolean
+  due: number
+  batch: number[]
+  buyers?: { read: number; positions: Map<number, number[]> }
+}
 const lexical = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Lifetime follows the ledger's live entries. Neither IDs nor depot
@@ -30,6 +37,8 @@ export class GroundIndex {
   private free: number[] = []
   private buckets: Bucket[]
   private round = 0
+  private selected: number[] = []
+  private mask = new Uint32Array(0)
 
   constructor(items: number) {
     this.buckets = Array.from({ length: items }, () => ({
@@ -115,6 +124,7 @@ export class GroundIndex {
   private update(bucket: Bucket) {
     const { ids, added } = bucket
     if (bucket.removed) {
+      bucket.buyers = undefined
       this.compact(ids)
       this.compact(added)
       bucket.removed = false
@@ -126,6 +136,7 @@ export class GroundIndex {
       added.length = 0
       return
     }
+    bucket.buyers = undefined
     let i = ids.length - 1
     let j = added.length - 1
     ids.length += added.length
@@ -142,6 +153,40 @@ export class GroundIndex {
     return this.names.map((name) => nodes.get(name))
   }
 
+  // A contract can only fill an existing non-resale request. Index the
+  // sorted positions, not agreement IDs, so selecting multiple buyers
+  // preserves the same priority even after a merge or ID reuse.
+  private requested(bucket: Bucket, ports: (Depot | undefined)[]) {
+    const ids = bucket.ids
+    if (ids.length < 32) return ids
+    // Ordinary appends leave all prior positions intact.
+    const buyers = (bucket.buyers ??= { read: 0, positions: new Map<number, number[]>() })
+    const to = this.table.columns.to
+    while (buyers.read < ids.length) {
+      const pos = buyers.read++
+      const buyer = to[ids[pos]]
+      let positions = buyers.positions.get(buyer)
+      if (!positions) buyers.positions.set(buyer, (positions = []))
+      positions.push(pos)
+    }
+    const words = Math.ceil(ids.length / 32)
+    if (this.mask.length < words) this.mask = new Uint32Array(words)
+    const mask = this.mask
+    mask.fill(0, 0, words)
+    for (const [buyer, positions] of buyers.positions) {
+      const order = ports[buyer]?.order
+      if (!order || order.resale || !(order.columns.left[order.id] > 0)) continue
+      for (const pos of positions) mask[pos >>> 5] |= 1 << (pos & 31)
+    }
+    const selected = this.selected
+    selected.length = 0
+    for (let i = 0; i < words; i++) {
+      for (let bits = mask[i]; bits; bits &= bits - 1)
+        selected.push(ids[i * 32 + 31 - Math.clz32(bits & -bits)])
+    }
+    return selected
+  }
+
   // Run after opening lots, before spot clearing. Earlier fills can exhaust
   // a buyer or a seller, so test the live lots immediately before each quote.
   visit(
@@ -153,11 +198,9 @@ export class GroundIndex {
     const bucket = this.buckets[item]
     if (bucket.due !== this.round) return
     const batch = bucket.batch
-    // A few dozen due routes can still be a small fraction of one item.
-    // Bound both the sort size and the share of the full sorted index.
-    const sparse = batch.length <= smallBatch && 4 * batch.length < bucket.ids.length
+    const sparse = batch.length <= smallBatch && 8 * batch.length < bucket.ids.length
     if (sparse && batch.length > 1) batch.sort(this.compare)
-    const candidates = sparse ? batch : bucket.ids
+    const candidates = sparse ? batch : this.requested(bucket, ports)
     for (const id of candidates) {
       if (c.due[id] !== this.round || !this.terms[id]) continue
       const to = ports[c.to[id]]

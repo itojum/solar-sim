@@ -49,7 +49,10 @@ const probes = {
     groundStocks: 'const owned = merchantOffer(w, b, i)\n',
     groundOffers: 'const seller = sellers[k]\n',
   },
-  groundIndex: { groundRoutes: 'for (const id of candidates) {' },
+  groundIndex: {
+    groundRoutes: 'for (const id of candidates) {',
+    groundBuild: 'while (buyers.read < ids.length) {',
+  },
   trade: { resourcePorts: 'for (const b of destinations) {' },
   commerce: {
     productDirect: 'for (let j = 0; j < suppliers.length; j++) {',
@@ -109,6 +112,7 @@ export function benchPlugin(resume, scans) {
       if (!Object.hasOwn(probes, file)) return
       missing.delete(file)
       for (const [key, current] of Object.entries(probes[file])) {
+        if (key === 'groundBuild' && !source.includes('private requested(')) continue
         const markers = Array.isArray(current) ? current : [current]
         const targets = legacy[key] && source.includes(legacy[key]) && !markers.some(m => source.includes(m))
           ? [legacy[key]] : markers
@@ -142,6 +146,7 @@ export function scanReport(seed, trial, [a, b]) {
     regionalOffers: '地域の賃金上乗せ率を適用', regionalPrices: '地域の物価を適用',
     firmGroups: '地域の企業集約', sharedWeights: '設備比率を再利用した企業',
     hiringReviews: '採用の詳細審査', renewedShifts: '雇用契約の簡易更新', equipmentQuotes: '設備更新の見積もり',
+    groundBuild: '地上の到着港別索引に登録した契約',
     groundStocks: '地上の販売可能量を調べた港',
     groundPorts: '地上の需給準備で調べた港', groundRoutes: '地上の契約索引の照会', groundOffers: '地上の競売の売り手候補',
     resourcePorts: '資源交易の相手港', productDirect: '製品の直送候補', productOffers: '製品の売り手候補',
