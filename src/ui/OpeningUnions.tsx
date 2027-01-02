@@ -158,7 +158,7 @@ export function OpeningUnions({
                     .map(({ u }) => label(u))
                 : []
               const stops =
-                detail.field === '通商・物流'
+                c.name === '関税撤廃' || c.name === '品目別関税軽減'
                   ? parties
                       .filter(
                         (other) =>
@@ -173,11 +173,24 @@ export function OpeningUnions({
                 notes.push('権限競合　' + conflicts.join('・'))
               if (stops.length)
                 notes.push('制裁による優遇停止　' + stops.join('・'))
-              if (c.counter && c.targets)
-                notes.push(
-                  '対抗対象　' +
-                    c.targets.map((x) => factions?.[x]?.name ?? x).join('・'),
-                )
+              const targets = c.targets
+                ?.map((x) => factions?.[x]?.name ?? x)
+                .join('・')
+              if (targets) {
+                if (c.counter || c.name === '対象国と戦域を限る共同参戦')
+                  notes.push('対抗対象　' + targets)
+                else if (c.name === '独立・中立保証')
+                  notes.push(
+                    (c.defence?.guarantee ?? c.name) + 'の対象　' + targets,
+                  )
+                else if (c.name === '参戦理由を指定した同盟国援助')
+                  notes.push('援助対象　' + targets)
+              }
+              if (c.defence?.intervention)
+                notes.push('第三国の参戦後に介入を審議')
+              else if (c.defence?.causes?.length)
+                notes.push('援助の発動理由　' + c.defence.causes.join('・'))
+              if (c.defence?.offensive) notes.push('開戦側への援助も審議')
               if (
                 [
                   '緊急供給',
