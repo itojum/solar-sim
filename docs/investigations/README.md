@@ -20,6 +20,7 @@
 - [長期試験の人口集計（#327）](long-run-population.md)
 - [地域再編前の企業順位と長期成長](market-investigation.md)
 - [商社の赤字と輸入延滞の追跡（#197）](merchant-audit197.md)
+- [生産実績で育つ得意産業の比較（#510）](industry-advantage.md)
 - [採掘場への投資・参入と移住（#339 #340）](mine-study.md)
 - [宇宙鉱業の生産減を切り分ける](mining-diagnosis.md)
 - [現金の流れの監査](money-audit.md)
