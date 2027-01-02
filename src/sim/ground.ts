@@ -272,7 +272,7 @@ const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Marginal value of the ingredient in a working line. Production cost already
 // includes the ingredient, other inputs, energy, labour and conversion.
-function handlingCapacity(b: Port) {
+export function handlingCapacity(b: Port) {
   const service = Math.min(
     1,
     Math.max(0, (1 - b.damage) * (b.maintenancePaid ?? 1)),
@@ -285,16 +285,17 @@ function handlingCapacity(b: Port) {
   const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
   const capacity =
     Math.min(service, handling) * Math.max(1, volume, b.population)
-  // Urban crews can meet trucks away from a destroyed terminal.
-  // Remote settlements still require a surviving quay. One worker
-  // handles at most one mass unit over a closing.
-  const manualRoom =
-    b.population >= 80 && !b.blockade &&
-    (b.kind === 'city'
-      ? service < 0.05
-      : service === 0 && b.damage < 0.95)
-      ? Math.min(0.05 * b.population, b.labor?.force ?? b.population)
-      : 0
+  // Crews make up what the terminal falls short of a 5% service, so
+  // total receipts never drop as the terminal deteriorates. Urban crews can
+  // meet trucks away from a destroyed terminal. Remote settlements need the
+  // surviving part of their quay. One worker handles at most one mass unit
+  // over a closing.
+  const manualRoom = b.blockade
+    ? 0
+    : Math.min(
+        Math.max(0, 0.05 - service) * b.population * (b.kind === 'city' ? 1 : 1 - b.damage),
+        b.labor?.force ?? b.population,
+      )
   return { service, capacity, manualRoom }
 }
 
@@ -1196,7 +1197,7 @@ export function groundMarket(
     if (closed) {
       // With no stock, metered use may be zero despite an unpaid
       // maintenance bill or a continuing household deficit.
-      if (manual && to.kind === 'city' && to.damage >= 0.65 && i < 5 && margin > 0 && to.labor?.force) {
+      if (manual && to.kind === 'city' && i < 5 && margin > 0 && to.labor?.force) {
         const r = resources[i]
         const gap = Math.max(0, -30 * to.balance[r], to.maintenance?.[r] ?? 0)
           - to.stock[r] - (i === 3 ? pantry(to) : 0) - (buyer.pending?.[i] ?? 0)
