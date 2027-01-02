@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createWorld, relationKey, step, type World } from './index'
+import { START_DAY } from './core'
 import { found } from './economy'
 import {
   competingBookings,
@@ -450,6 +451,35 @@ describe('quarterly destination reviews', () => {
     w.day += 30
     emigrate(w, f, [home])
     expect(x.survey!.quarter).toBe(first.quarter + 1)
+  })
+
+  it('books every other month with an interval of two and pays both months of dividends at once', () => {
+    const { w, f, home } = s
+    const x = home.liners!
+    const serial = Number(f.id.slice(1))
+    const month = () =>
+      Math.floor((w.day - START_DAY) / 30) + serial + Math.floor(serial / 30)
+    while (month() % 2 === 0) w.day += 30
+    x.seats = 500
+    x.cash = 1e9
+    emigrate(w, f, [home], 2)
+    expect(travellers(w)).toHaveLength(0)
+    expect(x.cash).toBe(1e9)
+    // An emergency at home does not wait.
+    const crisis: World = structuredClone(w)
+    crisis.bases[home.id].stock.water = 0
+    emigrate(crisis, crisis.factions[f.id], [crisis.bases[home.id]], 2)
+    expect(crisis.bases[home.id].liners!.survey).toBeDefined()
+    expect(crisis.bases[home.id].liners!.cash).toBeGreaterThanOrEqual(1e9)
+    w.day += 30
+    const single: World = structuredClone(w)
+    emigrate(w, f, [home], 2)
+    expect(travellers(w).length).toBeGreaterThan(0)
+    emigrate(single, single.factions[f.id], [single.bases[home.id]], 1)
+    const fares = travellers(w).reduce((n, t) => n + t.fare! * t.passengers, 0)
+    expect(fares).toBeGreaterThan(0)
+    const paid = single.bases[home.id].liners!.cash - x.cash
+    expect(paid / 1e9).toBeCloseTo(1 / 12, 3)
   })
 
   it('reviews blockades, supply shocks and propulsion improvements without waiting for the quarter', () => {

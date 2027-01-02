@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest'
 import { OrderBook } from './orderBook'
 import { advanceCargo, creditMonth, openBank } from './credit'
 import { START_DAY } from './core'
-import { exportStore, surveyExports } from './exports'
+import { exportStore, reviewExports, surveyExports } from './exports'
+import { reviewMonths } from './rotation'
 import { createWorld, step } from './index'
 import { surplus, type Port } from './portQuotes'
 import { layOutBusiness } from './shapes'
@@ -167,4 +168,21 @@ it('clears obsolete cross-body inquiries without quoting local customers', () =>
   surveyExports(w, book)
   expect(wanted).toHaveBeenCalled()
   expect(p.inquiries[copper]).toBeGreaterThan(0)
+})
+
+it('keeps the last survey between reviews but clears a port that closes', () => {
+  const { w, town } = pair()
+  const month = () => Math.round((w.day - START_DAY) / 30)
+  while (month() % reviewMonths.exports) w.day++
+  reviewExports(w)
+  const order = town.plant.inquiries![copper]
+  expect(order).toBeGreaterThan(0)
+  w.day += 30
+  town.plant.price[copper] *= 2
+  reviewExports(w)
+  expect(town.plant.inquiries![copper]).toBe(order)
+  town.blockade = 'test'
+  reviewExports(w)
+  expect(town.plant.inquiries![copper]).toBe(0)
+  expect(town.plant.netback![copper]).toBe(0)
 })

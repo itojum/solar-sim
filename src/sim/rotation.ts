@@ -2,6 +2,17 @@ import { START_DAY } from './core'
 import { lifeReserves } from './stability'
 import type { Base } from './types'
 
+// Closings between reviews that only plan ahead or keep a displayed record.
+// Cash, stock and payroll are still settled at every closing.
+export const reviewMonths = {
+  // Distant buyers of raw materials and components.
+  exports: 2,
+  // Civilian emigrant voyages, outside emergencies.
+  voyages: 2,
+  // The countries that made the goods in store. Shown, never read.
+  origins: 3,
+}
+
 // Serial base IDs are never recycled. Split ordinary reviews into cohorts of
 // roughly 12, with at least two reviews a year even in very old worlds.
 export function reviewCycle(count: number) {

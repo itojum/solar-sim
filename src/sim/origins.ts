@@ -1,3 +1,4 @@
+import { START_DAY } from './core'
 import { numericRow } from './numericRows'
 import { products } from './products'
 import type { Base, World } from './types'
@@ -99,25 +100,35 @@ export function departureMix(b: Base, item: number): Mix | undefined {
   return pool.shares()
 }
 
+// With a longer interval each closing updates only some of the ports. The
+// output and deliveries of that month then stand for the whole interval. A
+// port without a record starts one at once.
+function due(w: World, b: Base, interval: number) {
+  const month = Math.round((w.day - START_DAY) / 30)
+  return !b.plant!.origins || (month + Number(b.id.slice(1))) % interval === 0
+}
+
 type Store = {
   plant: NonNullable<Base['plant']>
   opening: Pool[]
+  months: number
 }
 
 const working = new WeakMap<Store['plant'], Store>()
 
-function openingStores(w: World) {
+function openingStores(w: World, interval: number) {
   const stores = new Map<string, Store>()
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
-    if (!p || b.status === 'abandoned') continue
+    if (!p || b.status === 'abandoned' || !due(w, b, interval)) continue
     const old = p.origins
     let store = working.get(p)
     if (!store) {
-      store = { plant: p, opening: products.map(() => new Pool()) }
+      store = { plant: p, opening: products.map(() => new Pool()), months: 1 }
       working.set(p, store)
     }
+    store.months = old ? interval : 1
     for (let i = 0; i < products.length; i++) {
       const before = old
         ? old.stock[i]
@@ -125,7 +136,7 @@ function openingStores(w: World) {
       const made = p.made[i]
       const pool = store.opening[i]
       pool.blend(old?.mix[i], before)
-      if (made > 0) pool.add(b.ownerId, made)
+      if (made > 0) pool.add(b.ownerId, made * store.months)
     }
     stores.set(id, store)
   }
@@ -151,12 +162,13 @@ function distributeLots(w: World, stores: Map<string, Store>) {
         ? local
         : outside.load(d.origins ?? w.bases[d.from]?.plant?.origins?.mix[i])
     const lot = foreign ? source.resoldBy(d.seller, resale) : source
+    const quantity = d.quantity * to.months
     const sum = lot.total()
     const count = sum > 0 ? lot.count : 1
     for (let j = 0; j < count; j++) {
       arrivals.push(to.opening[i])
       makers.push(sum > 0 ? lot.ids[j] : '')
-      volumes.push(sum > 0 ? (d.quantity * lot.amounts[j]) / sum : d.quantity)
+      volumes.push(sum > 0 ? (quantity * lot.amounts[j]) / sum : quantity)
     }
   }
   for (let j = 0; j < arrivals.length; j++)
@@ -167,8 +179,8 @@ function distributeLots(w: World, stores: Map<string, Store>) {
 // Goods of one kind mix in the store: what was there, what the base made and
 // what arrived. Deliveries carry the mix of the port that sent them, so a
 // reseller does not count as the producer.
-export function traceOrigins(w: World) {
-  const stores = openingStores(w)
+export function traceOrigins(w: World, interval = 1) {
+  const stores = openingStores(w, interval)
   distributeLots(w, stores)
   for (const { plant, opening } of stores.values()) {
     const last = plant.origins?.mix

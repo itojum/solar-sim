@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { START_DAY } from './core'
 import { createWorld, step } from './index'
 import { consumedFrom, traceOrigins } from './origins'
 import type { World } from './types'
@@ -171,4 +172,32 @@ it('combines lots from different intermediaries at the last border', () => {
     [b.ownerId]: 0.24,
   })
   expect(shipment[a.ownerId]).toBe(0.2)
+})
+
+it('updates a share of the ports per closing and weighs the month as the whole interval', () => {
+  const { w, a, b } = trio()
+  const serial = Number(b.id.slice(1))
+  const month = () => Math.round((w.day - START_DAY) / 30)
+  while ((month() + serial) % 3 !== 1) w.day += 30
+  a.plant!.origins!.mix[item] = { [a.ownerId]: 1 }
+  b.plant!.origins!.stock[item] = 30
+  b.plant!.origins!.mix[item] = { [b.ownerId]: 1 }
+  const before = b.plant!.origins
+  sale(w, a.id, b.id, 10)
+  for (let i = 0; i < 2; i++) {
+    traceOrigins(w, 3)
+    expect(b.plant!.origins).toBe(before)
+    w.day += 30
+  }
+  traceOrigins(w, 3)
+  // 30 on hand from B and three months of 10 from A.
+  expect(b.plant!.origins!.mix[item]).toEqual({
+    [b.ownerId]: 0.5,
+    [a.ownerId]: 0.5,
+  })
+  // A new port does not wait for its turn.
+  w.day += 30
+  delete b.plant!.origins
+  traceOrigins(w, 3)
+  expect(b.plant!.origins).toBeDefined()
 })

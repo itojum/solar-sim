@@ -17,10 +17,10 @@ import { reviewContracts } from './companyContracts'
 import { closeCompanies } from './companies'
 import { closeAllPlots } from './closeAllPlots'
 import { baseIndex } from './baseIndex'
-import { reviewCycle, reviewNow } from './rotation'
+import { reviewCycle, reviewMonths, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
 import { buyForExport } from './warehouse'
-import { surveyExports } from './exports'
+import { reviewExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
 import { creditMonth, type LoanBatch } from './credit'
@@ -286,7 +286,7 @@ function closeMonth(w: World, cycle: number) {
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle, loans)
-      surveyExports(w, orders)
+      reviewExports(w, orders)
       buyForExport(w)
     })
     updateBilateralTrade(w)
@@ -348,7 +348,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     expand(w, f, current)
     diplomacy(w, f, current)
     scheduleTravel(w, f, current)
-    emigrate(w, f, current)
+    emigrate(w, f, current, reviewMonths.voyages)
   }
 }
 export { worldProductivity } from './industryProductivity'
