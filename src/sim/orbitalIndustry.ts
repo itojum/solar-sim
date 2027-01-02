@@ -7,7 +7,7 @@ import type { World, Base } from './types'
 // Trial a crystal growth process in the non-rotating bay and transmit
 // telemetry. No physical chip, ore or factory inventory travels by radio.
 const chips = 21
-export function metrologySite(w: World, b: Base) {
+function metrologySite(w: World, b: Base) {
   const d = w.orbitalDepots?.[b.id],
     a = d?.colony,
     p = b.plant

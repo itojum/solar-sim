@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { createWorld, step } from './index'
+import { coldWorld, createWorld, step } from './index'
+import { specialistShare } from './employment'
 import {
   closeOccupations,
   occupationSnapshot,
@@ -10,6 +11,36 @@ import { recruit } from './labor'
 import { layOutWorld } from './shapes'
 
 const sum = (a: number[]) => a.reduce((n, k) => n + k, 0)
+it.each(['製鋼所', '農場', '大学'])(
+  'rounds occupied and vacant posts separately and pays only the workers at %s',
+  (name) => {
+    const b = coldWorld(2026).bases.b0
+    recruit(b, 1)
+    const shop = {
+      ...b.businesses!.製鋼所,
+      state: '稼働' as const,
+      workers: 173,
+      openings: 260,
+      specialists: 19,
+      wage: 1.375,
+    }
+    b.businesses = { [name]: shop }
+    b.labor!.growers = 0
+    if (b.occupations) b.occupations.publicPay = 0
+    const employed = workplace(b, name)
+    const workers = shop.openings - shop.workers
+    const specialists = Math.ceil(specialistShare(name, b) * workers)
+    const vacant = workplace(
+      { ...b, businesses: { [name]: { ...shop, workers, specialists } } },
+      name,
+    )
+    closeOccupations(b)
+    expect(b.occupations!.employed).toEqual(employed)
+    expect(b.occupations!.vacancies).toEqual(vacant)
+    expect(b.occupations!.wages).toEqual(employed.map((n) => n * shop.wage))
+  },
+)
+
 it.each([2026, 0])(
   'balances people, qualifications, salaries and jobseekers after a change in demand (%i)',
   (seed) => {

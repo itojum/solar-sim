@@ -73,7 +73,6 @@ export function diggingAt(b: Base, i: number) {
 // do not affect reserves. A new mine in the same sector inherits its wear.
 const sectors = 8
 // The monthly ledger uses the same scenario data and item order as surveys.
-export const oreModel = { fields, earthLand, past, sectors, radius }
 export function oreDistrict(b: Base) {
   const longitude = (((b.weather.lon + 180) % 360) + 360) % 360
   return Math.floor(longitude / (360 / sectors))

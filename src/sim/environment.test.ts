@@ -4,7 +4,7 @@ import { environments } from '../data/environments'
 import { createWorld } from './index'
 import { bodies } from './core'
 it('derives the mission type from physical conditions and national capabilities', () => {
-  const f = createWorld(9).factions.f0
+  const f = createWorld(77).factions.f0
   expect(Object.keys(conditions).sort()).toEqual(Object.keys(bodies).sort())
   expect(settlement('moon', f)).toBe('colony')
   expect(settlement('europa', f)).toBe('blocked')

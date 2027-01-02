@@ -74,17 +74,18 @@ export function firstDifference(
 }
 
 // 世界全体の照合は進行より重い。`every` 日ごとと介入の前後、最終日に照合し、
-// 差があれば最初から1日ずつやり直して、最初に異なる日を特定する。
+// 差があれば最初からやり直し、最後に一致した照合より後を1日ずつ照合して、
+// 最初に異なる日を特定する。
 export function compareReplay(
   input: Replay,
   reference: Engine,
   candidate: Engine,
   every = 1,
 ) {
-  const diff = replay(input, reference, candidate, every)
-  return diff && every > 1
-    ? (replay(input, reference, candidate, 1) ?? diff)
-    : diff
+  const first = replay(input, reference, candidate, every)
+  return first.diff && every > 1
+    ? (replay(input, reference, candidate, 1, first.matched).diff ?? first.diff)
+    : first.diff
 }
 
 function replay(
@@ -92,6 +93,8 @@ function replay(
   reference: Engine,
   candidate: Engine,
   every: number,
+  // この日までは一致を確認済みとして照合を省く。
+  skip = -1,
 ) {
   const { seed, days, actions } = input
   if (
@@ -111,6 +114,7 @@ function replay(
   const b = candidate.createWorld(seed)
   if (a === b) throw new Error('比較する世界が同一のオブジェクトです')
   let applied = 0
+  let matched = skip
   function check(elapsed: number) {
     const diff = firstDifference(a, b)
     if (diff)
@@ -129,19 +133,23 @@ function replay(
       candidate.step(b)
     }
     if (
-      elapsed % every === 0 ||
-      elapsed === days ||
-      actions[applied]?.after === elapsed
+      elapsed > skip &&
+      (elapsed % every === 0 ||
+        elapsed === days ||
+        actions[applied]?.after === elapsed)
     ) {
       const diff = check(elapsed)
-      if (diff) return diff
+      if (diff) return { diff, matched }
     }
     while (actions[applied]?.after === elapsed) {
       const { command } = actions[applied++]
       reference.intervene(a, { ...command })
       candidate.intervene(b, { ...command })
-      const afterAction = check(elapsed)
-      if (afterAction) return afterAction
+      if (elapsed <= skip) continue
+      const diff = check(elapsed)
+      if (diff) return { diff, matched }
     }
+    if (elapsed % every === 0) matched = Math.max(matched, elapsed)
   }
+  return { diff: undefined, matched }
 }

@@ -1,6 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { reportCompany } from './companyWasm'
 import { shareOf } from './plots'
 import type { Company } from './companies'
 import type { World } from './types'
@@ -27,7 +25,7 @@ export type Reports = {
   flows: Flow[]
 }
 
-export function openReports(w: World, f: Company): Reports {
+function openReports(w: World, f: Company): Reports {
   return (f.reports ??= {
     day: w.day,
     interest:
@@ -42,9 +40,8 @@ export function openReports(w: World, f: Company): Reports {
 // of the shop's existing results and does not post a second cash transfer.
 export function captureResults(w: World, f: Company) {
   const captured = f.reports?.day === w.day
-  if (captured && !engine?.world) return
+  if (captured) return
   const report = openReports(w, f)
-  if (engine?.world) return reportCompany(engine.world.run, w, f, report, captured)
   let sales = 0,
     operating = 0,
     taxes = 0,

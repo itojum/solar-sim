@@ -66,7 +66,7 @@ it('replays the first month after restoring the opening accounts from JSON', () 
 })
 
 it('derives the factor for legacy saves by seed without revaluing their economy', () => {
-  const w = createWorld(32)
+  const w = createWorld(77)
   for (let i = 0; i < 60; i++) step(w)
   w.bodyAccounts!.earth.gdp *= 0.75
   const original = structuredClone(w)

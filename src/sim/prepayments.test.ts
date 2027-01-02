@@ -814,34 +814,21 @@ it('holds mixed-operator deposits outside the cooperative until inspection and r
   expect(x.reserves).toBe(0)
 })
 
-it('purchases export ore through the Wasm ledger and honors the loan limit on repeated calls', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('purchases export ore and honors the loan limit on repeated calls', async () => {
   const { w, from, bank } = warehouse()
   bank.equity = 80
   const expected = structuredClone(w)
   buyForExport(expected)
   buyForExport(expected)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   buyForExport(w)
   buyForExport(w)
-  expect(e.world!.counts[82]).toBeGreaterThan(0)
   expect(from.oreLots?.[9]?.quantity).toBe(2)
   expect(from).toEqual(expected.bases[from.id])
   expect(bank).toEqual(expected.factions[from.ownerId].bank)
 })
 
-it('funds the net invoice once, including the exporter loan and its possible rollback', async ({ onTestFinished }) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const engine = testEngine()
-  onTestFinished(() => setEngine(undefined))
+it('funds the net invoice once, including the exporter loan and its possible rollback', async () => {
   for (const mode of ['deposit', 'new', 'ore', 'reject'] as const) {
-    setEngine(undefined)
     const { w, from, to, c, a } = mode === 'ore' || mode === 'reject' ? oreLot() : pair()
     if (mode === 'deposit') reserveLot(w, a, 100)
     if (mode === 'reject') {
@@ -854,7 +841,6 @@ it('funds the net invoice once, including the exporter loan and its possible rol
     buyer.cash = buyer.equity = 1000
     const ref = structuredClone({ w, from, to, c, a })
     const accepted = fundShipment(ref.w, ref.from, ref.to, ref.c, ref.a)
-    setEngine(engine)
     expect(fundShipment(w, from, to, c, a)).toBe(accepted)
     expect(c).toEqual(ref.c)
     expect(a).toEqual(ref.a)
@@ -865,5 +851,4 @@ it('funds the net invoice once, including the exporter loan and its possible rol
     expect(w.factions[from.ownerId].bank).toEqual(ref.w.factions[from.ownerId].bank)
     expect(accepted).toBe(mode !== 'reject')
   }
-  expect(engine.world!.counts[225]).toBe(4)
 })
