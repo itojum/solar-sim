@@ -235,7 +235,9 @@ function train(a: Academy, trainingBonus: number) {
 export function apprenticeships(b: Base) {
   const a = b.academy,
     l = b.labor
-  if (!a || !l || !b.stock.energy || !l.employed || !l.payroll) return
+  // Power spent during this closing still supported the shift it was spent on.
+  const powered = b.stock.energy > 0 || (b.plant?.used[2] ?? 0) > 0
+  if (!a || !l || !powered || !l.employed || !l.payroll) return
   const active =
     Math.min(l.employed, l.paidWorkers ?? l.employed) * (1 - b.damage)
   const gaps = Math.min(l.unemployment, l.vacancyRate ?? 0)
@@ -269,7 +271,11 @@ export function apprenticeships(b: Base) {
 export function settleAcademy(b: Base, automationStudies = 1) {
   const p = b.plant,
     a = b.academy
-  if (!a?.active || !p) return
+  if (!a) return
+  if (!a.active || !p) {
+    a.power = a.uptime = 0
+    return
+  }
   const lab = b.businesses!.研究所,
     school = b.businesses!.大学
   a.researchers = Math.min(
