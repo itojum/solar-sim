@@ -94,7 +94,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
   const enabled = mode === 'worker' && !sim.single
   const economy = []
   const session = enabled ? await connect(sim, bundle, counts, observe?.traffic) : undefined
-  const controller = mode === 'wasm' ? null : session?.controller ?? new sim.Monthly()
+  const controller = session?.controller ?? new sim.Monthly()
   const runDay = () => sim.step(world)
   const close = () => {
     const books = sim.regionalBooks

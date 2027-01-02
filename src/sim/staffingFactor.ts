@@ -42,7 +42,7 @@ export function laborEfficiency(
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
-    throughputAt(b, name) *
+    throughputAt(b, name, gear?.tools ?? null) *
     lines *
     serviceProductivity(x.serviceCoverage, gear?.tools) *
     (1 - (x.strike ?? 0)) *

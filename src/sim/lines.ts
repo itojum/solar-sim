@@ -1,12 +1,10 @@
-import { engine } from '../wasm/engine'
-import { lineReview } from './linesWasm'
 import { rations } from './materialId'
 import { reviewSlots } from './freightSlots'
 import { priority } from './companyContracts'
 import type { Base, World } from './types'
 import { separation } from './strategy'
 import { resources } from './core'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 
 export type SupplyLine = {
   from: string
@@ -133,7 +131,6 @@ export function reviewLines(w: World) {
   const slots = w.slots
   const active = slots && slots.orders > slots.loaded + slots.cancelled
   const booked = active ? new Set<SupplyLine>() : undefined
-  if (engine?.world) return lineReview(w, booked)
   for (const key in w.lines) {
     const l = w.lines[key],
       a = w.bases[l.from],
@@ -145,7 +142,7 @@ export function reviewLines(w: World) {
       l.buyer !== b.ownerId ||
       a.status === 'abandoned' ||
       b.status === 'abandoned' ||
-      !Number.isFinite(tariff(w, a.ownerId, b.ownerId, l.item)) ||
+      !tariffAllowed(w, a.ownerId, b.ownerId, l.item) ||
       l.misses >= 6
     ) {
       delete w.lines[key]

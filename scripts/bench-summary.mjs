@@ -58,71 +58,12 @@ export function combinedReport(results) {
   return [summary(results), ...sections].join('\n\n')
 }
 
-function median(values) {
-  if (!values.length || values.some((v) => !Number.isFinite(v) || v < 0))
-    throw Error('市場再生の測定値が不正です')
-  const sorted = values.toSorted((a, b) => a - b)
-  const m = Math.floor(sorted.length / 2)
-  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2
-}
-
-export function marketSummary(results) {
-  const lines = [
-    '### 市場再生　20年・200年時点から各120日間',
-    '',
-    '| シード | 拠点 | 年 | 進行回数 | 出荷 | 到着 | 入力（MB） | 入力準備（ms） | Wasm（ms） | CPU（ms） | CPUの年代差 |',
-    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
-  ]
-  const ratios = []
-  for (const { seed, stats } of results) {
-    if (!stats) {
-      lines.push(
-        `| ${seed} | **結果なし** | — | — | — | — | — | — | — | — | — |`,
-      )
-      continue
-    }
-    const { id, results: pair } = stats
-    if (pair.length !== 2 || !(pair[0].day < pair[1].day))
-      throw Error('市場再生の年代が一致しません')
-    let before
-    for (const [index, { trade: t, rounds }] of pair.entries()) {
-      if (
-        !t ||
-        !rounds.length ||
-        rounds.some((r) => r.trade.bytes !== t.inputBytes)
-      )
-        throw Error('市場再生の入力量が一致しません')
-      const [input, wasm, cpu] = ['inputUs', 'wasmUs', 'cpuUs'].map(
-        (k) => median(rounds.map((r) => r.trade[k])) / 1000,
-      )
-      if (!(cpu > 0)) throw Error('市場再生のCPU時間が不正です')
-      if (index) ratios.push(cpu / before)
-      else before = cpu
-      lines.push(
-        `| ${seed} | ${id} | ${index ? 200 : 20} | ${t.calls} | ${t.dispatches} | ${t.arrivals} | ${(t.inputBytes / 1e6).toFixed(2)} | ${input.toFixed(2)} | ${wasm.toFixed(2)} | ${cpu.toFixed(2)} | ${index ? percent(cpu / before) : '—'} |`,
-      )
-    }
-  }
-  const change =
-    ratios.length === results.length
-      ? percent(geometricMean(ratios))
-      : `集計未完了（${ratios.length}/${results.length}件）`
-  return [
-    ...lines,
-    '',
-    `**再生CPU時間の年代差　${change}**`,
-    '',
-    '各時間は予熱後の中央値。入力準備・転送とWasmは経過時間。年代差は各シードの200年時点÷20年時点の幾何平均。ゲーム全体の速度比較は含まない。',
-  ].join('\n')
-}
-
-async function readResult(seed, market) {
+async function readResult(seed) {
   const dir = join('results', `bench-stats-${seed}`)
   try {
-    const parsed = JSON.parse(
+    const [stats] = JSON.parse(
       await readFile(join(dir, 'bench-stats.json'), 'utf8'),
     )
-    const stats = market ? parsed : parsed[0]
     const report = await readFile(join(dir, 'bench-report.md'), 'utf8')
     if (stats.seed !== seed)
       throw new Error(`シード ${seed} の成果物が一致しません`)
@@ -135,29 +76,9 @@ async function readResult(seed, market) {
 
 if (import.meta.main) {
   const seeds = process.argv[2].split(',').map(Number)
-  const market = process.argv[3] === '--market-replay'
-  const results = await Promise.all(
-    seeds.map((seed) => readResult(seed, market)),
-  )
-  if (market) {
-    const text = marketSummary(results)
-    console.log(text)
-    const details = results
-      .filter((r) => r.stats)
-      .map(
-        ({ seed, stats }) =>
-          '## シード ' +
-          seed +
-          '\n\n```json\n' +
-          JSON.stringify(stats, null, 2) +
-          '\n```',
-      )
-    if (details.length)
-      await writeFile('bench-report.md', [text, ...details].join('\n\n'))
-  } else {
-    console.log(summary(results))
-    if (results.some(({ stats }) => stats))
-      await writeFile('bench-report.md', combinedReport(results))
-  }
+  const results = await Promise.all(seeds.map(readResult))
+  console.log(summary(results))
+  if (results.some(({ stats }) => stats))
+    await writeFile('bench-report.md', combinedReport(results))
   if (results.some(({ stats }) => !stats)) process.exitCode = 1
 }

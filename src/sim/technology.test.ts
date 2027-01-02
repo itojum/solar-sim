@@ -21,7 +21,7 @@ import { createWorld, techs, intervene } from './index'
 import { migrateSettlements } from './migrate'
 
 it('can research all ten branches without skipping supporting technologies', () => {
-  const w = createWorld(21),
+  const w = createWorld(77),
     f = w.factions.f0,
     home = w.bases[f.capitalId]
   const k = f.knowledge!
@@ -39,7 +39,7 @@ it('can research all ten branches without skipping supporting technologies', () 
   expect(techs.every((t) => f.tech[t] === maxLevel(t))).toBe(true)
 })
 it('retains legacy research, caps migration at available beds and stops labs without power', () => {
-  const w = createWorld(22),
+  const w = createWorld(77),
     f = w.factions.f0,
     b = w.bases.b0
   f.tech.life = 4
@@ -89,23 +89,13 @@ it('preserves partial research when loading a previous generation save', () => {
   expect(f.research).toBeCloseTo(0.5)
   expect(w.bases.b0.equipment).toBeDefined()
 })
-it.for([false, true])(
-  'speeds up only the subject under study, and only with a partner who knows it (Zig %s)',
-  async (zig, { onTestFinished }) => {
+it(
+  'speeds up only the subject under study, and only with a partner who knows it',
+  () => {
     const w = createWorld(2026),
       f = w.factions.f0,
       g = w.factions.f1,
       b = w.bases.b0
-    if (zig) {
-      const { testEngine } = await import('../test/wasm')
-      const { setEngine } = await import('../wasm/engine')
-      const e = testEngine()
-      setEngine(e)
-      onTestFinished(() => {
-        setEngine(undefined)
-        expect(e.world!.counts[30]).toBeGreaterThan(0)
-      })
-    }
     const k = initKnowledge(f)
     f.project = 'life'
     f.research = 0

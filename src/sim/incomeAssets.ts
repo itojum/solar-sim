@@ -1,5 +1,3 @@
-import { engine } from '../wasm/engine'
-import { incomeLedger } from './incomeWasm'
 import { baseIndex } from './baseIndex'
 import { workplaces } from './workplaces'
 import { START_DAY } from './core'
@@ -51,7 +49,7 @@ function classify(row: IncomeRecord, mean: number) {
   row.residents = row.purchasing = 0
 }
 
-export function recordOf(g: Household) {
+function recordOf(g: Household) {
   return (g.incomeRecord ??= {
     residents: 0,
     purchasing: 0,
@@ -67,7 +65,6 @@ export function recordOf(g: Household) {
 // Read each existing claim once. A reporting row grants neither extra cash
 // nor an additional claim on the issuer. Investment principal is not income.
 export function closeIncomeAccounts(w: World) {
-  if (engine?.world) return incomeLedger(w, engine.world)
   const quarter = (w.day - START_DAY) % 90 === 0
   for (const b of baseIndex(w).all) {
     const h = b.households
@@ -130,34 +127,35 @@ function householdClaims(shares: RecoveryShare[]) {
 // Match the destination used by credit.payParticipants. Resolve it again
 // after mergers and migration instead of retaining the household record.
 function participant(
-  w: World,
+  sites: Map<string, Base>,
   owner: Faction,
   group: number,
   site: string | undefined,
   amount: number,
   stake: (row: IncomeRecord, amount: number) => void,
 ) {
-  const b = site ? w.bases[site] : undefined
+  const b = site ? sites.get(site) : undefined
   const recipient =
-    b?.ownerId === owner.id && b.households ? b : w.bases[owner.capitalId]
+    b?.ownerId === owner.id && b.households ? b : sites.get(owner.capitalId)
   if (recipient?.ownerId !== owner.id) return
   const row = recipient.households?.groups[group]?.incomeRecord
   if (row) stake(row, amount)
 }
 
-export function readClaims(
+function readClaims(
   w: World,
   stake: (row: IncomeRecord, amount: number) => void,
   mortgage: (h: Households, amount: number) => void,
 ) {
   // Read after resetting all recipients, including those at later sites.
-  for (const b of baseIndex(w).all) {
+  const { all, byId } = baseIndex(w)
+  for (const b of all) {
     if (b.status === 'abandoned') continue
     for (const { shop: x } of workplaces(b.businesses)) {
       if (!x.recoveryShares || x.state === '閉鎖') continue
       for (const { site, owner, amount } of householdClaims(x.recoveryShares)) {
         if (typeof owner !== 'number') continue
-        const row = w.bases[site]?.households?.groups[owner]?.incomeRecord
+        const row = byId.get(site)?.households?.groups[owner]?.incomeRecord
         if (row) stake(row, amount)
       }
     }
@@ -167,7 +165,7 @@ export function readClaims(
     if (!loans) continue
     for (const l of loans) {
       if (l.home) {
-        const h = w.bases[l.base]?.households
+        const h = byId.get(l.base)?.households
         if (h) mortgage(h, l.balance)
       } else if (l.foreign && l.stake > 0) {
         let owner = w.factions[l.foreign]
@@ -176,8 +174,8 @@ export function readClaims(
         const group = l.group ?? 1
         if (l.participants) {
           for (const site in l.participants)
-            participant(w, owner, group, site, l.participants[site], stake)
-        } else participant(w, owner, group, l.site, l.stake, stake)
+            participant(byId, owner, group, site, l.participants[site], stake)
+        } else participant(byId, owner, group, l.site, l.stake, stake)
       }
     }
   }

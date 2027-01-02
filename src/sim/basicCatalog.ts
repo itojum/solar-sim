@@ -1,22 +1,9 @@
+import { civilian } from './workplaceCatalog'
 import { laborEfficiency } from './staffingFactor'
-import data from '../data/economy.json'
 import { miningFacilities } from './mining'
 import type { Base } from './types'
 
-// The first five equipment slots make the five resources, one each. All other
-// goods come from the single-product plants listed in factories.ts.
-const civilian = Object.values(data.resources).map(
-  (resource) => resource.facility,
-)
-const catalogue: Record<string, readonly number[]> = {}
-for (let i = 0; i < civilian.length; i++) {
-  catalogue[civilian[i]] = [i]
-  catalogue[miningFacilities[i]] = i === 3 ? [] : [i]
-}
-const empty: readonly number[] = []
-export function basicItems(name: string): readonly number[] {
-  return catalogue[name] ?? empty
-}
+export { basicItems } from './workplaceCatalog'
 export function basicName(b: Base, i: number): string | undefined {
   return (b.unmanned ? miningFacilities : civilian)[i]
 }
