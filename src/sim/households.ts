@@ -1,5 +1,5 @@
 import { engine as wasm } from '../wasm/engine'
-import { groupFields, householdFields } from './shapes'
+import { blankGroup, blankHouseholds } from './shapes'
 import {
   settleAmenities,
   livingFactors,
@@ -82,19 +82,6 @@ export type Households = {
   means?: number
   support?: number
 }
-const group = (): Household => ({
-  population: 0,
-  savings: 0,
-  wages: 0,
-  support: 0,
-  dividends: 0,
-  benefits: 0,
-  spent: 0,
-  standard: 0,
-  essential: 0,
-  optional: 0,
-  ...groupFields,
-})
 const tax = 1 + consumptionRate
 // Metered base use includes common infrastructure, process water and
 // nonresidential transport. Only the retail portion is charged to residents.
@@ -310,23 +297,8 @@ export function openResidents(b: Base, owner?: Faction) {
 
 export function newHouseholds(): Households {
   const groups: Household[] = []
-  for (let i = 0; i < strata.length; i++) groups.push(group())
-  const h = {
-    groups,
-    poverty: 0,
-    inequality: 0,
-    duration: 0,
-    hardship: 0,
-    basics: 0,
-    essentials: NaN,
-    extra: 0,
-    basicScale: 1,
-    realized: 1,
-    income: 0,
-    ...householdFields,
-  }
-  h.essentials = 0
-  return h
+  for (let i = 0; i < strata.length; i++) groups.push(blankGroup())
+  return blankHouseholds(groups)
 }
 
 export function prepareHouseholds(
