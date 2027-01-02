@@ -5,6 +5,7 @@
 ファイルが現在の名前で初めて登場した日付でまとめています。
 
 ## 2027-01-02
+- [遠征先での調停と局地停戦](earth-armistice.md)
 - [戦争ごとの戦域と遠征命令](earth-war-orders.md)
 
 - [文化人口の配分に数値配列を再利用](earth-culture-speed.md)

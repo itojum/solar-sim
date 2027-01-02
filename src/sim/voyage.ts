@@ -88,7 +88,6 @@ function loseShip(w: World, s: Ship) {
     const { attacker, defender, targetId } = w.wars[index]
     const a = w.factions[attacker],
       b = w.factions[defender]
-    a.truce = b.truce = w.day + YEAR * 4
     w.relations[relationKey(attacker, defender)] = -12
     const terms = agreePeace(w, w.wars[index], false)
     w.wars.splice(index, 1)

@@ -779,6 +779,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
         <OpeningUnions
           country={f.countryId}
           ledger={w.unionLedger}
+          factions={w.factions}
           id={f.id}
           day={w.day}
         />
