@@ -1,3 +1,4 @@
+import { groupInputs, groupPreference } from './companyGroups'
 import { lotRows, priceRows, type LotRow, type PriceRow } from './groundRows'
 import {
   noSpotFunds,
@@ -350,6 +351,9 @@ type FirstBid = {
   next: number
 }
 class QuoteBook {
+  private groups: ReturnType<typeof groupInputs>
+  constructor(groups: ReturnType<typeof groupInputs>) { this.groups = groups }
+  item = 0
   private nextPrice = priceRows()
   private premiums: number[] = []
   readonly ceilings: number[] = []
@@ -408,7 +412,7 @@ class QuoteBook {
         rows[i++] = q.grade!
         rows[i++] = q.retained
         rows[i++] = q.duty
-        rows[i++] = q.supply.preference
+        rows[i++] = q.supply.preference * groupPreference(this.groups, this.item, q.supply, q.order)
         rows[i++] = a && !a.reprice ? a.unitPrice : -1
         rows[i++] = +(k === 0 || q.order !== this.pairs[k - 1].order)
         rows[i++] = q.days
@@ -487,6 +491,7 @@ function quote(
   reuse: Quote | undefined,
   terms?: Agreement,
   ordinaryOnly = false,
+  groups?: ReturnType<typeof groupInputs>,
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -537,7 +542,7 @@ function quote(
     if (!(price > 0 && yieldRatio > 0)) return
     unit = price * gross
     landed = unit / grade
-    assessed = landed * supply.preference
+    assessed = landed * (supply.preference * groupPreference(groups, i, supply, order))
     net = price * yieldRatio - freight
   }
   reuse ??= { ...nextPrice(), supply, order, days, freight, duty }
@@ -1283,7 +1288,8 @@ export function groundMarket(
   const nextPrice = buffer?.prices ?? priceRows(wasm?.world ? 0 : 32)
   const retries = priceRows(2)
   if (buffer) { buffer.rows = undefined; buffer.prices = undefined }
-  const spot = wasm?.world ? new QuoteBook() : undefined
+  const groups = groupInputs(w)
+  const spot = wasm?.world ? new QuoteBook(groups) : undefined
   const auction = spot && Array.isArray(contracts)
     ? new GroundAuction(new Set([...nodes.keys(), ...contracts.map(a => a.from)]))
     : undefined
@@ -1770,7 +1776,7 @@ export function groundMarket(
           seller.use >= order.bid
         )
           continue
-        const q = quote(nextPrice, w, seller, order, i, quotes[count])
+        const q = quote(nextPrice, w, seller, order, i, quotes[count], undefined, false, groups)
         if (q) quotes[count++] = q
       }
       order.end = count
@@ -1780,6 +1786,7 @@ export function groundMarket(
     const first = auction && !shipping
       ? { item: i, premium, bids, count: 0, next: 0 }
       : undefined
+    if (spot) spot.item = i
     spot?.finish(orders, quotes, auction!, first)
     if (shipping)
       for (const order of orders) {

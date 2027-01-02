@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { measureMonthly } from './monthly-bench.mjs'
 import { residentProbe, residentReport } from './resident-bench.mjs'
 import { geometricMean, historyLabel, percent } from './bench-summary.mjs'
-import { employmentStats } from './employment-stats.mjs'
+import { companyOutcomes, employmentStats } from './employment-stats.mjs'
 import { industryStats } from './industry-stats.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
 import { orderedLayout } from './bench-layout.mjs'
@@ -61,7 +61,7 @@ async function measure(bundle) {
     return controller ? () => controller.advance(day++ % 30, run) : run
   }
   let lateStep
-  process.on('message', async ({ seed, days, statistics, diagnose, input, warmDays, scans }) => {
+  process.on('message', async ({ seed, days, statistics, diagnose, input, warmDays, scans, outcomes }) => {
     if (diagnose === 'late') {
       // Both final hashes and timings have reached the parent. Advance the
       // actual warm world without a save/load or a second 200-year run.
@@ -81,6 +81,7 @@ async function measure(bundle) {
       globalThis.__benchClosing = undefined
     }
     const world = input ? restore(sim, await readSave(input.path, input.sha256)) : createWorld(seed)
+    const startDay = world.day
     const offset = input ? (world.day - sim.START_DAY + warmDays) % 30 : 0
     // Calibration hands some rehearsal arrays to the starting world.
     // Start sharing only after this handoff has finished.
@@ -176,6 +177,7 @@ async function measure(bundle) {
     const snapshotWorld = saved()
     process.send({
       samples,
+      outcomes: outcomes ? companyOutcomes(world, startDay) : undefined,
       production,
       closes: globalThis.__closes,
       residency: engine?.resident?.stats,
@@ -336,6 +338,7 @@ async function main() {
           seed,
           days: length,
           input, warmDays: resume ? warmup : 0, scans: values.scans,
+          outcomes: longMonthly && allowChanges,
           statistics: diagnostics && years === 200 && length === days && i === 0,
         })
         return result
@@ -431,6 +434,8 @@ async function main() {
             [key, series.reduce((sum, row) => sum + row[key], 0) / series.length]))
           console.log('シード ' + seed + ' 月平均 ' + JSON.stringify([means(a.economy), means(b.economy)]))
         }
+        if (a.outcomes && b.outcomes)
+          console.log('シード ' + seed + ' 企業の存続 ' + JSON.stringify([a.outcomes, b.outcomes]))
         if (longMonthly) console.log('最大RSS (KiB) ' + a.peakRssKiB + ' → ' + b.peakRssKiB)
       }
       if (!diagnostics) return

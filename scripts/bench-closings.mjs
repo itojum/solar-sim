@@ -1,3 +1,5 @@
+import { siteProbes, siteProfile, siteReport } from './bench-sites.mjs'
+
 // Only the diagnostic TS bundle uses these boundaries. Start the ground
 // interval before the local-only branch so both auctions are measured alike.
 // Both paths rejoin at ordersByPort after clearMarket returns.
@@ -55,14 +57,15 @@ const phases = [
 const end = '  generations(w)'
 
 export function closingPlugin() {
-  const missing = new Set(['index', 'accounts', 'commerce', 'ground', 'labor'])
+  const missing = new Set(['index', 'accounts', 'commerce', 'ground', 'labor', 'credit'])
   return {
     name: 'bench-closings',
     enforce: 'pre',
     transform(source, id) {
-      const file = id.match(/\/src\/sim\/(index|accounts|commerce|ground|labor)\.ts$/)?.[1]
+      const file = id.match(/\/src\/sim\/(index|accounts|commerce|ground|labor|credit)\.ts$/)?.[1]
       if (!file) return
       missing.delete(file)
+      source = siteProbes(source, file)
       function insert(marker, key, after = false, method = 'mark') {
         const choices = Array.isArray(marker) ? marker : [marker]
         const lines = choices.map(m => '\n' + m + '\n').filter(m => source.includes(m))
@@ -87,6 +90,7 @@ export function closingPlugin() {
 }
 
 export function closingProfile(now = () => performance.now()) {
+  const sites = siteProfile(now)
   const months = []
   let active, start, previous
   let index = 0
@@ -105,6 +109,7 @@ export function closingProfile(now = () => performance.now()) {
   function mark(key) {
     if (key !== (phases[index]?.[0] ?? 'end'))
       throw Error('月次診断の順序が不正です ' + key)
+    if (key === 'people') sites.finish()
     const time = now()
     if (key === 'production') {
       active = Object.fromEntries(detailKeys.map(k => [k, 0]))
@@ -136,9 +141,9 @@ export function closingProfile(now = () => performance.now()) {
         ...(n >= 100 && { p95: sorted[Math.ceil(n * 0.95) - 1] }),
       }
     }
-    return { count: months.length, metrics }
+    return { count: months.length, metrics, sites: sites.result(metrics.total?.sum ?? 0) }
   }
-  return { mark, detail, result }
+  return { mark, detail, result, sites }
 }
 
 export function closingReport(seed, trial, pair) {
@@ -160,5 +165,6 @@ export function closingReport(seed, trial, pair) {
     ...[...rows, ['total', '決算全体']].map(([key, title]) =>
       '| ' + [title, ...show(a, key), ...show(b, key)].join(' | ') + ' |'),
     '',
+    siteReport(pair[0], '比較元'), siteReport(pair[1], '変更後'),
   ].join('\n')
 }
