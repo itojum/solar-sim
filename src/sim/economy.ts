@@ -5,7 +5,7 @@ import {
   allocateLosses,
 } from './shortageDeaths'
 import { layOutBase } from './shapes'
-import { harvest } from './subsistence'
+import { collectedWater, harvest } from './subsistence'
 import { batchDays, resumeBatch } from './operationBatch'
 import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
@@ -561,7 +561,9 @@ export function economy(
     (water > 0 && dry > 0) ||
     (energy > 0 && outage > 0) ||
     (food > 0 && famine > 0)
-  closeDailyNeeds(b, dry, outage, famine, householdWater, householdEnergy, householdFood)
+  // Off-grid household water never enters the utility meter or saleable stock.
+  const collected = dry > 0 ? collectedWater(b, dry, householdWater) : 0
+  closeDailyNeeds(b, dry - collected, outage, famine, householdWater, householdEnergy, householdFood)
   // Only signal a new failure. A sustained outage must not trigger a fresh
   // schedule every day. Canned meals still count as served.
   return newFailure
