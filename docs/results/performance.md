@@ -59,7 +59,9 @@ CIの実行環境は速さが回によって変わる。分割後の最初の実
 - `properties.test.ts` から保存と再開の検査を `propertiesResume.test.ts` に分け、並列に進める。組み合わせの件数は同じ。
 - CIの `history` から `isolated` を分け、4つのジョブにした。
 
-手元の4コア環境（Node.js 24.22.3）で各1回測ったVitestの所要時間は、`unit` が71秒から56秒、`unit` 以外が69秒から、`history` 46秒と `isolated` 27秒の2ジョブになった。回ごとにばらつくため参考値とする。CIでの所要時間は未計測。
+手元の4コア環境（Node.js 24.22.3）で各1回測ったVitestの所要時間は、`unit` が71秒から56秒、`unit` 以外が69秒から、`history` 46秒と `isolated` 27秒の2ジョブになった。回ごとにばらつくため参考値とする。
+
+[変更後の最初のCI](https://github.com/itojum/solar-sim/actions/runs/53278176667)では、Vitestの所要時間は `unit` 97秒、`history` 89秒、`isolated` 62秒だった（[変更前](https://github.com/itojum/solar-sim/actions/runs/53256899605)は `unit` 125秒、`unit` 以外150秒）。一方、ジョブ全体は約4分に延びた。`unit` のログでは、試験の前のZigの取得に107秒かかっていた。同じ日の他のPRでも `test:zig` が約130秒かかっており、この変更とは関係なく取得が遅くなっていた。`scripts/zig.mjs` は、Linux x64ではPyPIの公式版を先に使うようにした。
 
 ### 組み合わせの検査（プロパティベーステスト）
 
