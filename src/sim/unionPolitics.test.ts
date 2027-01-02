@@ -1,3 +1,6 @@
+import { dueAgreements, placeOrder } from './agreements'
+import { found } from './economy'
+import { secede } from './politics'
 import { arrivals, resupply } from './logistics'
 import { closeBudget } from './budget'
 import { closeAccounts } from './accounts'
@@ -13,7 +16,7 @@ import {
 } from './unionPolitics'
 import { ordinaryTariff } from './tariff'
 import type { War, World } from './types'
-import { START_DAY } from './core'
+import { START_DAY, empty } from './core'
 import { depart } from './unionSuccession'
 
 function fixture() {
@@ -171,4 +174,73 @@ it('地域帰属を加盟・再審査の間で共有して、外交審査を通�
   expect(visits).toBe(5)
   expect(electorate(w.unionLedger!.unions[0], w.day)).toContain(applicant.id)
   expect(w.unionLedger!.politics!.recent[0].votes).toHaveLength(4)
+})
+
+it('連邦化では有効な供給契約と軌道集積所の持分を承継し、完了履歴は保存する', () => {
+  const { w, eu } = fixture()
+  const a = w.bases[w.factions.f0.capitalId],
+    b = w.bases[w.factions.f1.capitalId]
+  b.plant!.used[15] = 100
+  const active = placeOrder(w, a, b, 15, 2, 3)!
+  active.deposit = 1
+  w.agreements!.prior = { ...active, state: '終了', deposit: undefined }
+  w.orbitalDepots = {
+    [a.id]: {
+      ownerId: a.ownerId,
+      governorId: a.ownerId,
+      builderId: a.id,
+      bodyId: a.bodyId,
+      ready: w.day,
+      capacity: 100,
+      stock: empty(),
+      rights: {
+        policy: 'open',
+        shares: { 'state/f0': 50, 'state/f1': 50 },
+        escrow: { 'state/f1': 6 },
+      },
+    },
+  }
+  eu.level = 5
+  expect(federate(w, { ...eu, level: 6 })).toBe(true)
+  const heir = w.unionLedger!.politics!.federations[0].id
+  dueAgreements(w)
+  expect(
+    Object.values(w.agreements!).find((a) => a.state !== '終了'),
+  ).toMatchObject({
+    state: '有効',
+    buyer: heir,
+    seller: heir,
+    deposit: 1,
+  })
+  expect(w.agreements!.prior.seller).toBe('f0')
+  expect(w.orbitalDepots[a.id]).toMatchObject({
+    ownerId: heir,
+    governorId: heir,
+    rights: {
+      shares: { ['state/' + heir]: 100 },
+      escrow: { ['state/' + heir]: 6 },
+    },
+  })
+})
+
+it('独立では対象港の取引のみを引き継ぐ', () => {
+  const { w } = fixture()
+  const parent = w.factions.f0
+  const home = w.bases[parent.capitalId],
+    market = w.bases[w.factions.f1.capitalId]
+  const b = found(w, parent, 'colony', 'mars', '分離', 150000)
+  Object.assign(b, {
+    identity: 90,
+    unrest: 75,
+    status: 'stable',
+    maintenancePaid: 1,
+    independence: { owner: parent.id, day: w.day - 30, months: 11 },
+  })
+  market.plant!.used[15] = 100
+  const active = placeOrder(w, b, market, 15, 2, 3)!
+  const other = placeOrder(w, home, market, 15, 2, 3)!
+  secede(w, b, parent)
+  expect(b.ownerId).not.toBe(parent.id)
+  expect(active.seller).toBe(b.ownerId)
+  expect(other.seller).toBe(parent.id)
 })

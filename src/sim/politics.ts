@@ -1,3 +1,4 @@
+import { transferCommitments } from './successionContracts'
 import { dispatchStanding } from './standingFleet'
 import { canDeploy } from './armControl'
 import { areaOf } from './interestRegions'
@@ -89,6 +90,7 @@ export function secede(w: World, b: Base, f: Faction) {
   inheritKnowledge(child, b, f)
   w.relations[relationKey(child.id, f.id)] = -90
   b.ownerId = child.id
+  transferCommitments(w, f.id, child.id, b.id)
   invalidateBases(w)
   b.identity = 0
   b.unrest = 14
