@@ -80,7 +80,7 @@ scripts/bench-pairs.test.mjs で記録順、バッファ検査、欠測、経済
 
 ## 途中セーブからのBenchと候補走査
 
-[1000年プレイの計測計画](../plans/millennium.md) の短区間比較。TSの両版に同じversion 3の世界を渡す。新規開始の既存Benchも引き続き利用できる。
+[1000年プレイの計測計画](../plans/millennium.md) の短区間比較。両版に同じ世界を渡す。受け付ける保存はversion 4だけで、比較元もversion 4の版にする（version 3までの版とは新規開始のBenchで比べる）。新規開始の既存Benchも引き続き利用できる。
 
 ### GitHub Actions
 

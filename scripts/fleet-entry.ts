@@ -1,7 +1,6 @@
 // Offline observer. Never add a daily world scan to a worker.
 import { step } from '../src/sim/index'
 import { layOutWorld } from '../src/sim/shapes'
-import { upgradeResearchSave } from '../src/sim/researchSave'
 import { hasParts, rebuildMass } from '../src/sim/dockParts'
 import { yardCapacity } from '../src/sim/shipyard'
 import type { Save } from '../src/worker/types'
@@ -9,7 +8,6 @@ import type { Save } from '../src/worker/types'
 export function audit(save: Save, days: number) {
   const w = save.world
   layOutWorld(w)
-  upgradeResearchSave(w, save.version)
   type Hull = { kind: string; ship?: string }
   const counts: Record<
     string,

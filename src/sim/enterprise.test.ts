@@ -5,7 +5,6 @@ import { it, expect } from 'vitest'
 import { coldWorld } from './index'
 import { settleCash } from './business'
 import { cargoShare, consign, deliver, recordSales, sellOutput } from './sales'
-import { bookCargoes } from './migrate'
 import { recruit } from './labor'
 import { reviewServices, services } from './services'
 import { acquire, expandPlant, fundEntry, commission } from './investment'
@@ -278,33 +277,6 @@ it('splits a cargo between the maker and the merchants', () => {
   expect(sellOutput(b, '食品工場', [i]).revenue).toBe(40)
   // The other half waits for the merchants.
   expect(b.enterpriseStock!.paid![i]).toBe(5)
-})
-
-it('returns cargoes under way in older saves to their makers once', () => {
-  const w = coldWorld(17),
-    b = w.bases.b0,
-    i = 31
-  b.plant!.used[i] = b.plant!.made[i] = 0
-  sellOutput(b, '食品工場', [i])
-  delete w.cargoBooks
-  b.businesses = {
-    食品工場: {
-      state: '稼働',
-      profit: 0,
-      rate: 1,
-      losses: 0,
-      reserves: 0,
-      reason: '',
-    },
-  }
-  w.ships.test = {
-    originId: 'b0',
-    contract: { item: i, quantity: 7 },
-  } as never
-  bookCargoes(w)
-  bookCargoes(w)
-  expect(b.enterpriseStock!.aboard![i]).toBe(7)
-  expect(cargoShare(b, i)).toBe(1)
 })
 
 it('reopens a plant that needs no repairs', () => {

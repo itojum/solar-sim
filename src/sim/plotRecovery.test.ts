@@ -77,7 +77,7 @@ it("同じ製鋼所で個社の債務不履行と全域停電を対照と比較�
   expect(outage.price).toBeGreaterThan(control.price);
 });
 
-it("区画のない旧保存を復元しても設備・雇用・現金・在庫・債権債務を増減させない", () => {
+it("区画が未作成の世界に区画を設けても設備・雇用・現金・在庫・債権債務を増減させない", () => {
   const initial = steelworks();
   const home = initial.bases.b0;
   const bank = openBank();

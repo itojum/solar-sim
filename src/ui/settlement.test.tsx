@@ -73,7 +73,7 @@ it('provides settlement navigation, local conditions and a graph only from known
   const world = createWorld(17)
   const base = world.bases.b0
   const save: Save = {
-    version: 1,
+    version: 4,
     world,
     series: [{ day: world.day, data: {} }],
   }
@@ -116,7 +116,7 @@ it('provides settlement navigation, local conditions and a graph only from known
 it('distinguishes measured self-sufficiency and reserve duration from capacity limits', () => {
   const world = createWorld(17),
     base = world.bases.b0
-  const save: Save = { world, version: 1, series: [] }
+  const save: Save = { world, version: 4, series: [] }
   const render = () =>
     renderToStaticMarkup(
       <Settlement
@@ -168,7 +168,7 @@ it('uses only days since settlement when the first reporting period is short', (
   base.stock.food = 15
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}
@@ -190,7 +190,7 @@ it('shows uncapped production separately from actuals and avoids undefined ratio
   base.plant!.used.fill(0)
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}
@@ -214,7 +214,7 @@ it('flags exhaustion when rationed consumption matches production but cannot mee
   base.stock.water = 0
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}
@@ -235,7 +235,7 @@ it('does not double count autonomous mine demand included in industrial inputs',
   base.stock.water = 18
   const html = renderToStaticMarkup(
     <Settlement
-      save={{ world, version: 1, series: [] }}
+      save={{ world, version: 4, series: [] }}
       base={base}
       goBody={noop}
       goNation={noop}

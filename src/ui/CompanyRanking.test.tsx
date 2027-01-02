@@ -144,26 +144,11 @@ it('separates the original specialty from dominant sales, even after leaving a b
   expect(html).toContain('情報通信（保有終了）')
   expect(html).toContain('-5%')
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
-  const legacy = structuredClone(w)
-  const history = legacy.companies!.co1.reports!.flows
-  history[0] = [90, -1, -1, 0]
-  const partial = companyRows(legacy)[0]
-  expect(partial.values.tax).toBeUndefined()
-  expect(partial.values.interest).toBeUndefined()
-  expect(partial.values.fee).toBeUndefined()
-  expect(partial.sectors.unknown).toBe(90)
-  expect(partial.sectors.unknownOperating).toBe(-1)
-  expect(partial.sectors.rows[0].share).toBeCloseTo(10)
-  expect(partial.sectors.leaders).toEqual([])
-  expect(
-    renderToStaticMarkup(<SectorBreakdown row={partial} w={w} />),
-  ).toContain('内訳不明')
   for (let n = 0; n < 10; n++) close()
   expect(companyRows(w)[0].sectors.rows).toHaveLength(2)
   close()
   expect(companyRows(w)[0].sectors.rows).toHaveLength(1)
   expect(companyRows(w)[0].sectors.leaders).toEqual(['製鋼所'])
-  expect(companyRows(w)[0].sectors.unknown).toBe(0)
 })
 
 it('shows joint leaders and no margin or leader for zero sales', () => {
@@ -185,13 +170,16 @@ it('shows joint leaders and no margin or leader for zero sales', () => {
             商社: { sales: 10, operating: -1 },
             介護: { sales: 10, operating: 1 },
           },
+          0,
+          0,
+          0,
         ],
       ],
     },
   }
   w.companies = { co1: f }
   expect(companyRows(w)[0].sectors.leaders).toEqual(['商社', '介護'])
-  f.reports!.flows = [[0, -1, -1, 0, { 商社: { sales: 0, operating: -1 } }]]
+  f.reports!.flows = [[0, -1, -1, 0, { 商社: { sales: 0, operating: -1 } }, 0, 0, 0]]
   const row = companyRows(w)[0]
   expect(row.sectors.leaders).toEqual([])
   expect(row.sectors.latest).toEqual([])

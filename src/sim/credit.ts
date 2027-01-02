@@ -835,7 +835,7 @@ function service(
       bank.writeOff += loanBalance(l)
       if (l.pit && x.pit) {
         const left = Math.max(0, 1 - loanBalance(l) / Math.max(1e-9, x.pit.value))
-        if (x.pit.pooled && b) {
+        if (b) {
           x.expansion = Math.max(
             0,
             (x.expansion ?? 0) - pitShare(b, x) * (1 - left),
@@ -858,7 +858,7 @@ function service(
       setLoanBalance(l, 0)
       if (!l.bridge && !l.pit)
         x.expansion = Math.max(
-          b && x.pit?.pooled ? Math.min(x.expansion ?? 0, pitShare(b, x)) : 0,
+          b && x.pit ? Math.min(x.expansion ?? 0, pitShare(b, x)) : 0,
           (x.expansion ?? 0) - extension,
         )
       x.reason = l.bridge ? '運転資金の返済不能' : '返済不能で増設設備を償却'

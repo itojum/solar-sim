@@ -1,6 +1,5 @@
 import * as branchFacts from './branchFacts'
 import { withServiceRoutes } from './serviceRoutes'
-import { invalidateWorkplaces } from './workplaces'
 import { retainContract } from './contractWork'
 import {
   type Landscape,
@@ -90,33 +89,10 @@ export function livingServices(b: Base) {
   if (!need) return
   return served / need
 }
-// Legacy service firms remain intact under their primary successor. New
-// specialties bid for existing labor and cannot clone cash or equipment.
-function migrate(b: Base, old: string, name: Service) {
-  const shops = b.businesses,
-    gear = b.equipment
-  if (shops?.[old] && !shops[name]) {
-    invalidateWorkplaces(shops)
-    shops[name] = shops[old]
-    delete shops[old]
-  }
-  if (gear?.[old] && !gear[name]) {
-    if (shops) invalidateWorkplaces(shops)
-    gear[name] = gear[old]
-    delete gear[old]
-  }
-  const loan = b.institutions?.loan
-  if (loan?.borrower === old) loan.borrower = name
-  if (loan?.lender === old) loan.lender = name
-}
 export function prepareServices(b: Base) {
   if (!b.population || b.unmanned || b.status === 'abandoned') {
     b.serviceMarket = undefined
     return
-  }
-  if (!b.serviceMarket) {
-    migrate(b, '医療・介護', '医療')
-    migrate(b, '教育・情報通信', '教育・職業訓練')
   }
   const market = (b.serviceMarket ??= {} as ServiceMarket)
   const young = b.demography?.young ?? 0.31,
