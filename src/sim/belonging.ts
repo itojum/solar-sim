@@ -53,7 +53,7 @@ export function reviewBelonging(w: World) {
     const active =
       w.unionLedger?.unions.filter((u) =>
         u.clauses.some((cl) => {
-          if (!['関税撤廃', '共同研究所', '案件別の共同出資'].includes(cl.name))
+          if (!['関税撤廃', '共同研究所', '案件別の共同出資', '事業単位の費用分担'].includes(cl.name))
             return false
           if (
             !covers(cl.scope, {

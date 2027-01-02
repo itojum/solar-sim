@@ -1,3 +1,4 @@
+import { UnionPolitics } from './UnionPolitics'
 import { Armament } from "./Armament"
 import { techTotal } from './techLimits'
 import { traitTerm } from './glossary'
@@ -777,9 +778,9 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           </tbody>
         </table>
       </div>
-      {w.scenario === 'countries' && f.countryId && (
+      {w.scenario === 'countries' && w.unionLedger && (
         <OpeningUnions
-          country={f.countryId}
+          country={f.countryId ?? ''}
           ledger={w.unionLedger}
           treaties={w.treaties}
           factions={w.factions}
@@ -787,6 +788,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           day={w.day}
         />
       )}
+      {w.unionLedger && <UnionPolitics w={w} id={f.id} />}
       {w.armament && <Armament w={w} country={f.id} />}
       {w.incidents && <IncidentReport w={w} id={f.id} />}
       <Note title="外交関係と技術交流の見方">

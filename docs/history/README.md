@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 - [帰属意識・移住と新文化の履歴](earth-belonging.md)
+- [加盟審査・統合上限・連邦への主権移管](earth-politics.md)
 - [二国間協定の条項と基本税率](earth-trade-ledger.md)
 - [遠征先での調停と局地停戦](earth-armistice.md)
 - [戦争ごとの戦域と遠征命令](earth-war-orders.md)

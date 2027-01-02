@@ -1,5 +1,5 @@
 import { clauseFactor, tradeAgreement } from './unions'
-import { unionFreeTrade } from './unionLedger'
+import { customsGroup, unionFreeTrade } from './unionLedger'
 import { marketAccess } from './tradeAccess'
 import { negotiate, tiers } from './treaties'
 import {
@@ -46,10 +46,10 @@ export function regime(
   if (access !== '通常通商') return access
   // Suspend preferences immediately, even before the next treaty review.
   if ((w.incidents?.suspendedUntil[key] ?? 0) > w.day) return '通商優遇停止'
-  if ((w.relations[key] ?? 0) < 15) return '通常通商'
+  if ((w.relations[key] ?? 0) < 15 && !w.treaties?.[key]?.commercial) return '通常通商'
   const f = w.factions[buyer]
   if (f.customsPartner === seller && tariffPartner(w, f)) return '関税同盟'
-  if (w.unionLedger && unionFreeTrade(w.unionLedger.unions, w.day, key))
+  if ((w.relations[key] ?? 0) >= 15 && w.unionLedger && unionFreeTrade(w.unionLedger.unions, w.day, key))
     return '域内自由貿易'
   const level = w.treaties?.[key]?.level ?? 0
   return level === 3 ? '通常通商' : tiers[level]
@@ -203,7 +203,7 @@ function itemRate(
   const f = w.factions[buyer]
   // The ordinary and emergency components use the same customs partner.
   const partner = tariffPartner(w, f)
-  const base = ordinaryRate(f, item, partner) * concession(w, key, buyer, item, status)
+  const base = ordinaryRate(w, f, item, partner) * concession(w, key, buyer, item, status)
   return Math.min(ceiling, base + (emergencyRate(w, f, item, partner)?.rate ?? 0))
 }
 export function treatyInfo(
@@ -298,9 +298,15 @@ export function tariffPartner(w: World, f: Faction): Faction | undefined {
     : undefined
 }
 export function ordinaryTariff(w: World, f: Faction, item: number) {
-  return ordinaryRate(f, item, tariffPartner(w, f))
+  return ordinaryRate(w, f, item, tariffPartner(w, f))
 }
-function ordinaryRate(f: Faction, item: number, partner?: Faction) {
+function ordinaryRate(w:World, f: Faction, item: number, partner?: Faction) {
+  const group=customsGroup(w,f.id)
+  if(group) {
+    let total=0
+    for(const member of group) total+=nationalTariff(w.factions[member],item)
+    return total/group.length
+  }
   const national = nationalTariff(f, item)
   return partner ? (national + nationalTariff(partner, item)) / 2 : national
 }

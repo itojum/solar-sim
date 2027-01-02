@@ -1,4 +1,8 @@
-import { updateUnionProtection } from './unionLedger'
+import {
+  customsGroup,
+  unionFreeTrade,
+  updateUnionProtection,
+} from './unionLedger'
 import { record, relationKey } from './core'
 import { products } from './products'
 import { packTrade } from './tradeRows'
@@ -26,6 +30,8 @@ export type Treaty = {
   reason: string
   periods: number
   sides: Record<string, Side>
+  commercial?: boolean
+  qualifiedSince?: number
   restraint?: number
   waitUntil: number
 }
@@ -198,6 +204,25 @@ export function negotiate(
     const exposure =
       volume / Math.max(1e-12, a.duties?.gdp ?? 0, b.duties?.gdp ?? 0)
     const mutual = Math.min(sum(left), sum(right)) / Math.max(volume, 1e-12)
+    // The trade window covers twelve monthly closings. Estimate net gains on
+    // the two baskets after domestic protection, before any double discount.
+    const commercial =
+      !!w.unionLedger &&
+      !a.overlordId &&
+      !b.overlordId &&
+      periods === 12 &&
+      integration >= 0.05 &&
+      benefit > 25 &&
+      stress < 4 &&
+      A.preferred.length > 0 &&
+      B.preferred.length > 0 &&
+      trust >= -15 &&
+      (w.incidents?.suspendedUntil[key] ?? 0) <= w.day &&
+      !unionFreeTrade(w.unionLedger.unions, w.day, key)
+    const qualifiedSince =
+      commercial && integration >= 0.1
+        ? (old?.qualifiedSince ?? w.day)
+        : undefined
     let desired = level,
       reason = '双方の合意を維持',
       waitUntil = old?.waitUntil ?? 0
@@ -205,7 +230,7 @@ export function negotiate(
       desired = 0
       reason = '宗主国・属国間の免税'
     } else if (
-      trust < 15 ||
+      (!commercial && trust < 15) ||
       w.wars.some((r) => relationKey(r.attacker, r.defender) === key)
     ) {
       desired = 0
@@ -219,10 +244,14 @@ export function negotiate(
     } else if (level && stress >= 4) {
       desired = Math.min(1, level)
       reason = '赤字継続で優遇品目を再交渉'
-    } else if (level && (trust < 35 || benefit < 10)) {
+    } else if (level && ((!commercial && trust < 35) || benefit < 10)) {
       desired = 0
       reason = '信頼または経済的利益の低下'
-    } else if (level >= 2 && (trust < 60 || benefit < 26 || mutual < 0.08)) {
+    } else if (
+      level >= 2 &&
+      !commercial &&
+      (trust < 60 || benefit < 26 || mutual < 0.08)
+    ) {
       desired = 1
       reason = '国内産業保護のため再交渉'
     } else if (
@@ -241,17 +270,19 @@ export function negotiate(
           ? '取引実績を集計中'
           : w.day < waitUntil
             ? '離脱後の再交渉待ち'
-            : trust < 45
-              ? '政治的信頼が不足'
-              : benefit < 25 || stress >= 4
-                ? '双方の経済的利益が不足'
-                : !A.preferred.length || !B.preferred.length
-                  ? '相互に優遇できる品目が不足'
-                  : '双方に輸出機会と調達利益'
+            : commercial
+              ? '相互の取引実績と純益'
+              : trust < 45
+                ? '政治的信頼が不足'
+                : benefit < 25 || stress >= 4
+                  ? '双方の経済的利益が不足'
+                  : !A.preferred.length || !B.preferred.length
+                    ? '相互に優遇できる品目が不足'
+                    : '双方に輸出機会と調達利益'
       if (
         periods >= 6 &&
         w.day >= waitUntil &&
-        trust >= 45 &&
+        (commercial || trust >= 45) &&
         benefit >= 25 &&
         stress < 4 &&
         A.preferred.length &&
@@ -262,11 +293,12 @@ export function negotiate(
       level === 1 &&
       age >= 720 &&
       periods === 12 &&
-      trust >= 70 &&
-      benefit >= 41 &&
-      integration >= 0.1 &&
-      mutual >= 0.24 &&
-      stress === 0
+      ((qualifiedSince !== undefined && w.day - qualifiedSince >= 720) ||
+        (trust >= 70 &&
+          benefit >= 41 &&
+          integration >= 0.1 &&
+          mutual >= 0.24 &&
+          stress === 0))
     ) {
       desired = 2
       reason = '相互の市場開放で双方に利益'
@@ -291,6 +323,7 @@ export function negotiate(
       since: old?.since ?? w.day,
       reason,
       periods,
+      ...(commercial && { commercial, qualifiedSince }),
       // Losing an established, two-way supplier is costly. A one-off sale,
       // a captive market or an unmeasured economy offers little protection.
       restraint:
@@ -313,7 +346,12 @@ export function negotiate(
     const [x, y] = key.split('|'),
       a = w.factions[x],
       b = w.factions[y]
-    if (a.customsPartner || b.customsPartner) {
+    if (
+      a.customsPartner ||
+      b.customsPartner ||
+      customsGroup(w, x) ||
+      customsGroup(w, y)
+    ) {
       next[key].level = 2
       next[key].reason = '別の関税同盟に加盟中'
     } else {

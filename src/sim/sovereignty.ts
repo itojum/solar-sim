@@ -1,3 +1,4 @@
+import { inheritUnionRights } from './unionSuccession'
 import { aidRow, observeAid, tryAid } from './aidStudy'
 import { invalidateBases } from './baseIndex'
 import { axisKeys } from '../data/values'
@@ -169,7 +170,7 @@ function combineAccounts(a: Accounts, b: Accounts) {
 
 // Transfer only live claims. Historical receipts, past commanders, founding
 // lineages and earlier trade totals must keep the old country identifier.
-function absorb(w: World, old: Faction, heir: Faction) {
+export function absorb(w: World, old: Faction, heir: Faction) {
   const inherit = (id: string) => (id === old.id ? heir.id : id)
   for (const t of techs) {
     heir.tech[t] = Math.max(heir.tech[t], old.tech[t])
@@ -300,6 +301,7 @@ function absorb(w: World, old: Faction, heir: Faction) {
     old.yardReceipts = undefined
   }
   old.mergedAt = w.day
+  inheritUnionRights(w, old.id, heir.id)
 }
 
 type Action = 'vassalize' | 'merge' | 'liberate'

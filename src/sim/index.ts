@@ -1,8 +1,9 @@
+import { reviewUnionPolitics } from './unionPolitics'
 import { reviewArmament } from './armament'
 import { restoreIncidents, reviewSuspensions } from './warIncidents'
 import { openUnionLedger } from './unionLedger'
 import { evolveCultures } from './cultureEvolution'
-import { roots } from './belonging'
+import { belonging, roots } from './belonging'
 import { openCultures, restoreCultures, syncCultures } from './cultureLedger'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
@@ -345,6 +346,8 @@ function closeMonth(w: World, cycle: number) {
   generations(w)
   if (w.scenario === 'countries') evolveCultures(w)
   if (w.unionLedger) reviewArmament(w)
+  if (w.unionLedger && (w.day - START_DAY) % 360 === 0)
+    reviewUnionPolitics(w, (id, region) => belonging(w, id, region))
 }
 
 function finishDay(w: World, slot: number, cycle: number) {
