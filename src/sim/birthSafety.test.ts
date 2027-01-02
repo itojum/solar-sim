@@ -35,9 +35,27 @@ it('smooths thresholds on Earth without weakening colony safeguards', () => {
   expect(readiness(b).birth).toContain('生活物資の供給再開')
   b.basicCoverage = 1
   b.capacity = b.population
-  expect(canGrow(b)).toBe(false)
+  expect(canGrow(b)).toBe(true)
   b.capacity++
   expect(canGrow(b)).toBe(true)
   b.kind = 'colony'
   expect(canGrow(b)).toBe(false)
+})
+
+it('allows replacement at capacity without forcing births or net growth', () => {
+  const w = coldWorld(168)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  b.capacity = b.population
+  b.basicCoverage = 1
+  for (const r of ['food', 'water', 'energy'] as const) b.stock[r] = b.reserves[r]
+  refresh(b, f)
+  const d = b.demography!
+  expect(d.dailyBirth).toBeGreaterThan(0)
+  expect(d.dailyBirth).toBeLessThanOrEqual(d.dailyDeath)
+  expect(readiness(b).birth).not.toContain('居住区の空き')
+  d.adult = 0
+  refresh(b, f)
+  expect(d.dailyBirth).toBe(0)
+  expect(b.growth).toBeLessThan(0)
 })
