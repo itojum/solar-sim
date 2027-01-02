@@ -12,11 +12,12 @@ import {
 } from 'lucide-react'
 import type { Command, World, Tech, Resource, EventKind } from '../sim/types'
 import { roles, resources, resourceNames, techs, levelName } from '../sim/core'
-import type {
-  Policy,
-  Request,
-  Save as FileWorld,
-  SlotHead,
+import {
+  saveVersion,
+  type Policy,
+  type Request,
+  type Save as FileWorld,
+  type SlotHead,
 } from '../worker/types'
 import { date, names, events } from './common'
 import { readSave } from './storage'
@@ -394,9 +395,9 @@ export function Archive({
       {slots === null && (
         <em>保存領域を開けません。ブラウザの設定を確認してください。</em>
       )}
-      {slots?.some((file) => file && !file.readable) && (
+      {slots?.some((file) => file && file.version !== saveVersion) && (
         <p>
-          旧版の保存は、施設の構成が今の版と違うため読み込めません。保存すると上書きされます。
+          旧版の保存は今の版では読み込めません。保存すると上書きされます。
         </p>
       )}
       {slots?.map((file, i) => (
@@ -408,7 +409,7 @@ export function Archive({
                 ? date(file.day) +
                   ' ／ ' +
                   file.seed +
-                  (file.readable ? '' : '（旧版）')
+                  (file.version === saveVersion ? '' : '（旧版）')
                 : '空き'}
             </small>
           </div>
@@ -423,7 +424,7 @@ export function Archive({
           )}
           <button
             className="outline"
-            disabled={!file?.readable}
+            disabled={file?.version !== saveVersion}
             onClick={() => ask('l' + i, () => load({ type: 'load', slot: i }))}
           >
             <Upload />

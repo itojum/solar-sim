@@ -1,7 +1,7 @@
 import type { Faction } from '../sim/types'
 import type { Sample } from '../worker/types'
 
-// Preserve gaps, including legacy snapshots with padded zeroes before independence.
+// Preserve gaps, including padded zeroes before independence.
 export function nationSeries(
   rows: Sample[],
   nation: Pick<Faction, 'id' | 'founded'>,
@@ -14,7 +14,7 @@ export function nationSeries(
   let minPositive = Infinity
   let max = 0
   for (const row of rows) {
-    // The legacy data column at index 1 is physical production, not GDP.
+    // The data column at index 1 is physical production, not GDP.
     const n =
       metric === 1
         ? (row.gdp?.nation[nation.id] ?? NaN) * rate

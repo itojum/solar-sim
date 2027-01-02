@@ -17,7 +17,7 @@ function setup() {
   const world = createWorld(17)
   const b = world.bases.b0,
     f = world.factions[b.ownerId]
-  const save: Save = { world, series: [], version: 1 }
+  const save: Save = { world, series: [], version: 4 }
   const factory = factoryFor(15)!
   b.factories = [factory]
   b.stock = { ...b.reserves }

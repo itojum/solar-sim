@@ -1,7 +1,7 @@
 import type { World } from './types'
 
 // Fixed expenditure weights, independent of current sales and rationing.
-// Missing quotes inherit the local goods index, preserving coverage in old saves.
+// Missing quotes inherit the local goods index, preserving coverage.
 const weights = {
   医療: 22,
   介護: 9,

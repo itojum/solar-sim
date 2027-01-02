@@ -76,7 +76,7 @@ it('starts the national graph with just the chosen country and preserves measure
   const noop = () => {}
   const html = renderToStaticMarkup(
     <Analysis
-      save={{ version: 1, world, series }}
+      save={{ version: 4, world, series }}
       nav={visit(start, { section: '国別統計', page: '人口', nation: 'f0' })}
       navigate={noop}
       jump={noop}
@@ -111,7 +111,7 @@ it('reads annual nominal GDP in Cr without substituting production for missing G
 
 it('shows all countries on a short page and starts comparisons with one country', () => {
   const world = createWorld(2026)
-  const save: Save = { version: 1, world, series: [] }
+  const save: Save = { version: 4, world, series: [] }
   for (const count of [6, 4, 3, 2]) {
     world.factions = Object.fromEntries(
       Object.entries(world.factions).slice(0, count),

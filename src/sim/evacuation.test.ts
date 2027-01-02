@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld, START_DAY, type World } from './index'
 import { found } from './economy'
-import { beginMovements } from './movementHistory'
 import { populationSnapshot } from './longRun'
 import { advanceTravel, evacuate, scheduleTravel, vacancies } from './travel'
 import { costForLeg } from './shipCosts'
@@ -14,7 +13,6 @@ function emergency(seed = 168) {
   mars.status = 'evacuating'
   mars.criticalMonths = 7
   const earth = w.bases.b0
-  beginMovements(w)
   return { w, f, earth, mars }
 }
 

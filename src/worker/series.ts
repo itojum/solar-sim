@@ -74,7 +74,7 @@ function recordOutput(w: World, series: Sample[], point: Sample) {
       (s) => s.day === previousDay && s.closing,
     )
     const previous = series[index]
-    if (!previous?.output) return // Legacy or incomplete year.
+    if (!previous?.output) return // Incomplete year.
     for (const [id, owner, body, made] of previous.output)
       totals.set([id, owner, body].join('@'), [id, owner, body, made.slice()])
     series[index] = { ...previous }
@@ -133,5 +133,5 @@ export function recordClosing(
   if (split <= 0) return series
   const old = series.slice(0, split)
   const opening = old.filter((s) => s.day <= START_DAY)
-  return [...opening, ...annualSeries(old, w.day), ...series.slice(split)]
+  return [...opening, ...annualSeries(old), ...series.slice(split)]
 }

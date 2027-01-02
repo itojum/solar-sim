@@ -174,7 +174,7 @@ function Hiring({ row }: { row: Office }) {
               name="設備量"
               tip="元の設備を1とし、通常増設・更新による純増・輸出鉱区を合わせた規模です。増設後の生産能力は設備量に比例し、必要人員は設備量の平方根に比例します。"
             />{' '}
-            <b>{plantLines(b, e).toFixed(2)}倍</b>
+            <b>{plantLines(e).toFixed(2)}倍</b>
             {' ・ '}
             <Term
               name="自動化率"
