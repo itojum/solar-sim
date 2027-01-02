@@ -177,3 +177,25 @@ it('accelerates the semiannual raise only for profitable vacancies without arrea
   const raised = month(b, 210)
   expect(raised.laborPlan!.hourly).toBeGreaterThan(ordinary.laborPlan!.hourly)
 })
+
+it('matches full wage quotes for protected jobs with losses and overdue pay', ({ onTestFinished }) => {
+  const b = coldWorld(2026).bases.b0
+  const shop = month(b, 30)
+  expect(shop.laborPlan!.hourly).toBeGreaterThan(0)
+  shop.laborPlan!.hourly *= 2
+  const live = testEngine()
+  onTestFinished(() => setEngine(undefined))
+  for (const [losses, delinquent] of [[0, 0], [3, 0], [0, 2]]) {
+    const site = structuredClone(b)
+    Object.assign(site.businesses!.浄水施設, { losses, delinquent })
+    const copy = structuredClone(site)
+    setEngine(undefined)
+    const actual = month(site, 60)
+    setEngine(live)
+    const expected = month(copy, 60)
+    expect(actual.hours).toBe(expected.hours)
+    expect(actual.wage).toBe(expected.wage)
+    expect(actual.payroll).toBe(expected.payroll)
+    expect(site.labor).toEqual(copy.labor)
+  }
+})
