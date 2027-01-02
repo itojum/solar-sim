@@ -265,3 +265,34 @@ test('site diagnostics separate shared work, count one site per closing and foll
   assert.throws(() => p.sites.begin(a, 'finance'), /重複/)
   assert.throws(() => p.result(2), /不正/)
 })
+
+test('times investment lists once per investor after injecting visit counts', () => {
+  let t = 0
+  const p = closingProfile(() => t)
+  const id = '/src/sim/companyGrowth.ts'
+  const input = `
+    const { suppliers, customers } = industryIndex(live)
+    const candidates = opportunities(w, investors, customers)
+  for (const site of sites) { tick(2) }
+  for (const target of suppliers) { tick(3) }
+  if (!winner) return
+`
+  const code = closingPlugin().transform(benchPlugin(false, true).transform(input, id), id)
+  const scans = scanCounts()
+  const run = new Function('globalThis', 'industryIndex', 'opportunities', 'tick', 'sites',
+    'live', 'w', 'investors', 'winner', code)
+  const tick = ms => { t += ms }
+  const bench = { __benchClosing: p, __benchScans: scans }
+  for (const sites of [[1, 2], []])
+    run(bench, () => ({ suppliers: [1] }), () => tick(5), tick, sites)
+  const closings = p.result(0)
+  assert.deepEqual(closings.investments, {
+    catalog: { calls: 2, ms: 10 }, sites: { calls: 2, ms: 4 }, suppliers: { calls: 2, ms: 6 },
+  })
+  assert.equal(scans.investorSites, 2)
+  assert.equal(scans.investorSuppliers, 2)
+  assert.throws(() => p.investment('suppliers'), /順序/)
+  p.investment('sites')
+  assert.throws(() => p.result(0), /未完了/)
+  assert.throws(() => closingPlugin().transform(input + input, id), /境界/)
+})

@@ -1,3 +1,4 @@
+import { investmentProbes, investmentProfile, investmentReport } from './bench-investment.mjs'
 import { siteProbes, siteProfile, siteReport } from './bench-sites.mjs'
 
 // Only the diagnostic TS bundle uses these boundaries. Start the ground
@@ -57,14 +58,15 @@ const phases = [
 const end = '  generations(w)'
 
 export function closingPlugin() {
-  const missing = new Set(['index', 'accounts', 'commerce', 'ground', 'labor', 'credit'])
+  const missing = new Set(['index', 'accounts', 'commerce', 'ground', 'labor', 'credit', 'companyGrowth'])
   return {
     name: 'bench-closings',
     enforce: 'pre',
     transform(source, id) {
-      const file = id.match(/\/src\/sim\/(index|accounts|commerce|ground|labor|credit)\.ts$/)?.[1]
+      const file = id.match(/\/src\/sim\/(index|accounts|commerce|ground|labor|credit|companyGrowth)\.ts$/)?.[1]
       if (!file) return
       missing.delete(file)
+      if (file === 'companyGrowth') return investmentProbes(source)
       source = siteProbes(source, file)
       function insert(marker, key, after = false, method = 'mark') {
         const choices = Array.isArray(marker) ? marker : [marker]
@@ -90,6 +92,7 @@ export function closingPlugin() {
 }
 
 export function closingProfile(now = () => performance.now()) {
+  const investments = investmentProfile(now)
   const sites = siteProfile(now)
   const months = []
   let active, start, previous
@@ -109,7 +112,10 @@ export function closingProfile(now = () => performance.now()) {
   function mark(key) {
     if (key !== (phases[index]?.[0] ?? 'end'))
       throw Error('月次診断の順序が不正です ' + key)
-    if (key === 'people') sites.finish()
+    if (key === 'people') {
+      sites.finish()
+      investments.result()
+    }
     const time = now()
     if (key === 'production') {
       active = Object.fromEntries(detailKeys.map(k => [k, 0]))
@@ -141,9 +147,9 @@ export function closingProfile(now = () => performance.now()) {
         ...(n >= 100 && { p95: sorted[Math.ceil(n * 0.95) - 1] }),
       }
     }
-    return { count: months.length, metrics, sites: sites.result(metrics.total?.sum ?? 0) }
+    return { count: months.length, metrics, investments: investments.result(), sites: sites.result(metrics.total?.sum ?? 0) }
   }
-  return { mark, detail, result, sites }
+  return { mark, detail, result, sites, investment: investments.mark }
 }
 
 export function closingReport(seed, trial, pair) {
@@ -165,6 +171,7 @@ export function closingReport(seed, trial, pair) {
     ...[...rows, ['total', '決算全体']].map(([key, title]) =>
       '| ' + [title, ...show(a, key), ...show(b, key)].join(' | ') + ' |'),
     '',
+    investmentReport(pair[0], '比較元'), investmentReport(pair[1], '変更後'),
     siteReport(pair[0], '比較元'), siteReport(pair[1], '変更後'),
   ].join('\n')
 }
