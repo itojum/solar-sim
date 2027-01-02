@@ -1,41 +1,40 @@
 import { products } from './products'
 import { relationKey } from './core'
 import { stock, type Port } from './portQuotes'
+import { knownRow, packTrade, rowCount } from './tradeRows'
 import type { World } from './types'
 import type { TradePeriod } from './dutyPolicy'
 
-// Most sellers never reach the head of a bid queue. Build only the
-// requested cells. All sellers share the buyer's denominators per item.
-function concentration() {
-  return {
-    used: new Float64Array(products.length),
-    imported: new Float64Array(products.length).fill(NaN),
-    sellers: new Map<string, Float64Array>(),
+// Add up every partner of one importer in a single pass over its closed
+// periods. Each cell still sums its periods in chronological order.
+function concentration(rows: TradePeriod[]) {
+  const size = products.length
+  const used = new Float64Array(size), imported = new Float64Array(size)
+  const tables = []
+  for (const row of rows) {
+    if (!row.volumes) continue
+    tables.push(packTrade(row.volumes))
+    for (let i = 0; i < size; i++) {
+      used[i] += row.used[i] ?? 0
+      imported[i] += row.incoming[i] ?? 0
+    }
   }
+  const supplied = new Float64Array(rowCount() * size)
+  for (const { rows: partners, ends, items, values } of tables)
+    for (let j = 0, k = 0; j < partners.length; j++) {
+      const start = partners[j] * size
+      for (; k < ends[j]; k++) supplied[start + items[k]] += values[k]
+    }
+  return { used, imported, supplied }
 }
 
-function exposure(cache: ReturnType<typeof concentration>, rows: TradePeriod[], seller: string, i: number) {
-  let risks = cache.sellers.get(seller)
-  if (!risks) cache.sellers.set(seller, risks = new Float64Array(products.length).fill(NaN))
-  if (!Number.isNaN(risks[i])) return risks[i]
-  let supplied = 0
-  if (Number.isNaN(cache.imported[i])) {
-    let used = 0, imported = 0
-    for (const row of rows) {
-      if (!row.volumes) continue
-      used += row.used[i] ?? 0
-      imported += row.incoming[i] ?? 0
-      supplied += row.volumes[seller]?.[i] ?? 0
-    }
-    cache.used[i] = used
-    cache.imported[i] = imported
-  } else {
-    for (const row of rows) supplied += row.volumes?.[seller]?.[i] ?? 0
-  }
-  const imported = cache.imported[i]
-  const share = imported ? supplied / imported : 0
-  return risks[i] = share > 0.6
-    ? 0.2 * (share - 0.6) * (imported / Math.max(cache.used[i], imported))
+function exposure(book: ReturnType<typeof concentration>, seller: string, i: number) {
+  const row = knownRow(seller), imported = book.imported[i]
+  if (row === undefined || !imported) return 0
+  // A seller numbered after this book was added up has no row in it.
+  const share = (book.supplied[row * products.length + i] ?? 0) / imported
+  return share > 0.6
+    ? 0.2 * (share - 0.6) * (imported / Math.max(book.used[i], imported))
     : 0
 }
 
@@ -47,8 +46,8 @@ export function sourceRisk(w: World) {
     const rows = w.factions[buyer].tradeWindow
     if (!rows?.length) return 0
     let partners = memo.get(buyer)
-    if (!partners) memo.set(buyer, (partners = concentration()))
-    const risk = exposure(partners, rows, seller, i)
+    if (!partners) memo.set(buyer, (partners = concentration(rows)))
+    const risk = exposure(partners, seller, i)
     if (!risk) return 0
     const trust = w.relations[relationKey(buyer, seller)] ?? 0
     return risk * Math.max(0, 1 - Math.max(0, trust) / 60)

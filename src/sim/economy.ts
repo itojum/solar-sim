@@ -5,7 +5,7 @@ import {
   allocateLosses,
 } from './shortageDeaths'
 import { layOutBase } from './shapes'
-import { harvest } from './subsistence'
+import { collectedWater, harvest } from './subsistence'
 import { batchDays, resumeBatch } from './operationBatch'
 import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
@@ -188,10 +188,10 @@ export function populationConditions(b: Base, f: Faction) {
   // Whether children can be raised safely here. How many are wanted depends on
   // prosperity, by the same rule in cities and colonies.
   const safety =
-    space <= 0 || (!city && !canGrow(b))
+    !city && (space <= 0 || !canGrow(b))
       ? 0
       : city
-        ? cityBirthFactor(b) * Math.min(1, space / 0.06)
+        ? cityBirthFactor(b)
         : (0.85 + 0.15 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
           Math.min(1, space / 0.09) *
           birthReserve(b)
@@ -569,7 +569,9 @@ export function economy(
     (water > 0 && dry > 0) ||
     (energy > 0 && outage > 0) ||
     (food > 0 && famine > 0)
-  closeDailyNeeds(b, dry, outage, famine, householdWater, householdEnergy, householdFood)
+  // Off-grid household water never enters the utility meter or saleable stock.
+  const collected = dry > 0 ? collectedWater(b, dry, householdWater) : 0
+  closeDailyNeeds(b, dry - collected, outage, famine, householdWater, householdEnergy, householdFood)
   // Only signal a new failure. A sustained outage must not trigger a fresh
   // schedule every day. Canned meals still count as served.
   return newFailure
