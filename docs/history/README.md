@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 
+- [損傷・電力・人口の境界で能力が0になる打ち切りの廃止](damage-continuity.md)
 - [創業の規模と持分の買い増し](founding-scale.md)
 - [旧セーブの互換コードの削除](save-compat-removal.md)
 - [一時データの再利用による計算削減](ported-savings.md)
