@@ -1,3 +1,7 @@
+import { launch, transfer } from './logistics'
+import { localFaction } from './localTech'
+import { canDeploy, canBase } from './armControl'
+import type { Ship } from './types'
 import type { Route } from '../orbit'
 import { baseIndex } from './baseIndex'
 import { slipTonnes } from './industry'
@@ -11,6 +15,7 @@ import { yardCapacity } from './shipyard'
 import type { Base, Faction, Goods, World } from './types'
 
 type Hull = {
+  mission?: string // One reservation, also on the return leg.
   port: string
   strength: number
   crew: number
@@ -109,6 +114,8 @@ export function orderWarship(w: World, port: Base, strength: number) {
     strength <= 0
   )
     return '発注不可'
+  if (!canBase(w, f.id, port) || !canDeploy(w, f.id, port, strength))
+    return '軍備協定の制限'
   if (
     port.blockade ||
     port.status === 'abandoned' ||
@@ -184,9 +191,14 @@ export function maintainFleet(w: World, f: Faction) {
   let retained = 0
   const seats = new Map<string, number>()
   for (const h of fleet.hulls) {
+    if (h.mission && !w.ships[h.mission]) {
+      fleet.retired++
+      continue
+    }
     const port = w.bases[h.port]
     if (!port || port.ownerId !== f.id || port.status === 'abandoned') {
-      fleet.retired++
+      if (h.mission) fleet.hulls[retained++] = h
+      else fleet.retired++
       continue
     }
     if (w.day >= h.ready && h.state === '建造中') h.state = '現役'
@@ -220,11 +232,75 @@ export function maintainFleet(w: World, f: Faction) {
         fleet.retired++
         continue
       } else if (!reserve) {
-        h.state = h.state === '稼働制限' ? '予備役' : '稼働制限'
+        h.state = !h.mission && h.state === '稼働制限' ? '予備役' : '稼働制限'
       }
     }
     if (h.state !== '予備役') seats.set(port.id, Math.max(0, free - crew))
     fleet.hulls[retained++] = h
   }
   fleet.hulls.length = retained
+}
+
+// A deployed hull remains on the books, but cannot be dispatched again.
+// Paid-through day h.next covers the overlap with stores already on board.
+export function dispatchStanding(
+  w: World,
+  f: Faction,
+  target: Base,
+  cause: string,
+): Ship | undefined {
+  const fleet = f.fleet
+  if (!fleet || !f.budget || !canDeploy(w, f.id, target, 0)) return
+  for (const h of fleet.hulls) {
+    if (h.mission || h.state !== '現役' || h.ready > w.day) continue
+    const port = w.bases[h.port]
+    if (
+      !port ||
+      port.ownerId !== f.id ||
+      port.blockade ||
+      port.status === 'abandoned' ||
+      port.status === 'evacuating'
+    )
+      continue
+    const route = transfer(w, port.bodyId, target.bodyId, localFaction(port, f))
+    if (!route) continue
+    const cover = route.arrive + 360
+    const goods = costForLeg(f, route, 'warship', {
+      strength: h.strength,
+      reused: true,
+      port,
+      orbit: true,
+      stayDays: Math.max(0, cover - Math.max(route.arrive, h.next)),
+    })
+    const wait = Math.max(0, route.depart - h.next)
+    const overlap = Math.min(
+      route.arrive - route.depart,
+      Math.max(0, h.next - route.depart),
+    )
+    for (const r of resources)
+      goods[r] = Math.max(0, goods[r] + (h.upkeep[r] * (wait - overlap)) / 30)
+    const quote = quoteStores(w, f.id, goods, 0, 0, [], port, true)
+    if (!quote || quote.bill > freeCash(w, f)) continue
+    quote.take()
+    f.budget.reserves -= quote.bill
+    fleet.bill += quote.bill
+    const ship = launch(w, 'warship', f, port, route, target.id, goods)
+    ship.strength = h.strength
+    ship.purpose = cause
+    h.mission = ship.id
+    // Waiting in port and up to 360 days on station are now prepaid.
+    h.next = Math.max(h.next, cover)
+    return ship
+  }
+}
+
+export function recoverStanding(w: World, s: Ship) {
+  const hull = w.factions[s.ownerId]?.fleet?.hulls.find(
+    (h) => h.mission === s.id,
+  )
+  if (!hull) return
+  delete hull.mission
+  hull.strength = Math.min(hull.strength, s.strength)
+  const port = s.targetId && w.bases[s.targetId]
+  if (port && port.ownerId === s.ownerId) hull.port = port.id
 }

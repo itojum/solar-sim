@@ -570,6 +570,7 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  armament?: import('./armament').Armament
   educationOptOut?: Record<string, boolean>
   culturalEvolution?: import('./cultureEvolution').CulturalEvolution
   commonEducation?: Record<string, import('./parentCulture').CommonEducation>

@@ -10,6 +10,7 @@ import { unionClauses, type ClauseName } from '../data/unionClauses'
 type Term = { since: number; until?: number }
 type Member = Term & { country: string }
 export type UnionClause = Term & {
+  counter?: string
   name: ClauseName
   scope: UnionScope
   required: boolean

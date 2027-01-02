@@ -1,3 +1,4 @@
+import { canBase } from './armControl'
 import * as branchFacts from './branchFacts'
 import { payOrbitService } from './orbitalOperator'
 import { orbitAccess } from './orbitalAccess'
@@ -133,6 +134,7 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
       })
   for (const bid of bids.sort((a, b) => b.score - a.score)) {
     const { tenant, fee, jobs } = bid
+    if (tenant === '防衛' && !canBase(w, f.id, p)) continue
     const metal = a.installed.includes(tenant) ? 0 : 2
     if (d.stock.metal < metal) continue
     d.stock.metal -= metal

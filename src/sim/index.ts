@@ -1,3 +1,4 @@
+import { reviewArmament } from './armament'
 import { restoreIncidents, reviewSuspensions } from './warIncidents'
 import { openUnionLedger } from './unionLedger'
 import { evolveCultures } from './cultureEvolution'
@@ -343,6 +344,7 @@ function closeMonth(w: World, cycle: number) {
   dissolveStates(w)
   generations(w)
   if (w.scenario === 'countries') evolveCultures(w)
+  if (w.unionLedger) reviewArmament(w)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {
