@@ -198,7 +198,9 @@ it.each([
 it('records a natural settlement loss and a later launch without intervention', () => {
   // Exercise a real loss and retry. The exact faction and date depend on
   // the economy and launch windows, so assert the event sequence only.
-  const w = createWorld(2026)
+  // With indexed wages, India loses its Mars expedition on day 2052
+  // in seed 168 and orders a new colony ship on day 2165.
+  const w = createWorld(168)
   const failed = new Set<string>()
   for (let day = 0; day < 14610; day++) {
     const before = w.chronicle.length
