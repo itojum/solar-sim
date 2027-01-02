@@ -186,7 +186,7 @@ function Statistics({
         : {
             ...displayed,
             annualView: true,
-            series: annualSeries(displayed.series, displayed.world.day).filter(
+            series: annualSeries(displayed.series).filter(
               (s) => calendarYear(s.day) < calendarYear(displayed.world.day),
             ),
           },

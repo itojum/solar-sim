@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import { moons } from '../data/moons'
 import { createWorld, step } from '.'
 import { costBreakdown } from './costing'
-import { estimateDeposits } from './migrate'
 import {
   digWork,
   mined,
@@ -67,19 +66,6 @@ it('raises inputs and unit cost by the extra work', () => {
   )
   expect(costBreakdown(b, f, 9).energy).toBeGreaterThan(cost.energy * 1.3)
   expect(products[9].recipe[0][1]).toBe(1.8)
-})
-
-it('estimates the past of an older save once', () => {
-  const w = createWorld(3)
-  for (let i = 0; i < 360; i++) step(w)
-  const known = w.extraction!.earth[1]
-  delete w.extraction
-  estimateDeposits(w)
-  expect(w.extraction!.earth[1]).toBeGreaterThan(known * 0.97)
-  expect(w.extraction!.earth[1]).toBeLessThan(known * 1.03)
-  const copy = structuredClone(w.extraction)
-  estimateDeposits(w)
-  expect(w.extraction).toEqual(copy)
 })
 
 it('localizes wear without allocating new reserves on transfer, closure or restore', () => {

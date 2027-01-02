@@ -71,20 +71,6 @@ it('domestic data services use spare capacity, settle at the provider once, and 
     services.reduce((n, s) => n + from.businesses![s].revenue!, 0),
   )
 })
-it('renames existing firms and liabilities only once without duplicating working capital', () => {
-  const b = staffed(),
-    firms = b.businesses!
-  delete b.serviceMarket
-  firms['医療・介護'] = firms.医療
-  delete firms.医療
-  const old = firms['医療・介護']
-  old.reserves = 17
-  prepareServices(b)
-  prepareServices(b)
-  expect(firms.医療).toBe(old)
-  expect(firms.医療.reserves).toBe(17)
-  expect(firms['医療・介護']).toBeUndefined()
-})
 
 it('prioritizes essential care with limited cash without exceeding the service budget', () => {
   const b = staffed()

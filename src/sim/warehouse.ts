@@ -24,7 +24,7 @@ type Batch = {
   rate: number
 }
 
-// Old saves and single deliveries are already a complete batch.
+// Single deliveries are already a complete batch.
 export type OreLot = Batch & { batches?: Batch[] }
 
 export function availableOre(b: Base, i: number) {

@@ -33,15 +33,6 @@ it('averages the last 12 closings, not deposits, debt, current inventory or plan
   expect(avg.factions.f0.accounts?.exports).toBe(750)
   expect(avg.factions.f0.accounts?.services).toBe(150)
   expect(avg.bases.b0.labor?.periodFarmWorkers).toBe(30)
-  rows[1].lb0.pop()
-  expect(
-    averagedWorld(w, summarize(rows.slice(-12))).bases.b0.labor
-      ?.periodFarmWorkers,
-  ).toBeNull()
-  rows[1].af0.length = 12
-  expect(
-    averagedWorld(w, summarize(rows.slice(-12))).factions.f0.accounts?.services,
-  ).toBeUndefined()
   expect(avg.factions.f0.accounts?.outgoing[3]).toBe(750)
   expect(avg.factions.f0.budget?.income).toBe(75)
   expect(avg.factions.f0.budget?.debt).toBe(13000)

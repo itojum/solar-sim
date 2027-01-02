@@ -4,7 +4,6 @@ import { staffingRatio, automationRate } from './automation'
 import { maxEfficiency } from '../data/efficiency'
 import { serviceVolume } from './accounts'
 import { serviceWork, services } from './services'
-import { restoreCalibration } from './calibration'
 it('changes task hours only when equipment is installed, at sector specific rates', () => {
   for (const name of [
     '採掘場',
@@ -47,10 +46,6 @@ it('keeps real output and physical capacity unchanged for a pure price change', 
   expect(volume()).toBe(initial)
   m.served *= 0.5
   expect(volume()).toBeLessThan(initial)
-  const p = w.serviceBasePrices
-  delete w.serviceBasePrices
-  restoreCalibration(w, createWorld)
-  expect(w.serviceBasePrices).toEqual(p)
 })
 it('credits remote service volume once at its producing base', () => {
   const w = createWorld(2026)
