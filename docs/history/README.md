@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 
+- [地球25か国を既定の開始条件にする](earth-default.md)
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
 - [旧セーブの互換コードの削除](save-compat-removal.md)

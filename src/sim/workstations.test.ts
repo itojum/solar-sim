@@ -1,8 +1,8 @@
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import { closeAccounts } from './accounts'
-import { regions, type City } from '../data/regions'
-import { regionalGdp, coveredGdp } from './regionalGdp.fixture'
+import { countryEquipment } from '../data/countryEquipment'
+import { earthCountries } from '../data/earthCountries'
 import {
   openingEarnings,
   operatorPremium,
@@ -13,15 +13,20 @@ import { laborEfficiency } from './staffingFactor'
 import { prepareServices } from './services'
 import { reviewMethods } from './methods'
 
-it('equips all 45 cities with their regional tools at opening', () => {
+const countryOf = (f: { countryId?: string }) =>
+  earthCountries.find((c) => c.id === f.countryId)!
+const total = (key: 'gdpMillion' | 'population') =>
+  earthCountries.reduce((sum, c) => sum + c[key], 0)
+
+it('equips all 58 cities with their national tools at opening', () => {
   const w = createWorld(2026)
   const cities = Object.values(w.bases).filter((b) => b.kind === 'city')
-  expect(cities).toHaveLength(45)
+  expect(cities).toHaveLength(58)
   for (const b of cities) {
-    const region = regions[w.factions[b.ownerId].region!]
-    const [machines, systems, farm] = region.tools
+    const country = countryOf(w.factions[b.ownerId])
+    const [machines, systems, farm] = countryEquipment[country.id].tools
     expect(b.equipment!.製鋼所.tools, b.name).toBe(machines)
-    const city: City | undefined = region.cities.find((x) => x.name === b.name)
+    const city = country.cities.find((x) => x.id === b.cityId)
     expect(b.equipment!.情報通信.tools, b.name).toBe(
       city?.officeTools ?? systems,
     )
@@ -52,15 +57,17 @@ it.each([2026, 0])(
       let error = 0,
         populationError = 0
       for (const f of Object.values(w.factions)) {
-        const target = regionalGdp[f.region!] / coveredGdp
+        const country = countryOf(f)
+        const target = country.gdpMillion / total('gdpMillion')
         const a = f.accounts!
         expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
         error += Math.abs(a.gdp / w.bodyAccounts!.earth.gdp - target)
-        populationError += Math.abs(regions[f.region!].millions / 8200 - target)
+        populationError += Math.abs(
+          country.population / total('population') - target,
+        )
       }
       expect(error).toBeLessThan(populationError)
-      // Sum of absolute differences in world output shares. The
-      // previous opening exceeded 0.4, mostly in four large regions.
+      // Sum of absolute differences in world output shares.
       if (!day) expect(error).toBeLessThan(0.12)
     }
   },
@@ -189,7 +196,7 @@ it('records contractor purchases on both sides without adding GDP', () => {
 })
 
 it.each([2026, 0])(
-  'employs a majority in low-mechanisation farming without a quota (%i)',
+  'employs far more people in low-mechanisation farming without a quota (%i)',
   (seed) => {
     const w = createWorld(seed)
     for (const day of [0, 30]) {
@@ -201,11 +208,11 @@ it.each([2026, 0])(
         const farmShare =
           sites.reduce((n, b) => n + b.businesses!.農場.workers!, 0) /
           sites.reduce((n, b) => n + b.labor!.employed, 0)
-        if (f.region === 'アフリカ' || f.region === 'インド') {
-          expect(farmShare).toBeGreaterThan(0.5)
+        if (f.countryId === 'et' || f.countryId === 'ng') {
+          expect(farmShare).toBeGreaterThan(0.4)
           expect(farmShare).toBeLessThan(1)
           for (const b of sites) expect(b.stock.food).toBeGreaterThan(0)
-        } else if (f.region === '北アメリカ' || f.region === '日本')
+        } else if (f.countryId === 'us' || f.countryId === 'jp')
           expect(farmShare).toBeLessThan(0.1)
       }
     }

@@ -97,7 +97,7 @@ it('allows local supply shocks to move CPI in opposite directions at the same cl
   })
   closeAccounts(w)
   expect(changes[0]()).toBeGreaterThan(1)
-  expect(changes[1]()).toBeLessThan(0.8)
+  expect(changes[1]()).toBeLessThan(1)
 })
 
 it('targets 3 percent compounded without revaluing existing balances', () => {

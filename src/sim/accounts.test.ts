@@ -68,8 +68,17 @@ it.each([2026, 3])(
         net[f.id] = (net[f.id] ?? 0) + ((b.revenue - b.spending) * 30) / YEAR
         // The station ferry leaves after the closing. Its bill is already paid
         // and enters next month's spending. Ship sales enter the revenue likewise.
+        // A public loan exchanges reserves for a claim until it is repaid.
+        const loans = Object.values(w.external?.debts ?? {})
+          .flat()
+          .filter((d) => d.kind === 'loan' && d.seller === f.id)
+          .reduce((sum, d) => sum + d.balance, 0)
         expect(
-          b.reserves + (f.settlementBill ?? 0) - (f.yardReceipts ?? 0) - b.debt,
+          b.reserves +
+            loans +
+            (f.settlementBill ?? 0) -
+            (f.yardReceipts ?? 0) -
+            b.debt,
         ).toBeCloseTo(net[f.id], 3)
       }
       for (const key of ['real', 'gdp'] as const) {

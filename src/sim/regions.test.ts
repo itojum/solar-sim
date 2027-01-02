@@ -1,17 +1,18 @@
 import { expect, it, vi } from 'vitest'
 import { populationShares, regionOf, regions } from '../data/regions'
+import { earthCountries } from '../data/earthCountries'
 import { products } from './products'
 import { factoryFor } from './factories'
 import { addPerson, baseline, resources } from './core'
-import { createWorld, step, type World } from './index'
+import { coldWorld, createWorld, step, type World } from './index'
 import { arrivals, launch, transfer } from './logistics'
 import { secede } from './politics'
 import { completed, research, selectProject } from './technology'
 
 it.each([2026, 0])(
-  'opens ten regional economies with forty-five cities for seed %i',
+  'opens random nations on ten regions with forty-five cities for seed %i',
   (seed) => {
-    const w = createWorld(seed)
+    const w = createWorld(seed, true)
     const bases = Object.values(w.bases)
     const cities = bases.filter((b) => b.kind === 'city')
     expect(cities).toHaveLength(45)
@@ -29,7 +30,7 @@ it.each([2026, 0])(
       )
     }
     const nations = Object.values(w.factions)
-    expect(nations.map((f) => f.name)).toEqual(Object.keys(regions))
+    expect(nations.map((f) => f.region)).toEqual(Object.keys(regions))
     expect(new Set(nations.map((f) => f.color)).size).toBe(10)
     let gdp = 0
     for (const f of nations) {
@@ -72,6 +73,36 @@ it.each([2026, 0])(
           ),
         ),
       ).toBe(true)
+    }
+    expect(gdp / w.bodyAccounts!.earth.gdp).toBeCloseTo(1, 12)
+  },
+)
+
+it.each([2026, 0])(
+  'gives the 25 countries the products, names and technology of their region for seed %i',
+  (seed) => {
+    const w = createWorld(seed)
+    const nations = Object.values(w.factions)
+    expect(nations.map((f) => f.name)).toEqual(
+      earthCountries.map((c) => c.name),
+    )
+    for (const [i, country] of earthCountries.entries()) {
+      const f = nations[i]
+      const region = regionOf(f)!
+      expect(f.region).toBe(country.region)
+      const sites = Object.values(w.bases).filter(
+        (b) => b.ownerId === f.id && b.kind === 'city',
+      )
+      expect(sites.filter((b) => b.facilities[5]?.level)).toHaveLength(2)
+      for (const city of country.cities) {
+        const b = sites.find((b) => b.cityId === city.id)!
+        const item = products.findIndex((p) => p.name === city.focus)
+        expect(item).toBeGreaterThanOrEqual(5)
+        expect(b.cityFocus).toBe(city.focus)
+        expect(b.factories).toContain(factoryFor(item))
+        expect([b.weather.lat, b.weather.lon]).toEqual(city.coordinates)
+        expect(b.facilities[resources.indexOf(city.specialty)].level).toBe(5)
+      }
       const [installed, field, studies] = region.opening
       const levels = baseline()
       const count = baseline()
@@ -84,7 +115,6 @@ it.each([2026, 0])(
       expect(f.knowledge!.levels).toEqual(levels)
       expect(f.knowledge!.count).toEqual({ ...count, [field]: 1 + studies })
     }
-    expect(gdp / w.bodyAccounts!.earth.gdp).toBeCloseTo(1, 12)
   },
 )
 
@@ -164,7 +194,8 @@ it('reproduces fictional countries and redistributes the full set of starting te
       f.name,
       JSON.stringify(f.knowledge!.count),
     ])
-  const initial = rows(createWorld(2026))
+  // The cold fixture keeps each region's own technology.
+  const initial = rows(coldWorld(2026))
   const random = rows(sim.createWorld(2026, true))
   expect(random).toEqual(rows(sim.createWorld(2026, true)))
   expect(random).not.toEqual(rows(sim.createWorld(0, true)))
