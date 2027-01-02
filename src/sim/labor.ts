@@ -143,7 +143,7 @@ const limits = (x: number, min: number, max: number) =>
   Math.max(min, Math.min(max, x))
 export { workforce }
 // Consumer prices include the freight already paid on imported necessities.
-function basket(b: Base) {
+function basket(b: Base, index: number) {
   const prices = b.plant?.price
   if (!prices) return 1
   // Replace unavailable processed food with staples in the household basket.
@@ -163,8 +163,8 @@ function basket(b: Base) {
       (0.2 * prices[2]) / products[2].price +
       (0.45 * prices[3]) / products[3].price +
       0.15 * processed,
-    0.5,
-    4,
+    0.5 * index,
+    4 * index,
   )
 }
 // A basic crew may bypass the automation layer, not material inputs.
@@ -480,7 +480,7 @@ function prospects(
   return best
 }
 
-type HiringReview = LaborReview & { region?: RegionalHiring }
+type HiringReview = LaborReview & { region?: RegionalHiring; priceIndex?: number }
 
 // Hold the last negotiated rates between reviews. Headcount and payroll
 // are current flows, never copy last month's disbursements or transfers.
@@ -558,12 +558,14 @@ export function settleEmployment(
   companies: World['companies'] | undefined,
   day: number,
   region?: RegionalHiring,
+  priceIndex = 1,
 ) {
   if (b.labor?.settledDay === day) return
   const reasons = emergencyReasons(b, day)
   const emergency = (reasons & ~(b.labor?.emergencyReasons ?? 0)) !== 0
   const review = {
     day,
+    priceIndex,
     emergency,
     region: !reasons && region?.members.has(b) ? region : undefined,
   }
@@ -601,9 +603,10 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   // purchasable wage benchmark. Keep the fixed statistical CPI unchanged.
   const region = review?.region
   const market = region?.market ?? b
-  const essentials = region?.essentials ?? basket(market)
+  const index = review?.priceIndex ?? 1
+  const essentials = region?.essentials ?? basket(market, index)
   const benchmark = region?.benchmark ?? (market.plant?.stock[31]
-    ? limits(consumerIndex(market) / 100, 0.5, 4)
+    ? limits(consumerIndex(market) / 100, 0.5 * index, 4 * index)
     : essentials)
   if (region?.market) {
     region.essentials = essentials

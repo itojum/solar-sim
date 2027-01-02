@@ -13,8 +13,8 @@ import { surfaceStores } from './region'
 it('closes one factory and household book per market, with a separate station', () => {
   const w = createWorld(2026)
   const areas = productionAreas(w)
-  expect(areas.filter((s) => s[0].kind === 'city')).toHaveLength(10)
-  expect(areas.flat().filter((b) => b.kind === 'city')).toHaveLength(45)
+  expect(areas.filter((s) => s[0].kind === 'city')).toHaveLength(25)
+  expect(areas.flat().filter((b) => b.kind === 'city')).toHaveLength(58)
   const manufacture = vi.spyOn(production, 'manufacture')
   const close = vi.spyOn(households, 'settleHouseholds')
   const review = vi.spyOn(industry, 'reviewFactories')

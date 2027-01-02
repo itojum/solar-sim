@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { START_DAY, YEAR } from '../sim/core'
-import { annualSeries, calendarYear } from './annual'
+import { annualSeries, calendarYear, fullYear } from './annual'
+import { healthFlows } from '../sim/researchHistory'
+import { outputSeries } from '../ui/outputSeries'
 import type { Sample } from './types'
 import { indicatorsFor } from '../ui/indicators'
 import type { Save } from './types'
@@ -94,4 +96,62 @@ it('never substitutes the last monthly ledger for year to date or infers incompl
   expect(result.points[1].nominalGrowth).toBe(0)
   expect(result.nominalGrowth).toBeUndefined()
   expect(result.nominal).toBeCloseTo(1)
+})
+
+it('shows equal daily rates as equal years whether 12 or 13 closings fell in them', () => {
+  const rows = Array.from({ length: 205 }, (_, i) => closing(i + 1))
+  for (const row of rows) row.output = [['b0', 'f0', 'earth', [0]]]
+  const booked = annualSeries(rows)
+  // The store keeps one cumulative output row per year.
+  for (const s of booked) s.output = [['b0', 'f0', 'earth', [s.annual!.count * 30]]]
+  const before = JSON.stringify(booked)
+  const years = booked.filter((s) => s.annual!.complete)
+  expect(new Set(years.map((s) => s.annual!.count))).toEqual(new Set([12, 13]))
+  const shown = years.map(fullYear)
+  shown.forEach((s, i) => {
+    const raw = years[i]
+    // 1 per closing, 1/30 per day.
+    const flow = YEAR / 30
+    for (const n of [
+      s.gdp!.nation.f0, s.gdp!.body.earth, s.gdp!.base.b0, s.trade!.f0[0],
+      s.trade!.f0[1] / 2, s.regions!.r[0], s.regions!.r[4] / 20,
+      s.labor!.f0[2] / 100, s.labor!.f0[7]! / 3, s.fiscal!.f0[0],
+      -s.fiscal!.f0[2], s.fiscal!.f0[8] / 20,
+      s.research!.b0[3], s.research!.b0[10]![2] / 3, s.research!.b0[10]![3] / 2,
+    ])
+      expect(n).toBeCloseTo(flow, 8)
+    // Balances, headcounts and prices are those of the last closing.
+    for (const k of [4, 5, 11, 12])
+      expect(s.fiscal!.f0[k]).toBe(raw.fiscal!.f0[k])
+    expect(s.labor!.f0.slice(0, 2)).toEqual(raw.labor!.f0.slice(0, 2))
+    expect(s.research!.b0[2]).toBe(raw.research!.b0[2])
+    expect(s.research!.b0[10]!.slice(0, 2)).toEqual([100, 10])
+    expect(s.cpi).toBe(raw.cpi)
+    // Ratios of two flows do not move.
+    expect(s.labor!.f0[2] / s.labor!.f0[4]!).toBeCloseTo(
+      raw.labor!.f0[2] / raw.labor!.f0[4]!,
+    )
+    healthFlows(s.research!, 'world', '').forEach((v, k) => {
+      const old = healthFlows(raw.research!, 'world', '')[k]
+      if (old == null) expect(v).toBeNull()
+      else expect(v).toBeCloseTo(old)
+    })
+  })
+  for (const v of outputSeries(years, 0, '世界全体', ['world'])[0])
+    expect(v).toBeCloseTo(YEAR)
+  const { points } = indicatorsFor(
+    { series: shown, world: { day: rows.at(-1)!.day }, annualView: true } as Save,
+    (s) => ({ nominal: s.gdp!.nation.f0, real: s.gdp!.body.earth, cpi: null }),
+    { nominal: null, real: null, cpi: null },
+  )
+  for (const p of points.slice(1)) expect(p.nominalGrowth).toBeCloseTo(0, 8)
+  // Display only. Years in progress and the stored totals stay as booked.
+  expect(JSON.stringify(booked)).toBe(before)
+  expect(fullYear(years[0])).toBe(shown[0])
+  const open = annualSeries(rows.slice(0, 5))[0]
+  expect(fullYear(open)).toBe(open)
+  const restored = JSON.parse(before) as Sample[]
+  expect(annualSeries(restored).map(fullYear).slice(0, years.length)).toEqual(
+    JSON.parse(JSON.stringify(shown)),
+  )
 })

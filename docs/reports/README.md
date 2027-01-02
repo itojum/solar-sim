@@ -70,3 +70,7 @@ for seed in 2026 77; do
 done
 python3 scripts/health-report.py
 ```
+
+## シード168の長期観測
+
+[人口・国家消滅・GDPの調査と各CSVの読み方](../investigations/seed168.md) · [人口と死因](seed168.csv) · [国別指標](seed168-countries.csv) · [世界GDPとCPI](seed168-macro.csv) · [終盤の決算](seed168-gdp.csv) · [都市の人口収支](seed168-flows.csv)

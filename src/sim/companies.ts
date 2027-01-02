@@ -1,13 +1,13 @@
 import { reviewGroups } from './companyGroups'
 import * as branchFacts from './branchFacts'
-import { divideCompany, headquartersLimit } from './companyDivision'
+import { divideCompany } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { reviewSuccession } from './succession'
-import { enter, founder, managementFee } from './entry'
+import { enter, founder, managementFee, smallestScale, typicalSales } from './entry'
 import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
@@ -23,6 +23,7 @@ import {
   inheritBranch,
   postCash,
 } from './branchCash'
+import { foundingUnits, plotsText, tradable } from './plotRecords'
 import type { Base, World } from './types'
 
 export type BranchRight = {
@@ -118,8 +119,7 @@ export function buyPlots(
     p.last !== w.day ||
     !p.streak ||
     p.pledged ||
-    !Number.isSafeInteger(units) ||
-    units < 1
+    !tradable(units)
   )
     return false
   const price = (p.book * units) / 10
@@ -139,10 +139,10 @@ export function buyPlots(
     f.branches.push(branch)
   }
   branch.cost += price
-  note(w, f, b, name + 'の' + units + '区画を取得')
+  note(w, f, b, name + 'の' + plotsText(units) + 'を取得')
   return true
 }
-export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
+export function spinOff(w: World, b: Base, name: string, units = 3) {
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -154,7 +154,7 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
     !w.factions[b.ownerId]?.budget
   )
     return
-  const capital = p.book * ((units + 1) / 10)
+  const capital = p.book * (foundingUnits(units) / 10)
   if (!(
     capital > 0 &&
     investable(x) >= capital &&
@@ -163,7 +163,7 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
     return
   if (
     p.lots.length > 1 &&
-    (units !== 2 || availableCash(x, p.lots[0], p) < capital)
+    (units > 2 || availableCash(x, p.lots[0], p) < capital)
   )
     return
   const id = 'co' + (w.nextCompany ?? 0)
@@ -376,14 +376,13 @@ export function closeCompanies(w: World) {
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
   const monthly = (market * 30) / 365.2425
+  const typical = typicalSales(live, w.day)
   const represented = new Set(
     live.filter((c) => !c.closed).map((c) => c.country),
   )
   for (const id in w.bases) {
     const count = counts[id] ?? 0
     const b = w.bases[id]
-    const limit = headquartersLimit(b)
-    if (count >= limit) continue
     const country = w.factions[b.ownerId]
     const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
     const minimum =
@@ -393,7 +392,8 @@ export function closeCompanies(w: World) {
             monthly * (count ? 0.006 : 0.003),
             local > 0 ? local * (count ? 0.02 : 0.01) : Infinity,
           )
-    if (enter(w, b, minimum)) {
+    const scale = Math.max(typical, smallestScale(monthly, local))
+    if (enter(w, b, minimum, scale)) {
       represented.add(b.ownerId)
       occupied.add(id)
     }
