@@ -1,4 +1,5 @@
 import {
+  discretionaryDelivery,
   netPayroll,
   newHouseholds,
   openResidents,
@@ -46,7 +47,11 @@ export function prepareRegionalHouseholds(
       row.durables = (row.durables ?? 0) + (g.durables ?? 0)
     }
   }
-  prepareHouseholds(market, domestic, owner, { household: pool, hours })
+  prepareHouseholds(market, domestic, owner, {
+    household: pool,
+    hours,
+    delivered: discretionaryDelivery(sites),
+  })
   // Local service providers observe their share of this order before hiring.
   for (const b of sites) {
     const h = b.households!

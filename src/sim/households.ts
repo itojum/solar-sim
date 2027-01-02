@@ -9,7 +9,7 @@ import {
 } from './living'
 export { regularHours } from './living'
 import { openingEarnings } from './workstations'
-import { livingServices } from './services'
+import { livingServices, services as industries } from './services'
 import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
 import { rations } from './materialId'
@@ -116,6 +116,8 @@ export function aspirations(b: Base, owner: Faction) {
   return { technology, urban, factor: 1 + technology + urban }
 }
 const servicePerResident = 0.028
+// Share of uncommitted deposits offered for newly adopted services per period.
+const serviceTrial = 0.02
 const usefulLife = 96 // 30-day periods
 const initialStock = [7, 12, 4, 6]
 const initialSavings = [0.18, 0.46, 0.075, 0.11]
@@ -305,7 +307,7 @@ export function prepareHouseholds(
   b: Base,
   domestic: Float64Array,
   owner?: Faction,
-  pooled?: { household: Households; hours: number },
+  pooled?: { household: Households; hours: number; delivered: number },
 ) {
   const h = pooled?.household ?? openResidents(b, owner)
   if (!h) return
@@ -319,7 +321,25 @@ export function prepareHouseholds(
     domestic,
     (b.population + (b.visitors ?? 0)) / 1000,
     pooled?.hours,
+    pooled?.delivered,
   )
+}
+
+// Share of the previous discretionary service orders actually delivered.
+// Medical, elder and child care are excluded: they never receive surplus cash.
+export function discretionaryDelivery(sites: Base[]) {
+  let orders = 0,
+    served = 0
+  for (const b of sites) {
+    if (!b.serviceMarket) continue
+    for (let i = 3; i < industries.length; i++) {
+      const m = b.serviceMarket[industries[i]]
+      if (!m) continue
+      orders += m.orders * m.price
+      served += Math.min(m.served, m.orders) * m.price
+    }
+  }
+  return orders > 0 ? served / orders : 0
 }
 
 // Households spend only cleared deposits. Wages and dividends earned at the
@@ -329,6 +349,7 @@ export function ordersFor(
   domestic: Float64Array,
   people: number,
   hours = regularHours(b),
+  delivered = discretionaryDelivery([b]),
 ) {
   const h = b.households,
     p = b.plant
@@ -379,6 +400,8 @@ export function ordersFor(
   const mealBill = domestic[31] * people * p.price[31] * target
   const apparelCost = apparelBill * (0.55 + 0.45 * apparel)
   const mealCost = mealBill * (0.5 + 0.5 * meals)
+  // No extra orders at 80% delivery or below, the full amount at 100%.
+  const room = unit((delivered - 0.8) / 0.2)
   const workerLeisure = 1 + Math.max(-0.04, Math.min(0.24, (40 - hours) * 0.03))
   const price = p.price[32]
   const stockScale = domestic[32] * people
@@ -456,12 +479,17 @@ export function ordersFor(
       1,
       Math.max(0, (b.equipment?.情報通信?.procedures ?? 1) - 1),
     )
-    const services = Math.min(
+    // Balances left above the reserve after this period's ordinary budget can
+    // try the new services, but only while providers keep up with orders.
+    const trial =
+      serviceTrial * room * access * Math.max(0, free - budget - reserve)
+    const ordinary = Math.min(
       standardBill +
         (0.68 + 0.21 * wealth + 0.1 * wealth * access * (1 - gap)) *
           Math.max(0, remaining - goods - standardBill),
       remaining - goods,
     )
+    const services = ordinary + trial
     g.serviceOrder = services
     leisureOrders += services * g.leisure
     basicPaid += basic
