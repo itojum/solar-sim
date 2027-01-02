@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { records } from './bench-pairs.mjs'
-import { summarize } from './bench-repeat.mjs'
+import { screen, summarize } from './bench-repeat.mjs'
 
 function example(options = {}, changes = {}) {
   const env = { node: 'v24', v8: '13', platform: 'linux', arch: 'x64',
@@ -85,4 +85,24 @@ test('resumed pairs require the same checkpoint and complete counters', () => {
   assert.throws(() => summarize([job, other]), /異なる条件/)
   job.settings.scans = true
   assert.throws(() => summarize([job]), /候補走査/)
+})
+
+test('screens only four comparable 50-year pairs using both strict thresholds', () => {
+  const jobs = [2026, 0, 1, 3].map(seed => {
+    const job = example({ days: 18263, years: 50, rounds: 1, together: true, aa: false },
+      { cpuUs: 95 })
+    job.pairs[0].seed = job.seeds[0] = seed
+    return job
+  })
+  assert.match(screen(jobs.slice(1)), /4シード/)
+  assert.throws(() => screen([jobs[0], jobs[0]]))
+  jobs[0].pairs[0].b.cpuUs = 97
+  assert.match(screen(jobs), /3\/4。200年/)
+  jobs[1].pairs[0].b.cpuUs = 97
+  assert.match(screen(jobs), /2\/4。予備条件/)
+  jobs[0].pairs[0].b.cpuUs = 120
+  jobs[1].pairs[0].b.cpuUs = 95
+  assert.match(screen(jobs), /3\/4。予備条件/)
+  jobs[0].env.run = '2'
+  assert.throws(() => screen(jobs))
 })

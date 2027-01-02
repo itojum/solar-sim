@@ -260,10 +260,10 @@ async function main() {
   const allowChanges = values['allow-changes']
   if (allowChanges && mode !== 'worker' && mode !== 'sync')
     throw Error('--allow-changes はworkerとsync専用です')
-  const longMonthly = !zig && years === 200 &&
+  const longMonthly = !zig && (years === 200 || (years === 50 && mode === 'worker' && !allowChanges)) &&
     values.together && rounds === 1 && seeds.length === 1
   if (!zig && !longMonthly && (values.together || years > 10 || days < 60))
-    throw Error('月次比較は60日以上10年以内の交互比較、2方式のみ200年1シード同時1回も可能です')
+    throw Error('月次比較は60日以上10年以内の交互比較、長期は50年（経済一致のworker）・200年で1シード同時1回です')
   if ((mode === 'parallel' || mode === 'memory') && resolve(values.base) !== resolve(values.head)) {
     const revision = dir => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' })
     if (revision(values.base) !== revision(values.head))

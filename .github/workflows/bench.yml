@@ -59,10 +59,10 @@ on:
         default: false
         type: boolean
       years:
-        description: 年数（10は交互に4往復、200は同時に1回）
+        description: 年数（10は交互に4往復、50と200は同時に1回、50はTS Worker予備比較）
         default: '10'
         type: choice
-        options: ['10', '200']
+        options: ['10', '50', '200']
 
 permissions:
   contents: read
@@ -79,7 +79,7 @@ jobs:
     steps:
       - name: 診断は同一refのTS月次Worker単体に限定
         env:
-          VALID: ${{ !inputs.save_run && !inputs.save_file && !inputs.scans && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.wasm && !inputs.resident && !inputs.market_replay && !inputs.closed && !inputs.allow_changes }}
+          VALID: ${{ inputs.years != '50' && !inputs.save_run && !inputs.save_file && !inputs.scans && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.wasm && !inputs.resident && !inputs.market_replay && !inputs.closed && !inputs.allow_changes }}
           SEEDS: ${{ inputs.seeds }}
         run: |
           if [[ "$VALID" != true || ! "$SEEDS" =~ ^[0-9]+(,[0-9]+){0,3}$ ]]; then exit 1; fi
@@ -140,6 +140,10 @@ jobs:
           HEAD_SHA: ${{ steps.head.outputs.commit }}
           ZIG: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
+          if [[ "$YEARS" = 50 && ( "$MODE" != worker || "$ZIG" = true || -n "$SAVE_RUN$SAVE_FILE" || "$SCANS" = true || "$ALLOW_CHANGES" = true ) ]]; then
+            echo "::error::50年予備比較は新規開始・経済一致必須のTS Worker専用です"
+            exit 1
+          fi
           if [[ -n "$SAVE_RUN$SAVE_FILE" ]]; then
             if [[ ! "$SAVE_RUN" =~ ^[0-9]+$ || ! "$SAVE_FILE" =~ ^[a-zA-Z0-9_-]+[.]json([.]gz)?$ ]]; then
               echo "::error::save_runとsave_fileを指定してください"
@@ -192,8 +196,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 10年は1台で全シードを順に、200年はシードごとに1台で測る。
-        seeds: ${{ fromJSON(inputs.save_run && '["save"]' || format(inputs.years == '200' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
+        # 10年は1台で全シードを順に、50・200年はシードごとに1台で測る。
+        seeds: ${{ fromJSON(inputs.save_run && '["save"]' || format(inputs.years != '10' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -273,6 +277,8 @@ jobs:
           if [[ "$SCANS" = true ]]; then options=(--rounds 1 --scans); fi
           if [[ -n "$SAVE_FILE" ]]; then
             start=(--from "bench-input/$SAVE_FILE" --warmup-days 90 --days 360)
+          elif [ "$YEARS" = 50 ]; then
+            options=(--rounds 1 --together)
           elif [ "$YEARS" = 200 ]; then
             options=(--rounds 1 --together --output bench-stats.json)
             if [ "$BRIEF" = true ]; then
@@ -306,6 +312,24 @@ jobs:
             bench-stats.json
             bench-report.md
           if-no-files-found: error
+
+  screen:
+    needs: bench
+    if: inputs.years == '50'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-pairs-*
+          path: results
+      - run: node scripts/bench-repeat.mjs --screen results/*/bench-pairs.json >> "$GITHUB_STEP_SUMMARY"
 
   summary:
     needs: [changes, bench]
