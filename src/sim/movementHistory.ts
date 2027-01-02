@@ -20,15 +20,7 @@ export type MovementHistory = {
 export const calendarYear = (day: number) =>
   new Date(946728000000 + day * 86400000).getUTCFullYear()
 
-export function beginMovements(w: World) {
-  if (w.movementHistory) return
-  w.movementHistory = { since: w.day, aboard: {}, years: {} }
-  // Legacy saves have no boarding date. Count future landings, but never
-  // invent an embarkation in the first observed period.
-  for (const s of Object.values(w.ships)) boardMigrants(w, s, true)
-}
-
-export function boardMigrants(w: World, s: Ship, legacy = false) {
+export function boardMigrants(w: World, s: Ship) {
   const h = w.movementHistory
   if (
     !h ||
@@ -42,7 +34,7 @@ export function boardMigrants(w: World, s: Ship, legacy = false) {
     return
   const target = s.travel === 'return' ? undefined : w.bases[s.targetId!]
   h.aboard[s.id] = {
-    year: legacy ? 0 : calendarYear(w.day),
+    year: calendarYear(w.day),
     from: s.passengerHomeId ?? s.originId ?? '',
     owner: w.bases[s.passengerHomeId ?? s.originId!]?.ownerId ?? s.ownerId,
     to: target?.id ?? '',

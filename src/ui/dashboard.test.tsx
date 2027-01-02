@@ -21,7 +21,7 @@ function render(nav: Navigation, rows = pageSize) {
   return renderToStaticMarkup(
     <PageSize.Provider value={rows}>
       <Analysis
-        save={{ world, version: 1, series: [] }}
+        save={{ world, version: 4, series: [] }}
         nav={nav}
         navigate={noop}
         jump={noop}
@@ -89,7 +89,7 @@ it('identifies merged nations in the selected country control', () => {
   const nav = visit(start, { section: '国別統計', page: '歴史', nation: 'f1' })
   const html = renderToStaticMarkup(
     <Analysis
-      save={{ world: w, version: 1, series: [] }}
+      save={{ world: w, version: 4, series: [] }}
       nav={nav}
       navigate={noop}
       jump={noop}
@@ -265,7 +265,7 @@ it('excludes the current calendar year and keeps monthly controls out of trade s
   }))
   const html = renderToStaticMarkup(
     <Analysis
-      save={{ world: w, version: 3, series }}
+      save={{ world: w, version: 4, series }}
       nav={visit(start, {
         section: '国別統計',
         page: '貿易推移',

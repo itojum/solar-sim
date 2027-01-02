@@ -8,10 +8,10 @@ import type { Request, Response, Save } from './types'
 const make = (seed: number, days = 0): Save => {
   const world = createWorld(seed)
   for (let i = 0; i < days; i++) step(world)
-  return { version: 3, fraction: 0, world, series: [] }
+  return { version: 4, fraction: 0, world, series: [] }
 }
 const json = (value: unknown) => JSON.parse(JSON.stringify(value))
-// 以前の版と同じ形で、保存領域を直接読み書きする。
+// 保存領域を直接読み書きする。
 async function raw<T>(work: (store: IDBObjectStore) => IDBRequest<T>) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open('solar-chronicle', 1)
@@ -46,34 +46,13 @@ it('fixes the world at the time of the request and lists it without opening the 
     expect(await listSlots()).toEqual([
       undefined,
       undefined,
-      { day: before.world.day, seed: 3, readable: true },
+      { day: before.world.day, seed: 3, version: 4 },
       undefined,
     ])
     expect(parse).not.toHaveBeenCalled()
   } finally {
     parse.mockRestore()
   }
-})
-
-it('reads saves written before headings existed and keeps their format', async () => {
-  const save = make(4),
-    old = json(make(5))
-  delete old.world.plants
-  const text = JSON.stringify(save)
-  await raw((s) => s.put(text, 1))
-  await raw((s) => s.put(JSON.stringify(old), 3))
-  const { readSlot, listSlots } = await import('./store')
-  const expected = [
-    undefined,
-    { day: save.world.day, seed: 4, readable: true },
-    undefined,
-    { day: old.world.day, seed: 5, readable: false },
-  ]
-  expect(await listSlots()).toEqual(expected)
-  expect(await raw((s) => s.get('head:1'))).toEqual(expected[1])
-  expect(await listSlots()).toEqual(expected)
-  expect(await raw((s) => s.get(1))).toBe(text)
-  expect(await readSlot(1)).toEqual(json(save))
 })
 
 async function start() {
@@ -98,6 +77,23 @@ async function start() {
   }
   return { messages, send, reply }
 }
+
+it('lists saves of older versions but refuses to load them', async () => {
+  const { messages, send, reply } = await start()
+  const old = json({ ...make(4), version: 3 })
+  await raw((s) => s.put(JSON.stringify(old), 1))
+  // 版を書く前の見出し
+  const head = { day: old.world.day, seed: 4, readable: true }
+  await raw((s) => s.put(head, 'head:1'))
+  const { listSlots } = await import('./store')
+  expect((await listSlots())[1]?.version).toBeUndefined()
+  send({ type: 'start', seed: 6 })
+  messages.length = 0
+  send({ type: 'load', slot: 1 })
+  expect(await reply('loaded')).toEqual({ type: 'loaded', success: false })
+  expect(messages).toEqual([])
+  expect(await raw((s) => s.get(1))).toBe(JSON.stringify(old))
+})
 
 it.each([false, true])(
   'saves and reloads a slot inside the worker, keeps the speed and continues the same history (random nations %s)',
@@ -178,14 +174,12 @@ it('preserves a reopened settlement awaiting its first market closing across a s
   delete town.plant
   delete town.meter
   revive(w, town)
-  save.preserveAccounts = true
   const direct = structuredClone(w)
   send({ type: 'start', seed: 0, save: json(save) })
   send({ type: 'save', slot: 1 })
   await reply('saved')
   const { readSlot } = await import('./store')
   const restored = (await readSlot(1))!
-  expect(restored.preserveAccounts).toBe(true)
   expect(restored.world.bases[town.id].plant).toBeUndefined()
   for (let day = 0; day < 60; day++) {
     step(direct)

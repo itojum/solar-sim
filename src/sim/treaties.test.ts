@@ -178,6 +178,7 @@ it('allows civilian trade after peace and enforces wartime and strategic control
     supply: 10,
     siege: 0,
     cause: 'test',
+    prewarDamage: 0,
   })
   expect(canTrade(w, b.id, a.id)).toBe(false)
   expect(tariff(w, a.id, b.id, 3)).toBe(Infinity)

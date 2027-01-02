@@ -39,7 +39,7 @@ it('keeps the household population at opening next to post-recruitment employmen
     renderToStaticMarkup(
       <LaborStats
         part="detail"
-        save={{ world, version: 1, series: [] }}
+        save={{ world, version: 4, series: [] }}
         bases={[b]}
         id={b.id}
       />,
@@ -74,7 +74,7 @@ it('shows the averaged balance and names its period on both fiscal pages', () =>
     const view = renderToStaticMarkup(
       <Analysis
         nav={nav}
-        save={{ world, version: 1, series: [], average }}
+        save={{ world, version: 4, series: [], average }}
         navigate={noop}
         jump={noop}
         send={noop}
@@ -111,7 +111,7 @@ it('explains a stranded fertilizer forecast with actual production and trading r
       <Accounts
         inventory
         part="detail"
-        save={{ world: w, version: 1, series: [] }}
+        save={{ world: w, version: 4, series: [] }}
         scope="base"
         id={b.id}
         choose={noop}

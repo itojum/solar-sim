@@ -21,7 +21,7 @@ const book = [
   'profit',
   'residents',
   'household',
-  // Append only: saved closings are read by position.
+  // Saved closings are read by position. Raise saveVersion on a change.
   'tradeOutput',
   'tradeInputs',
   'services',
@@ -160,11 +160,8 @@ export function captureClosing(w: World) {
     if (f.mergedInto) continue
     capture(id, f.accounts)
     if (f.budget) {
-      const row = pick(f.budget, flows)
-      if (f.budget.taxablePayroll == null) row.pop()
-      rows['f' + id] = row
-      if (f.budget.tributeIncome != null)
-        rows['transfers' + id] = pick(f.budget, transfers)
+      rows['f' + id] = pick(f.budget, flows)
+      rows['transfers' + id] = pick(f.budget, transfers)
     }
   }
   for (const id in w.bodyAccounts) capture(id, w.bodyAccounts[id])
@@ -185,8 +182,6 @@ export function captureClosing(w: World) {
         ? marketFields.flatMap((k) => flow[k])
         : inactive
     }
-    // Append flows to preserve earlier positional saves. Older rows used
-    // customer spending, with no adjustment for the remote provider.
     const localFlows = pick(b, local)
     localFlows.push(
       serviceOutput(b) - (b.serviceSales ?? 0),
@@ -245,31 +240,13 @@ export function summarize(closes: Closing[]): PeriodReport {
     let n = 1
     for (let i = closes.length - 2; i >= 0; i--) {
       const row = closes[i][key]
-      // Before transfers existed, a recorded budget had zero bilateral flows.
-      if (
-        !row &&
-        key.startsWith('transfers') &&
-        closes[i]['f' + key.slice('transfers'.length)]
-      ) {
-        n++
-        continue
-      }
       if (!row) break
-      // Older saves lack sector detail or the payroll denominator. Never mix a partial
-      // payroll window with a full period of tax receipts.
-      if (
-        (key.startsWith('lb') ||
-          key[0] === 'a' ||
-          (key[0] === 'f' && !key.includes(':'))) &&
-        row.length < sums.length
-      )
-        sums.length = row.length
       n++
       for (let j = 0; j < sums.length; j++) sums[j] += row[j] ?? 0
     }
     for (let j = 0; j < sums.length; j++) sums[j] /= n
     mean[key] = sums
-    // Legacy windows may contain fewer matched observations. Keep the
+    // A window may contain fewer matched observations. Keep the
     // latest snapshot too, as a schedule may change before the next close.
     if (key === 'productivity') {
       mean['productivity:count'] = [n]
@@ -282,12 +259,6 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
   function ledger(id: string, a: Accounts): Accounts {
     return {
       ...patch(a, book, r['a' + id]),
-      ...(r['a' + id]?.length < book.length
-        ? {
-            services: undefined,
-            knowledge: undefined,
-          }
-        : {}),
       cpi: r['c' + id]?.[0] ?? a.cpi,
       incoming: r['i' + id] ?? a.incoming,
       outgoing: r['o' + id] ?? a.outgoing,
@@ -377,7 +348,7 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
       }
     if (b.labor) {
       const l = { ...patch(b.labor, staff, r['l' + id]) }
-      if (r['l' + id]) l.periodFarmWorkers = r['l' + id][staff.length] ?? null
+      if (r['l' + id]) l.periodFarmWorkers = r['l' + id][staff.length]
       l.unemployment = l.force ? l.unemployed / l.force : 0
       b.labor = l
     }

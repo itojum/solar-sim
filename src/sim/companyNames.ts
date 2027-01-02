@@ -122,6 +122,3 @@ export function registerIdentity(w: World, f: Company) {
     culture,
   }
 }
-export function restoreIdentities(w: World) {
-  for (const id in w.companies) registerIdentity(w, w.companies[id])
-}

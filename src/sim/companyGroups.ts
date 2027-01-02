@@ -7,18 +7,11 @@ import { factoryItems } from './factories'
 import { processRecipe } from './products'
 import type { World } from './types'
 
-// null records an exit. Older saves only have the permanent spin-off history.
-function membership(f: Company) {
-  if (f.group !== undefined) return f.group
-  if (f.parentCompany)
-    return { parent: f.parentCompany, since: f.founded ?? 0, equity: false }
-}
-
 export function groupRoot(w: World, f: Company) {
   let root = f
   const visited = new Set<string>()
   for (;;) {
-    const link = membership(root)
+    const link = root.group
     if (!link) return root
     if (visited.has(root.id)) return f
     visited.add(root.id)
@@ -36,7 +29,7 @@ export function groupRoot(w: World, f: Company) {
 export function reviewGroups(w: World, live: Company[], annual: boolean) {
   for (const f of live) {
     if (f.closed) continue
-    const link = membership(f)
+    const link = f.group
     const home = w.bases[f.home]
     if (!link) continue
     const parent = w.companies?.[link.parent]
@@ -80,7 +73,7 @@ export function retainCompany(
   offer: number,
 ) {
   const flows = f.reports?.flows
-  if (!flows || flows.length !== 12 || membership(f)) return false
+  if (!flows || flows.length !== 12 || f.group) return false
   let operating = 0
   for (const r of f.branches) {
     const b = w.bases[r.base]
@@ -115,7 +108,7 @@ export function groupInputs(w: World) {
   const groups = new Map<string, string>()
   for (const id in w.companies) {
     const f = w.companies[id]
-    if (f.closed || !membership(f)) continue
+    if (f.closed || !f.group) continue
     const root = groupRoot(w, f)
     if (root === f) continue
     groups.set(id, root.id)

@@ -1088,7 +1088,7 @@ function planPositions(
     x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
   } else {
     // Expanded lines share crews. Capacity still scales with all lines.
-    const lines = plantLines(b, x)
+    const lines = plantLines(x)
     const base = (vacancies(b, name, slot) * 40) / hours
     const posts = lines === 1 ? base : base * Math.sqrt(lines)
     const installedLevel = name === '商社' ? 1 : level

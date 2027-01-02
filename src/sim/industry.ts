@@ -15,7 +15,7 @@ import data from '../data/economy.json'
 import { moons } from '../data/moons'
 
 // One capacity unit is a standard line rated for the daily consumption of
-// 1,000 people. The founding package (or a legacy save) sets this only once.
+// 1,000 people. The founding package sets this only once.
 export function installed(b: Base) {
   return b.industry ?? (b.unmanned ? 100 : Math.max(0.02, b.population / 1000))
 }
@@ -172,7 +172,7 @@ export function processYield(b: Base, f: Faction, r: Resource) {
 
 export function operatingUnits(b: Base, f: Faction) {
   const plant = (b.industry ??= installed(b))
-  // Legacy saves use a population proxy until a labor market has been
+  // Use a population proxy until a labor market has been
   // allocated. Once staffed, each facility applies its own efficiency.
   const labor =
     b.unmanned || b.labor

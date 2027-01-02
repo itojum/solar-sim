@@ -5,13 +5,11 @@ import { updateColony } from './stability'
 import { satelliteHazards } from './satellites'
 import { expect, it } from 'vitest'
 import { moons } from '../data/moons'
-import { solveRoute, propagate, position } from '../orbit'
 import { createWorld, intervene, stats, relationKey } from './index'
-import { bodies, resources, empty } from './core'
+import { bodies, resources } from './core'
 import { conditions, settlement } from './environment'
 import { found, economy } from './economy'
-import { migrateSettlements } from './migrate'
-import { arrivals, launch, expand, resupply } from './logistics'
+import { arrivals, expand, resupply } from './logistics'
 import { matchExchange } from './trade'
 import { conflicts, declareWar } from './politics'
 
@@ -57,31 +55,6 @@ it('models all satellite climates and never introduces settlers on Io', () => {
     }
   }
   expect(stats(w, f.id).every(Number.isFinite)).toBe(true)
-})
-
-it('upgrades legacy bases, shipments, flows and orbital states exactly once', () => {
-  const w = advanced(),
-    f = w.factions.f0
-  const b = found(w, f, 'colony', 'jupiter', '木星第1基地', 32000)
-  const route = solveRoute('earth', 'jupiter', w.day, 700)!
-  const s = launch(w, 'cargo', f, w.bases.b0, route, b.id)
-  w.flows['jupiter|saturn'] = { ...empty(), water: 7 }
-  w.day += 80
-  migrateSettlements(w)
-  expect(b.bodyId).toBe('ganymede')
-  expect(b.name).toContain('ガニメデ')
-  expect(b.population).toBe(32000)
-  expect(w.flows['ganymede|titan'].water).toBe(7)
-  const r = s.route!
-  expect(r.to).toBe('ganymede')
-  const endpoint = propagate(r.r1, r.v1, r.arrive - r.depart)
-  const target = position('ganymede', r.arrive)
-  expect(Math.hypot(...target.map((x, i) => x - endpoint[i]))).toBeLessThan(
-    1e-6,
-  )
-  const before = structuredClone(w)
-  migrateSettlements(w)
-  expect(w).toEqual(before)
 })
 
 it('ships real goods in both directions between consenting colonies', () => {

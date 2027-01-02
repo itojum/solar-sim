@@ -29,7 +29,7 @@ else {
   if (typeof start === 'string') {
     const data = readFileSync(start)
     first = JSON.parse(data[0] === 0x1f ? gunzipSync(data) : data)
-    if (first.version !== 3 || !first.world?.plants)
+    if (first.version !== 4 || !first.world)
       throw new Error(start + ' は今の版で再開できないセーブ')
     if (first.code !== code)
       console.error(
