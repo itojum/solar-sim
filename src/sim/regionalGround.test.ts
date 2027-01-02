@@ -169,3 +169,36 @@ it('rechecks pooled offers after a competing flight takes stock', () => {
   expect(w.ground!.flows[b.id].exports[steel]).toBeCloseTo(65)
   expect(c.plant!.stock[steel] + d.plant!.stock[steel]).toBeCloseTo(65)
 })
+
+it('accounts for pooled industrial losses without opening an auction for the item', () => {
+  const { w, c, d } = fixture()
+  const item = steel + 1
+  for (const site of [c, d]) {
+    const p = site.plant!
+    // Stocks exceed the replacement threshold, yet do not cover actual inputs.
+    p.target[item] = p.inputs[item] = 100
+    p.stock[item] = 75
+    p.price[item] = 100
+  }
+  const incoming = new Float64Array(products.length)
+  incoming[item] = 10
+  const pending = groundMarket(w, [], new Map([[c.id, incoming]]), new Map())
+  for (const site of [c, d]) {
+    expect(pending.get(site as Port)![item]).toBe(0)
+    expect(w.ground!.flows[site.id].curtailed[item]).toBeCloseTo(20)
+    expect(w.ground!.flows[site.id].unmet[item]).toBeCloseTo(20)
+  }
+  expect(w.unposted!.every(deal => deal.item === steel)).toBe(true)
+})
+
+it('leaves orders for space delivery when there is no local supply', () => {
+  const { w, a, b, c, d } = fixture()
+  a.plant!.stock[steel] = b.plant!.stock[steel] = 0
+  const pending = groundMarket(w, [], new Map(), new Map())
+  for (const site of [c, d]) {
+    const flow = w.ground!.flows[site.id]
+    expect(pending.get(site as Port)![steel]).toBeGreaterThan(0)
+    expect(flow.unmet[steel]).toBeCloseTo(flow.ordered[steel])
+  }
+  expect(w.unposted?.length ?? 0).toBe(0)
+})

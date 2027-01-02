@@ -33,6 +33,11 @@ const probes = {
     firmGroups: 'const cursor = group ? books!.start(list, group) : -1\n',
   },
   methods: { equipmentQuotes: 'const groups = methodGroups(name)\n' },
+  ground: {
+    groundPorts: 'const { b, flow, share } = depot\n',
+    groundOffers: 'const seller = sellers[k]\n',
+  },
+  groundIndex: { groundRoutes: 'for (const id of candidates) {' },
   trade: { resourcePorts: 'for (const b of destinations) {' },
   commerce: {
     productDirect: 'for (let j = 0; j < suppliers.length; j++) {',
@@ -54,6 +59,7 @@ const probes = {
 }
 
 const legacy = {
+  groundRoutes: 'for (const id of bucket.ids) {',
   productDirect: 'for (const quote of direct[i]) {',
   occupancy: 'for (const base of baseIndex(w).all) {',
   frontierBodies: 'for (const bodyId in bodies) {',
@@ -114,6 +120,7 @@ export function scanReport(seed, trial, [a, b]) {
     regionalOffers: '地域の賃金上乗せ率を適用', regionalPrices: '地域の物価を適用',
     firmGroups: '地域の企業集約', sharedWeights: '設備比率を再利用した企業',
     hiringReviews: '採用の詳細審査', renewedShifts: '雇用契約の簡易更新', equipmentQuotes: '設備更新の見積もり',
+    groundPorts: '地上の需給準備で調べた港', groundRoutes: '地上の契約索引の照会', groundOffers: '地上の競売の売り手候補',
     resourcePorts: '資源交易の相手港', productDirect: '製品の直送候補', productOffers: '製品の売り手候補',
     localTargets: '天体内移住先', hostSearch: '天体間移住の受入港調査', hostOffers: '出発港別の移住先',
     asteroidSurvey: '小惑星探査', occupancy: '開拓の占有確認', frontierBodies: '開拓候補天体',

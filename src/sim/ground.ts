@@ -564,6 +564,7 @@ export type Region = {
   value: number
   inventory: number
   shared: boolean[]
+  inputNeeds?: Float64Array
 }
 
 // The regional stock target already includes every site's share. Applying
@@ -1014,20 +1015,19 @@ function allocate(
   }
 }
 
-function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Region[], i: number, demand: number) {
+function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Region[], i: number) {
+  let selling = false
   // Keep the price and remaining quantities with each depot while the
   // current product is on the market. No per-product map rebuild.
   for (let r = 0; r < trading.length; r++) {
     const region = trading[r]
-    region.need = region.value = 0
+    region.need = region.inputNeeds?.[i] ?? 0
+    region.value = 0
     for (let k = 0; k < region.sites.length; k++) {
       const depot = region.sites[k]
-      depot.order = depot.offer = undefined
       const { b, flow, share } = depot
-      if (i >= 5 && region.sites.length > 1 && b.plant.inputs[i] > 0) {
-        region.need += Math.max(0, Math.min(b.plant.inputs[i], storeGoal(b, i)))
+      if (i >= 5 && region.inputNeeds && b.plant.inputs[i] > 0)
         region.value = Math.max(region.value, depot.processing![i])
-      }
       const left = flow.ordered[i]
       if (left > 0) {
         const bid = depot.bids[i]
@@ -1053,7 +1053,7 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
         order.columns.fundsAt[order.id] = -1
         depot.order = order
       }
-      if (!demand || !depot.available) continue
+      if (!depot.available) continue
       const held = stock(b, i)
       if (!(held > 0)) continue
       const owned = merchantOffer(w, b, i)
@@ -1086,8 +1086,10 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
       offer.keep = Math.min(free, b.plant.inputs[i])
       offer.use = depot.processing![i]
       depot.offer = offer
+      selling = true
     }
   }
+  return selling
 }
 
 function groupContracts(contracts: Agreement[], nodes: Map<string, Depot>) {
@@ -1215,7 +1217,7 @@ export function groundMarket(
   }
   // Only two or more surface ports can trade by land. Singletons still
   // contribute to demand, industrial losses and ship orders.
-  const markets: { book: Region[]; demand: Uint8Array }[] = []
+  const markets: { book: Region[]; demand: Uint8Array; selling: boolean }[] = []
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
       const site = book[0].sites[0]
@@ -1228,15 +1230,23 @@ export function groundMarket(
     // A bid opens only the surface on which it was placed. A shortage on
     // another body cannot use these offers, even under a fixed contract.
     const demand = new Uint8Array(products.length)
-    markets.push({ book, demand })
+    markets.push({ book, demand, selling: !!wasmGaps })
     book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
     for (const region of book) {
+      // Input targets are fixed during clearing. Sum in site order while
+      // pricing the shopping list, even on surfaces with no purchase order.
+      // Physical stock and arrivals are still checked after each auction.
+      const needs = !wasmGaps && region.sites.length > 1
+        ? (region.inputNeeds = new Float64Array(products.length))
+        : undefined
       for (const depot of region.sites) {
         let total = 0
         for (let i = 0; i < products.length; i++) {
           const amount = depot.flow.ordered[i]
           if (amount > 0) demand[i] = 1
           if (!wasmGaps) total += amount * depot.bids[i]
+          if (needs && i >= 5 && depot.b.plant.inputs[i] > 0)
+            needs[i] += Math.max(0, Math.min(depot.b.plant.inputs[i], storeGoal(depot.b, i)))
         }
         if (!wasmGaps) {
           // Cash alone is a lower bound on approved funds at an open
@@ -1789,22 +1799,35 @@ export function groundMarket(
     for (let i = 0; i < products.length; i++) {
       phase = 'opening'
       // Keep recording industrial gaps even on surfaces without any bids.
+      let canTrade = !!lots
       if (lots) lots(i)
-      else for (const { book, demand } of markets) prepareLots(nextLot, w, book, i, demand[i])
+      else for (const market of markets) {
+        market.selling = !!market.demand[i] && prepareLots(nextLot, w, market.book, i)
+        if (market.selling) canTrade = true
+      }
       settlement = 0
-      if (clearing.index) clearing.index.visit(i, clearing.ports, fillContract)
-      else if (clearing.due[i].length) fillContracts(i, clearing.due[i])
-      for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
+      if (canTrade) {
+        if (clearing.index) clearing.index.visit(i, clearing.ports, fillContract)
+        else if (clearing.due[i].length) fillContracts(i, clearing.due[i])
+      }
+      for (const { book, demand, selling } of markets) if (selling && demand[i]) clearSpot(i, book)
       for (let r = 0; r < regions.length; r++) {
         const region = regions[r]
         for (let k = 0; k < region.sites.length; k++) {
-          const { order, remaining, flow } = region.sites[k]
+          const depot = region.sites[k]
+          const { order, remaining, flow } = depot
+          // A dormant surface will not open lots next item. Never expose
+          // its previous lots to a contract on another active surface.
+          depot.order = depot.offer = undefined
           if (!order) continue
           remaining[i] = order.columns.left[order.id]
           flow.unmet[i] = order.columns.left[order.id]
         }
         if (wasmGaps) wasmGaps.add(region, i, incoming)
-        else reportGaps(region, i, incoming)
+        else {
+          region.need = region.inputNeeds?.[i] ?? 0
+          reportGaps(region, i, incoming)
+        }
       }
     }
   } finally {
