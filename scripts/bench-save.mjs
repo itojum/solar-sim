@@ -49,7 +49,10 @@ const probes = {
     groundStocks: 'const owned = merchantOffer(w, b, i)\n',
     groundOffers: 'const seller = sellers[k]\n',
   },
-  groundIndex: { groundRoutes: 'for (const id of candidates) {' },
+  groundIndex: {
+    groundRoutes: 'for (const id of candidates) {',
+    groundFloors: 'function deliveredFloor(ask: number, baseFreight: number) {',
+  },
   trade: { resourcePorts: 'for (const b of destinations) {' },
   commerce: {
     productDirect: 'for (let j = 0; j < suppliers.length; j++) {',
@@ -73,6 +76,7 @@ const probes = {
 const legacy = {
   companyLoans: 'function companyRoom(f: Faction, c: Company) {',
   groundRoutes: 'for (const id of bucket.ids) {',
+  groundFloors: 'function pricedOut(ask: number, bid: number, baseFreight: number) {',
   productDirect: 'for (const quote of direct[i]) {',
   occupancy: 'for (const base of baseIndex(w).all) {',
   frontierBodies: 'for (const bodyId in bodies) {',
@@ -117,6 +121,10 @@ export function benchPlugin(resume, scans) {
           // The original payment plan scanned the same routes twice.
           if (count !== 1 && !(key === 'paymentLines' && count === 2)) throw Error('走査箇所を特定できません ' + file + '.' + key)
           let probe = ' globalThis.__benchScans.' + key + '++;'
+          // Count arithmetic, excluding the old ask >= bid short circuit.
+          if (key === 'groundFloors')
+            probe = (marker === legacy.groundFloors
+              ? ' if (ask >= 0 && !(ask >= bid))' : ' if (ask >= 0)') + probe
           // This older loop always traverses the entire bank without a break.
           if (key === 'companyLoans' && marker === legacy.companyLoans)
             probe = ' globalThis.__benchScans.companyLoans += f.bank!.book.length;'
@@ -142,6 +150,7 @@ export function scanReport(seed, trial, [a, b]) {
     regionalOffers: '地域の賃金上乗せ率を適用', regionalPrices: '地域の物価を適用',
     firmGroups: '地域の企業集約', sharedWeights: '設備比率を再利用した企業',
     hiringReviews: '採用の詳細審査', renewedShifts: '雇用契約の簡易更新', equipmentQuotes: '設備更新の見積もり',
+    groundFloors: '地上の最低運賃込み価格の計算',
     groundStocks: '地上の販売可能量を調べた港',
     groundPorts: '地上の需給準備で調べた港', groundRoutes: '地上の契約索引の照会', groundOffers: '地上の競売の売り手候補',
     resourcePorts: '資源交易の相手港', productDirect: '製品の直送候補', productOffers: '製品の売り手候補',

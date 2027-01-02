@@ -2,7 +2,7 @@ import { groupInputs, groupPreference } from './companyGroups'
 import { lotRows, priceRows, type LotRow, type PriceRow } from './groundRows'
 import {
   noSpotFunds,
-  pricedOut,
+  deliveredFloor,
   screenSellers,
   SpotFunding,
   invalidateFunds,
@@ -245,6 +245,7 @@ export type Supply = LotRow & {
   checked?: Inspection
   nextLot?: Supply
   ask: number
+  floor: number
   use: number
   keep: number
 }
@@ -1022,6 +1023,7 @@ function allocate(
 
 function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Region[], i: number, highest: number) {
   let selling = false
+  const baseFreight = 0.008 * products[i].mass
   // Keep the price and remaining quantities with each depot while the
   // current product is on the market. No per-product map rebuild.
   for (let r = 0; r < trading.length; r++) {
@@ -1061,10 +1063,14 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
       if (!depot.available) continue
       const held = stock(b, i)
       if (!(held > 0)) continue
-      // Manufactured goods cannot be sold below their posted price.
-      // Keep two-sided ports: a matching buyer/seller changes the auction's
-      // credit checks even when the offer itself is too expensive.
-      if (i >= 5 && !(left > 0) && b.plant.price[i] >= highest) continue
+      // Even fixed contracts must clear the delivered floor. Keep two-sided
+      // depots regardless of price: their presence changes credit checks.
+      // Basic goods have stock-dependent asks, so only use the posted
+      // price shortcut for manufactured goods.
+      if (!(left > 0) && i >= 5 && b.plant.price[i] >= highest) continue
+      const ask = depot.row.ask(i)
+      const floor = deliveredFloor(ask, baseFreight)
+      if (!(left > 0) && floor >= highest) continue
       const owned = merchantOffer(w, b, i)
       if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
         continue
@@ -1082,6 +1088,7 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
         nextLot: undefined,
         checked: undefined,
         ask: 0,
+        floor: 0,
         preference: 1,
         keep: 0,
         use: 0,
@@ -1090,7 +1097,8 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
       offer.quantity = 0
       offer.nextLot = undefined
       offer.checked = free <= held ? 'opening' : undefined
-      offer.ask = depot.row.ask(i)
+      offer.ask = ask
+      offer.floor = floor
       offer.preference = 1 - 0.01 * workplaceSignal(w.companies, workshop(b, i))
       offer.keep = Math.min(free, b.plant.inputs[i])
       offer.use = depot.processing![i]
@@ -1688,7 +1696,7 @@ export function groundMarket(
     // Keep the strict floor and inclusive bid of agreedPrice.
     if (!a.reprice && (
       a.unitPrice > order.bid ||
-      pricedOut(source.ask, a.unitPrice, 0.008 * products[i].mass)
+      source.floor >= a.unitPrice
     )) return
     if (!lineDemand(order.depot.b, i)) return
     const q = quote(retries, w, source, order, i, contractQuote, a)
@@ -1754,11 +1762,10 @@ export function groundMarket(
       if (!pool(region, i, orders, sellers)) separate = false
     }
     if (!orders.length || (!auction && !sellers.length)) return
-    const baseFreight = 0.008 * products[i].mass
     // A full sort is only needed on large ladders. Compact in original
     // order so tied offers keep their precedence, including linked lots.
     if (clearing.index && sellers.length > 12) {
-      screenSellers(sellers, orders, baseFreight)
+      screenSellers(sellers, orders)
       if (!sellers.length) return
     }
     if (!auction && sellers.length > 1) rank(sellers, byAsk)
@@ -1769,7 +1776,7 @@ export function groundMarket(
       order.start = count
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
-        if (pricedOut(seller.ask, order.bid, baseFreight)) break
+        if (seller.floor >= order.bid) break
         if (
           seller.depot.region.sites.length === 1 &&
           seller.keep >= seller.quantity &&
