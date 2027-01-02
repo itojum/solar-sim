@@ -191,3 +191,12 @@ it('一隻を二重派遣せず、前払い期間は再請求せず、帰還後�
   expect(h.strength).toBe(8)
   expect(h.mission).toBeUndefined()
 }, 60000)
+
+it('新設の経済対抗連合ではLv.2の共同備蓄をまだ批准しない', () => {
+  const w = fixture()
+  const pact = organize(w, '輸入依存', 'earth', 'f0', ['f1', 'f2'], w.day)!
+  const u = w.unionLedger!.unions.find(u => u.id === pact.union)!
+  expect(u.level).toBe(1)
+  expect(u.clauses.map(c => c.name)).toEqual(['緊急供給', '最低購入量'])
+  validateUnions(w.unionLedger!.unions, w.day)
+})

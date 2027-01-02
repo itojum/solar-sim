@@ -1,6 +1,6 @@
 import type { World } from './types'
 import { record, YEAR, relationKey } from './core'
-import type { ClauseName } from '../data/unionClauses'
+import { unionClauses, type ClauseName } from '../data/unionClauses'
 import {
   eligibleParties,
   electorate,
@@ -126,7 +126,7 @@ export function organize(
     members: parties.map((country) => ({ country, since })),
     clauses: [],
   }
-  const names = [...purposeTerms[purpose]]
+  const names = purposeTerms[purpose].filter(name => unionClauses[name].level <= u.level)
   if (joint && purpose !== '侵略') names.push(defence)
   const area = earthRegions.find((r) => r === region)
   const scope: UnionClause['scope'] = area
