@@ -141,7 +141,7 @@ export function methodAdoption(b: Base, branch: Tech, requiredLevel: number) {
       if (!methodGroups(name).includes(branch)) continue
       const shop = b.businesses?.[name]
       if (shop?.state === '閉鎖') continue
-      const units = (b.industry ?? 1) * plantLines(b, shop)
+      const units = (b.industry ?? 1) * plantLines(shop)
       total += units
       if (
         b.equipment[name].levels[branch] >= requiredLevel &&
@@ -256,7 +256,7 @@ function quote(
     powerPrice += h[i + 5]
   }
   const yard = name === '造船所'
-  const capacity = plantLines(b, s) * (b.industry ?? 0.02)
+  const capacity = plantLines(s) * (b.industry ?? 0.02)
   const margin = profit / Math.max(0.000001, revenue)
   // Dock equipment scales with its berths, not the population of an
   // entire city. A few large hull sales should not price out an upgrade.

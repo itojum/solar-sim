@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { axisKeys } from '../data/values'
-import { addPerson, completeValues, retire } from './core'
+import { addPerson, retire } from './core'
 import { openCourses, reviewCourse, reviewGovernment } from './doctrine'
 import { openRegimes, regimes, type RegimeName } from './government'
 import { createWorld, intervene, step } from './index'
@@ -35,37 +35,6 @@ it('opens options on both sides of each value', () => {
     openCourses({ ...middle, military: v }).find((x) => x.name === '軍縮')!
       .support
   expect(support(15)).toBeGreaterThan(support(35))
-})
-
-it('gives an old save the missing values once and keeps the original four', () => {
-  const w = createWorld(7)
-  const legacy = () => {
-    const x = structuredClone(w)
-    for (const f of Object.values(x.factions)) {
-      const { expansion, trade, military, autonomy } = f.values
-      f.values = { expansion, trade, military, autonomy } as Values
-      delete f.government
-    }
-    completeValues(x)
-    return x
-  }
-  const a = legacy()
-  expect(legacy()).toEqual(a)
-  expect(a.rngState).toBe(w.rngState)
-  for (const id in a.factions) {
-    const v = a.factions[id].values
-    expect(openRegimes(v).map((x) => x.name)).toContain(
-      a.factions[id].government!.name,
-    )
-    expect(v.military).toBe(w.factions[id].values.military)
-    for (const k of axisKeys) {
-      expect(v[k]).toBeGreaterThanOrEqual(15)
-      expect(v[k]).toBeLessThanOrEqual(95)
-    }
-  }
-  const once = structuredClone(a)
-  completeValues(a)
-  expect(a).toEqual(once)
 })
 
 it('lets the same nation choose any open course and never another', () => {

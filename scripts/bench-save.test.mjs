@@ -13,8 +13,8 @@ test('plain and compressed saves load independently and changes are rejected', a
   const dir = await mkdtemp(join(tmpdir(), 'bench-save-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const path = join(dir, 'input')
-  const world = { seed: 0, day: 12.5, rngState: 0, plants: {}, bases: {}, factions: {} }
-  const json = JSON.stringify({ version: 3, world })
+  const world = { seed: 0, day: 12.5, rngState: 0, bases: {}, factions: {} }
+  const json = JSON.stringify({ version: 4, world })
   await writeFile(path, json)
   const first = await readSave(path)
   first.world.day++
@@ -24,7 +24,7 @@ test('plain and compressed saves load independently and changes are rejected', a
   assert.deepEqual(next.world, world)
   assert.throws(() => restore({ START_DAY: 0 }, next), /日付/)
   await writeFile(path, '{}')
-  await assert.rejects(readSave(path), /version 3/)
+  await assert.rejects(readSave(path), /version 4/)
 })
 
 test('mid-month resume excludes warmup and samples only actual closings', async () => {

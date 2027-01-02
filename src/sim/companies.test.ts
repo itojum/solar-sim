@@ -444,7 +444,7 @@ it('pays only emergency aid from realized, unencumbered earnings', () => {
   f.cash = 100
   f.lastIncome = 20
   f.branches[0].remitted = 20
-  f.reports = { day: w.day, interest: 0, workers: 10, specialtySales: 30, flows: [[30, 15, 11, 0]] }
+  f.reports = { day: w.day, interest: 0, workers: 10, specialtySales: 30, flows: [[30, 15, 11, 0, {}, 4, 0, 0]] }
   f.values!.sharing = f.values!.publicGood = 100
   b.damage = 0.3
   f.overdue = 1
@@ -698,7 +698,7 @@ it('continues a captured report through missing titles, orbital resale and an un
   seller.branches[0].working = 3
   seller.reports = {
     day: w.day, workers: 25, interest: 0, specialtySales: 12,
-    flows: [[12, 8, 8, 0]],
+    flows: [[12, 8, 8, 0, {}, 0, 0, 0]],
   }
   const { d } = orbitFixture(0)
   d.builderId = b.id
@@ -779,7 +779,7 @@ it('keeps a viable company in a group and funds its later buyback from free cash
   const before = total(), book = buyer.invested
   f.branches[0].losses = 6
   f.reports = { day: w.day, workers: 10, specialtySales: 100, interest: 0,
-    flows: Array.from({length: 12}, () => [100, 40, 30, 0]) }
+    flows: Array.from({length: 12}, () => [100, 40, 30, 0, {}, 10, 0, 0]) }
   const funded = structuredClone(w)
   funded.companies!.co1.cash = 100
   reviewSuccession(funded, Object.values(funded.companies!))
@@ -814,21 +814,4 @@ it('keeps a viable company in a group and funds its later buyback from free cash
   expect(f.stake).toBeUndefined()
   expect(groupRoot(w, f)).toBe(f)
   expect(f.group).toBeNull()
-})
-
-it('keeps historical ancestry after leaving a legacy spin-off group', async () => {
-  const { groupRoot, reviewGroups } = await import('./companyGroups')
-  const { w, b } = fixture()
-  const f = spinOff(w, b, '製鋼所')!
-  const child = { ...structuredClone(f), id: 'child', parentCompany: f.id, cash: 100 }
-  w.companies!.child = child
-  child.reports = { day: w.day, workers: 10, specialtySales: 100, interest: 0,
-    flows: Array.from({length: 12}, () => [100, 20, 10, 0]) }
-  expect(groupRoot(w, child)).toBe(f)
-  w.day += 5 * 360
-  reviewGroups(w, [f, child], true)
-  expect(child.parentCompany).toBe(f.id)
-  expect(groupRoot(w, child)).toBe(child)
-  const saved = JSON.parse(JSON.stringify(w))
-  expect(groupRoot(saved, saved.companies.child)).toBe(saved.companies.child)
 })

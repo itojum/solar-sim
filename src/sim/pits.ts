@@ -80,7 +80,7 @@ export function growPit(
   )
     return
   const scale = installed(b)
-  const lines = scale * plantLines(b, x)
+  const lines = scale * plantLines(x)
   const output = rated / lines
   // Material for one standard line, at the cost of a new mine in this town.
   const perLine = jobUnits(design(b, name)) / scale

@@ -87,7 +87,7 @@ function countAfloat(w: World) {
         port,
         resources.indexOf(q.resource),
         q.quantity,
-        q.localPrice ?? q.buyPrice,
+        q.localPrice,
       )
     if (s.parcels)
       for (const { contract: c } of s.parcels)
@@ -224,7 +224,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
           ? 0
           : (installed(from) *
               normal[i] *
-              plantLines(from, from.businesses?.[name])) /
+              plantLines(from.businesses?.[name])) /
               diggingAt(from, i),
         p.available?.[i] ?? 0,
       )

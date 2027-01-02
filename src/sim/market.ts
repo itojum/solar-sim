@@ -39,8 +39,8 @@ export interface TradeQuote {
   resource: Resource
   quantity: number
   buyPrice: number
-  // Posted price at the port on departure. Absent in old saves.
-  localPrice?: number
+  // Posted price at the port on departure.
+  localPrice: number
   sellPrice: number
   procurement: number
   revenue: number
@@ -280,7 +280,7 @@ export function settleTrade(
       q.upstreamFreightCr,
       undefined,
       undefined,
-      q.quantity * (q.localPrice ?? q.buyPrice),
+      q.quantity * (q.localPrice),
       q.fuel + q.depreciation + q.operations,
       q.quantity,
       q.origins,
