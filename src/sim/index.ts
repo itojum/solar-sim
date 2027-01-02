@@ -88,8 +88,12 @@ export {
   relationKey,
 } from './core'
 
-export function createWorld(seed: number, mode: OpeningMode = false) {
-  return initialize(seed, false, mode)
+export function createWorld(seed: number, mode: OpeningMode = 'countries') {
+  // Benchmark-only entrypoint. Use the regular TS scenario, including warmup.
+  const w = initialize(seed, false, mode)
+  if (Object.keys(w.factions).length !== 25 || Object.keys(w.bases).length !== 59)
+    throw new Error('25 countries and 59 bases expected')
+  return w
 }
 // Cold fixtures exercise first hiring, construction and settlement in isolation.
 export function coldWorld(seed: number) {
