@@ -101,6 +101,7 @@ it('separates current government accounts from their time series in credits', ()
 
 it('shows product-level evidence, external customs coordination and final partner rates', () => {
   const world = createWorld(2026)
+  world.unionLedger = undefined
   const { f0: f, f1: partner, f2: other, f3: blocked } = world.factions
   world.usdPerCr = 2
   f.policy = '輸出主導'
@@ -197,6 +198,7 @@ it('distinguishes missing tariff history from zero GDP and zero demand', () => {
 
 it('presents the reviewed bilateral balance in credits and separates temporary duties by importer', () => {
   const world = createWorld(17)
+  world.unionLedger = undefined
   const { f0: local, f1: partner } = world.factions
   world.usdPerCr = 4
   local.policy = '輸出主導'

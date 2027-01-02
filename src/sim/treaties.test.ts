@@ -18,6 +18,8 @@ function fixture() {
     a = w.factions.f0,
     b = w.factions.f1,
     key = relationKey(a.id, b.id)
+  // Test the negotiated bilateral tiers without pre-existing regional preferences.
+  w.unionLedger = undefined
   w.relations[key] = 95
   const profiles = tradeProfiles(w)
   for (const f of [a, b]) {

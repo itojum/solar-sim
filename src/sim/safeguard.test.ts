@@ -173,6 +173,7 @@ it('ends on the recorded day without renewal, announces once and only allows ano
 
 it('collects the reviewed emergency rate on settlement and exempts members of the same customs union', () => {
   const { w, f, shock } = fixture()
+  w.unionLedger = undefined
   for (const key in w.relations) w.relations[key] = 35
   shock(steel)
   w.bases[f.capitalId].plant!.available![steel] = 100

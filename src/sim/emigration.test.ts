@@ -154,7 +154,10 @@ describe('passenger lines to other worlds', () => {
       expect(back).toBeGreaterThan(0.98 * n)
       expect(back).toBeLessThan(n)
     }
-    expect(JSON.stringify(saved)).toBe(JSON.stringify(w))
+    // 未定義の文化台帳はJSONで省略され、初回の下船後にキーの位置だけ変わる。
+    expect(JSON.parse(JSON.stringify(saved))).toEqual(
+      JSON.parse(JSON.stringify(w)),
+    )
   })
   it('leaves the savings of a lost ship to the heirs', () => {
     const { w, f, home } = s
