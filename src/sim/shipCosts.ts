@@ -181,6 +181,24 @@ export function fundReturn(
     returning: true,
     orbit,
   })
+  // A recalled standing ship may still carry supplies bought for its stay.
+  // Deduct only overlapping upkeep, never fuel or the fixed refit charge.
+  const hull =
+    s.kind === 'warship'
+      ? f.fleet?.hulls.find((h) => h.mission === s.id)
+      : undefined
+  if (hull) {
+    const wait = Math.max(0, route.depart - hull.next)
+    const overlap = Math.min(
+      route.arrive - route.depart,
+      Math.max(0, hull.next - route.depart),
+    )
+    for (const r of resources)
+      quote[r] = Math.max(
+        0,
+        quote[r] + (hull.upkeep[r] * (wait - overlap)) / 30,
+      )
+  }
   const paid = s.returnCost ?? empty(),
     extra = empty()
   let unpaid = false
@@ -195,5 +213,6 @@ export function fundReturn(
     s.returnCost = combine(paid, extra)
     s.cost = combine(s.cost ?? empty(), extra)
   }
+  if (hull) hull.next = Math.max(hull.next, route.arrive)
   return true
 }
