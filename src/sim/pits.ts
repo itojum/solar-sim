@@ -35,6 +35,8 @@ export function growPit(
   name: string,
   room: number,
   netback: number,
+  // Months since the last survey of this good. Work is ordered for all of them.
+  months = 1,
 ) {
   const p = b.plant,
     f = w.factions[b.ownerId],
@@ -91,9 +93,9 @@ export function growPit(
   if (!(payback * (margin + Math.min(0, trend) / lines) >= perLine * price))
     return
   const added = Math.min(
-    lines * (repeat ? 1 / 6 : pace),
+    lines * months * (repeat ? 1 / 6 : pace),
     (room - rated) / output,
-    (share * p.stock[material]) / perLine,
+    (Math.min(1, months * share) * p.stock[material]) / perLine,
   )
   const bill = added * perLine * price
   if (!(bill > 0)) return

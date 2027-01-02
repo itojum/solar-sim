@@ -10,6 +10,7 @@ import {
 } from './methods'
 import { breathe, recoverOxygen } from './localSupply'
 import { initializeAcademy } from './labs'
+import { countryTurn } from './rotation'
 import { sponsorYard } from './investment'
 import { revive, abandon, canGrow, canTour } from './stability'
 
@@ -70,7 +71,35 @@ it('does not upgrade installed lines on discovery and pays for a retrofit in ins
   expect(methodAdoption(b, 'mining', 2).operating).toBeGreaterThan(0)
   expect(b.stock.metal).toBeCloseTo(metal - order.metal)
   expect(b.businesses!.浄水施設.reserves).toBeCloseTo(1000 - order.cost)
-  expect(b.methodHistory!.浄水施設).toHaveLength(72)
+  expect(b.methodHistory!.浄水施設).toHaveLength(24)
+})
+
+it('records results only on the turn of the country, and trims saves from monthly sampling to the latest rows', () => {
+  const { b, f, w, review } = caseStudy()
+  const turns = []
+  for (let i = 0; i < 6; i++) {
+    const before = b.equipment?.浄水施設?.samples ?? 0
+    review()
+    if ((b.equipment!.浄水施設.samples ?? 0) > before) turns.push(i)
+  }
+  expect(turns).toHaveLength(2)
+  expect(turns[1] - turns[0]).toBe(3)
+  // 旧版の12期分。head=12は3行目が最も古いことを表す。
+  const x = b.equipment!.浄水施設
+  b.methodHistory!.浄水施設 = Array.from({ length: 72 }, (_, i) => Math.floor(i / 6))
+  x.head = 12
+  x.samples = 12
+  while (countryTurn(f, w.day + 30) === undefined) review()
+  const loaded = structuredClone({ w, b, f })
+  review()
+  const rows = b.methodHistory!.浄水施設
+  expect(rows).toHaveLength(24)
+  expect(rows.slice(6)).toEqual([11, 0, 1].flatMap((n) => Array(6).fill(n)))
+  expect(rows[0]).toBe(100)
+  expect(x.samples).toBe(4)
+  loaded.w.day += 30
+  reviewMethods(loaded.w, loaded.b, loaded.f)
+  expect(loaded.b.methodHistory).toEqual(b.methodHistory)
 })
 
 it('uses actual local retained earnings for a shipyard conversion and never pays wage arrears twice', () => {
@@ -140,7 +169,7 @@ it('reduces harvest without fertilizer, suspends births during oxygen shortages 
   revive(w, b)
   expect(b.damage).toBeGreaterThan(0.4)
   expect(c.oxygenReserve).toBe(0)
-  review()
+  for (let i = 0; i < 3; i++) review()
   expect(b.methodHistory!.浄水施設.every(Number.isFinite)).toBe(true)
 })
 

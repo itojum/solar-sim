@@ -11,6 +11,7 @@ import {
   siteRestriction,
   type ProductionLine,
 } from './products'
+import { goodsTurn } from './rotation'
 import { tariff } from './tariff'
 import type { World } from './types'
 
@@ -118,6 +119,7 @@ export function surveyProcessing(
   incoming: Map<string, number[]>,
   freight: (from: string, to: string, i: number) => number,
   caution: number,
+  cycle = 1,
 ) {
   // A survey finishes one product before starting the next. None
   // of these scratch rows escape it.
@@ -132,6 +134,7 @@ export function surveyProcessing(
   const land: boolean[] = []
   const lines: Uint8Array[] = []
   for (let i = firstFactory; i <= lastComponent; i++) {
+    if (!goodsTurn(i, w.day, cycle)) continue
     const name = factoryFor(i)!
     let count = 0,
       single = true

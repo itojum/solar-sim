@@ -14,7 +14,7 @@ import { reviewContracts } from './companyContracts'
 import { closeCompanies } from './companies'
 import { closeAllPlots } from './closeAllPlots'
 import { baseIndex } from './baseIndex'
-import { reviewCycle, reviewNow } from './rotation'
+import { decisionMonths, reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
 import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
@@ -294,7 +294,7 @@ function closeMonth(w: World, cycle: number) {
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle, loans)
-      surveyExports(w, orders)
+      surveyExports(w, orders, decisionMonths)
       buyForExport(w)
     })
     updateBilateralTrade(w)
@@ -316,7 +316,7 @@ function closeMonth(w: World, cycle: number) {
   planColonies(w)
   const residents = baseIndex(w).all
   closeDemography(residents, w.autonomyStudy)
-  observeEconomy(w)
+  observeEconomy(w, decisionMonths)
   reviewPolicies(w)
   conflicts(w)
   reviewSovereignty(w)

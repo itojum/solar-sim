@@ -5,8 +5,10 @@ import { advanceCargo, creditMonth, openBank, withLoanIndex } from './credit'
 import { START_DAY } from './core'
 import { exportStore, surveyExports } from './exports'
 import { createWorld, step } from './index'
+import { decisionMonths, goodsTurn } from './rotation'
 import { surplus, type Port } from './portQuotes'
 import { layOutBusiness } from './shapes'
+import { canExport } from './stability'
 import type { Ship, World } from './types'
 
 const copper = 9
@@ -183,4 +185,42 @@ it('clears obsolete cross-body inquiries without quoting local customers', () =>
   surveyExports(w, book)
   expect(wanted).toHaveBeenCalled()
   expect(p.inquiries[copper]).toBeGreaterThan(0)
+})
+
+it('keeps an inquiry until the next turn of the good, except at a port that may no longer export', () => {
+  const { w, buyer, town } = pair()
+  while (!goodsTurn(copper, w.day)) w.day += 30
+  const survey = (x = w) => surveyExports(x, undefined, decisionMonths)
+  survey()
+  const order = town.plant.inquiries![copper]
+  const price = town.plant.netback![copper]
+  expect(order).toBeGreaterThan(0)
+  const closed = structuredClone(w)
+  buyer.plant.price[copper] = 1
+  for (let m = 1; m < decisionMonths; m++) {
+    w.day += 30
+    survey()
+    expect(town.plant.inquiries![copper]).toBe(order)
+    expect(town.plant.netback![copper]).toBe(price)
+  }
+  w.day += 30
+  survey()
+  expect(town.plant.inquiries![copper]).toBe(0)
+  // 輸出できなくなった港は、担当月を待たずに引き合いを失う。
+  const port = closed.bases[town.id]
+  port.damage = 1
+  expect(canExport(closed, port)).toBe(false)
+  closed.day += 30
+  survey(closed)
+  expect(port.plant!.inquiries![copper]).toBe(0)
+})
+
+it('clears an old candidate for a new factory on the next turn of the good', () => {
+  const { w, town } = pair()
+  const good = 21
+  while (!goodsTurn(good, w.day)) w.day += 30
+  town.plant.prospects = { [good]: { volume: 1, price: 1e6 }, [good + 1]: { volume: 1, price: 1e6 } }
+  for (const b of Object.values(w.bases)) if (b.plant) b.plant.stock.fill(1e12)
+  surveyExports(w, undefined, decisionMonths)
+  expect(town.plant.prospects).toEqual({ [good + 1]: { volume: 1, price: 1e6 } })
 })

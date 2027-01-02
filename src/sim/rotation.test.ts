@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { createWorld, START_DAY } from './index'
-import { onDuty, reviewCycle, reviewNow } from './rotation'
+import { countryTurn, decisionMonths, goodsTurn, onDuty, reviewCycle, reviewNow } from './rotation'
 import { renewShifts } from './labor'
 
 it('rotates ordinary reviews with a maximum wait of six periods', () => {
@@ -54,4 +54,22 @@ it('pays current employees only and clears last period flows on renewal', () => 
     shops.reduce((sum, s) => sum + (s.workers ?? 0) * (s.wage ?? 0), 0),
   )
   expect(l.incomeTax).toBe(l.payroll * 0.11)
+})
+
+it('gives every country and every good one turn in each cycle', () => {
+  const w = createWorld(2026)
+  const days = Array.from({ length: decisionMonths }, (_, m) => START_DAY + 30 * m)
+  for (const f of Object.values(w.factions))
+    expect(days.filter((day) => countryTurn(f, day) !== undefined)).toHaveLength(1)
+  for (let i = 0; i < 40; i++)
+    expect(days.filter((day) => goodsTurn(i, day))).toHaveLength(1)
+  // 担当国は月ごとに分かれ、どの月にも偏らない。
+  const counts = days.map((day) =>
+    Object.values(w.factions).filter((f) => countryTurn(f, day) !== undefined).length)
+  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1)
+  // 次の担当では番号が1つ進む。
+  const f = w.factions.f0
+  const first = days.find((day) => countryTurn(f, day) !== undefined)!
+  expect(countryTurn(f, first + 30 * decisionMonths)).toBe(countryTurn(f, first)! + 1)
+  expect(countryTurn(f, first + 30, 1)).toBeDefined()
 })
