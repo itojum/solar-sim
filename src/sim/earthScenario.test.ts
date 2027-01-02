@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import { earthCountries } from '../data/earthCountries'
 import { createWorld, step } from './index'
 import { layOutWorld } from './shapes'
-import { restoreCalibration } from './calibration'
 
 it.each([2026, 0])(
   '地球25か国で人口、船、決算と保存後の進行を照合する seed %i',
@@ -40,11 +39,7 @@ it.each([2026, 0])(
     layOutWorld(loaded)
     expect(loaded.factions.f0.countryId).toBe('us')
     expect(loaded.bases.b0.cityId).toBe('us-washington')
-    expect(
-      restoreCalibration(loaded, () => {
-        throw Error('unexpected recalibration')
-      }),
-    ).toBeUndefined()
+    expect(loaded.usdPerCr).toBe(w.usdPerCr)
     for (let i = 0; i < 30; i++) {
       step(w)
       step(loaded)
