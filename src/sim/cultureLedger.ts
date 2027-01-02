@@ -29,7 +29,10 @@ type PassengerGroup = {
 
 // Synchronous scratch for one resize. Overwrite every active key before
 // reading it. Only the outgoing manifest needs to survive the call.
-const amounts: CulturePopulation = {}
+const ids: string[] = []
+const amounts: number[] = []
+const remainders: number[] = []
+const residents: number[] = []
 
 // Largest remainder, with stable ID ties. Only the net daily change is
 // needed because births and deaths both use the current population mix.
@@ -42,7 +45,7 @@ function resize(
   const delta = target - c.total
   if (!delta) return
   const people = c.people
-  const changed = manifest ?? amounts
+  let count = 0
   const carry = manifest ? c.migration : c.growth
   let left = delta
   for (const id in people) {
@@ -52,35 +55,43 @@ function resize(
       delta < 0
         ? Math.max(-n, Math.min(0, Math.ceil(exact)))
         : Math.max(0, Math.floor(exact))
-    people[id] += change
-    carry[id] = exact - change
+    ids[count] = id
+    residents[count] = n + change
+    remainders[count] = exact - change
+    amounts[count++] = Math.abs(change)
     left -= change
-    changed[id] = Math.abs(change)
   }
   if (!Number.isSafeInteger(left)) throw new Error('Invalid culture allocation')
+  // The tie break still uses the culture ID. Repeated remainder
+  // comparisons only read packed numbers until the final write-back.
+  const direction = Math.sign(delta)
   while (left !== 0) {
     const sign = Math.sign(left)
-    let best = ''
-    for (const id in people) {
-      if (sign < 0 && !people[id]) continue
-      if (sign !== Math.sign(delta) && !changed[id]) continue
+    let best = -1
+    for (let i = 0; i < count; i++) {
+      if (sign < 0 && !residents[i]) continue
+      if (sign !== direction && !amounts[i]) continue
       if (
-        !best ||
-        sign * (carry[id] - carry[best]) > 0 ||
-        (carry[id] === carry[best] && id < best)
+        best < 0 ||
+        sign * (remainders[i] - remainders[best]) > 0 ||
+        (remainders[i] === remainders[best] && ids[i] < ids[best])
       )
-        best = id
+        best = i
     }
-    if (!best) throw new Error('Invalid culture ledger')
-    people[best] += sign
-    carry[best] -= sign
-    changed[best] += sign * Math.sign(delta)
+    if (best < 0) throw new Error('Invalid culture ledger')
+    residents[best] += sign
+    remainders[best] -= sign
+    amounts[best] += sign * direction
     left -= sign
   }
   c.total = target
-  for (const id in people) {
-    if (manifest && !manifest[id]) delete manifest[id]
-    if (!people[id]) {
+  for (let i = 0; i < count; i++) {
+    const id = ids[i]
+    if (manifest && amounts[i]) manifest[id] = amounts[i]
+    if (residents[i]) {
+      people[id] = residents[i]
+      carry[id] = remainders[i]
+    } else {
       delete people[id]
       delete c.growth[id]
       delete c.migration[id]

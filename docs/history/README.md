@@ -6,6 +6,8 @@
 
 ## 2027-01-02
 
+- [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
+
 - [日次進行と決算の計測範囲](earth-day-profile.md)
 - [共通教育による親文化への移行](earth-parent-culture.md)
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)

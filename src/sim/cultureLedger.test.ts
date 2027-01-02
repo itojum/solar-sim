@@ -79,3 +79,19 @@ it('infers missing culture on old country saves only, preserving existing record
   restoreCultures(w)
   expect(b.cultures).toBeUndefined()
 })
+
+it('reuses scratch across different group counts and breaks equal remainders by ID', () => {
+  const { w, b } = fixture()
+  for (const size of [40, 1, 3, 18]) {
+    const ids = Array.from({ length: size }, (_, i) => 'c' + (size - i))
+    b.cultures = cultureLedger(Object.fromEntries(ids.map(id => [id, 10])))
+    const ship = { passengers: Math.ceil(size / 2) } as Ship
+    boardCultures(b, ship)
+    expect(Object.keys(ship.passengerCultures!).sort()).toEqual(
+      ids.sort().slice(0, ship.passengers),
+    )
+    b.population = size * 10
+    syncCultures(w, b)
+    expect(Object.values(b.cultures.people).reduce((a, n) => a + n, 0)).toBe(b.population)
+  }
+})
