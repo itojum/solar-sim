@@ -130,6 +130,9 @@ export function outline(
           .some((c) => c.name === city.name)))
   )
     b.facilities.push({ type: '造船所', level: 1 })
+  // Set installed capacity before the first stock and production forecast.
+  if (city?.linesPerThousand !== undefined)
+    b.industry = (population / 1000) * city.linesPerThousand
   const openingCapacity = Array<number>(resources.length).fill(0)
   refresh(b, owner, openingCapacity)
   return { b, openingCapacity }

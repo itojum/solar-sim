@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { restoreCultures } from './cultureLedger'
+import { countryEquipment } from '../data/countryEquipment'
 import { earthCountries } from '../data/earthCountries'
 import { createWorld, step } from './index'
 import { layOutWorld } from './shapes'
@@ -24,6 +25,7 @@ it.each([2026, 0])(
       103_207_318_000_000,
       0,
     )
+    let withinTarget = 0
     for (const country of earthCountries) {
       const f = Object.values(w.factions).find(
         (f) => f.countryId === country.id,
@@ -32,14 +34,23 @@ it.each([2026, 0])(
       expect(owned.reduce((sum, b) => sum + (b.parked?.length ?? 0), 0)).toBe(4)
       expect(w.bases[f.capitalId].cityId).toBe(country.cities[0].id)
       for (const city of country.cities) {
-        expect(owned.find((b) => b.cityId === city.id)?.population).toBe(
+        const base = owned.find((b) => b.cityId === city.id)!
+        expect(base.industry).toBe(
+          (base.population / 1000) *
+            countryEquipment[country.id].linesPerThousand,
+        )
+        expect(base.population).toBe(
           city.population - (city.id === 'us-washington' ? 12 : 0),
         )
       }
       const a = f.accounts!
       expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
       expect(a.gdp).toBeGreaterThan(0)
+      const ratio = (a.gdp * w.usdPerCr!) / (country.gdpMillion * 1_000_000)
+      if (Math.abs(ratio - 1) <= 0.05) withinTarget++
     }
+    // Allow changes in marginal cases as production and trade evolve.
+    expect(withinTarget).toBeGreaterThanOrEqual(18)
     const loaded = JSON.parse(JSON.stringify(w)) as typeof w
     layOutWorld(loaded)
     restoreCultures(loaded)
