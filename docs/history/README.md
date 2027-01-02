@@ -5,25 +5,9 @@
 ファイルが現在の名前で初めて登場した日付でまとめています。
 
 ## 2027-01-02
-- [帰属意識・移住と新文化の履歴](earth-belonging.md)
-- [加盟審査・統合上限・連邦への主権移管](earth-politics.md)
-- [二国間協定の条項と基本税率](earth-trade-ledger.md)
-- [遠征先での調停と局地停戦](earth-armistice.md)
-- [戦争ごとの戦域と遠征命令](earth-war-orders.md)
-- [戦域別の参戦、援軍、通行と講和](earth-conflicts.md)
 
 - [締めた期の取引表を連続した配列で読む](trade-rows.md)
 - [地球25か国を既定の開始条件にする](earth-default.md)
-- [遠征による外交事件、地域の関心と通商優遇の停止](earth-incidents.md)
-- [共通教育の自律導入と植民地での文化の成立](earth-evolution.md)
-- [常備艦隊の発注と月次維持](earth-forces.md)
-- [脅威度、対抗連合、軍備管理と常備艦の出撃](earth-armament.md)
-
-- [国家連合の昇格採決と条約による連鎖参戦の単独検証](earth-union-votes.md)
-- [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
-
-- [日次進行と決算の計測範囲](earth-day-profile.md)
-- [共通教育による親文化への移行](earth-parent-culture.md)
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)
 - [地球25か国の連合台帳・条項と域内自由貿易](earth-treaties.md)
 - [地球25か国の文化人口の保存と移動](earth-culture.md)
@@ -50,6 +34,20 @@
 - [月次Workerの通信量と往復時間の年代別診断](monthly-traffic.md)
 - [地上取引で注文のない市場を省く](ground-orders.md)
 - [入金予定と企業与信の台帳走査を削減](finance-ledger.md)
+- [帰属意識・移住と新文化の履歴](earth-belonging.md)
+- [加盟審査・統合上限・連邦への主権移管](earth-politics.md)
+- [二国間協定の条項と基本税率](earth-trade-ledger.md)
+- [遠征先での調停と局地停戦](earth-armistice.md)
+- [戦争ごとの戦域と遠征命令](earth-war-orders.md)
+- [戦域別の参戦、援軍、通行と講和](earth-conflicts.md)
+- [遠征による外交事件、地域の関心と通商優遇の停止](earth-incidents.md)
+- [共通教育の自律導入と植民地での文化の成立](earth-evolution.md)
+- [常備艦隊の発注と月次維持](earth-forces.md)
+- [脅威度、対抗連合、軍備管理と常備艦の出撃](earth-armament.md)
+- [国家連合の昇格採決と条約による連鎖参戦の単独検証](earth-union-votes.md)
+- [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
+- [日次進行と決算の計測範囲](earth-day-profile.md)
+- [共通教育による親文化への移行](earth-parent-culture.md)
 
 ## 2027-01-01
 
