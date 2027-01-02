@@ -1,3 +1,4 @@
+import { interventionCultures } from './cultureLedger'
 import { overthrow } from './doctrine'
 import { insight, nextNode } from './technology'
 import { changeSovereignty } from './sovereignty'
@@ -101,6 +102,7 @@ export function intervene(w: World, cmd: Command) {
       default:
         return
     }
+    interventionCultures(w, b)
     refresh(b, w.factions[b.ownerId])
     applied(b.name + 'で' + result, [b.ownerId, b.id], b.bodyId)
   } else if (f) {

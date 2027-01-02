@@ -223,6 +223,7 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  cultures?: import('./cultureLedger').CultureLedger
   cityId?: string
   economyTier?: import('./smallEconomy').EconomyTier
   orbitalLink?: import('./orbitalService').OrbitalLink
@@ -417,6 +418,7 @@ export type Base = {
   shortages: number
 }
 export type Ship = {
+  passengerCultures?: import('./cultures').CulturePopulation
   connects?: string
   connection?: import('./transshipment').Connection
   foundingTech?: Record<Tech, number>

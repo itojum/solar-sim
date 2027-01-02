@@ -1,3 +1,4 @@
+import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
 import { exportShop, exportWorld } from '../sim/branchLedger'
 import { startMonthly, type Monthly } from './monthly'
@@ -154,6 +155,7 @@ function frame(candidate?: World, fraction = credit, history = series) {
         compactFrame({
           ...b,
           plant: undefined,
+          cultures: undefined,
           operationBatch: undefined,
           larder: larder(b),
           institutions: undefined,
@@ -280,6 +282,7 @@ function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
     )
       throw new Error('unsupported save')
     layOutWorld(w)
+    restoreCultures(w)
   }
   const closings = save?.closings?.slice(-12) ?? []
   const series = save?.series ?? []

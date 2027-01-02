@@ -70,7 +70,12 @@ export type CultureProfile = {
 export function createCultureTree(cultures: readonly Culture[]) {
   const nodes = new Map<string, Culture>()
   for (const node of cultures) {
-    if (!node.id || node.id === 'root' || nodes.has(node.id)) {
+    if (
+      !node.id ||
+      node.id === 'root' ||
+      node.id === 'unrecorded' ||
+      nodes.has(node.id)
+    ) {
       throw new Error('Invalid or duplicate culture ID: ' + node.id)
     }
     if (!Number.isFinite(node.distance) || node.distance < 0) {
@@ -101,7 +106,8 @@ export function createCultureTree(cultures: readonly Culture[]) {
       for (const [id, count] of Object.entries(site)) {
         checkCount(count)
         if (!count) continue
-        if (!paths.has(id)) throw new Error('Unknown culture: ' + id)
+        if (id !== 'unrecorded' && !paths.has(id))
+          throw new Error('Unknown culture: ' + id)
         total += count
         direct.set(id, (direct.get(id) ?? 0) + count)
       }
@@ -109,6 +115,8 @@ export function createCultureTree(cultures: readonly Culture[]) {
     checkCount(total)
     const descendants = new Map<string, number>()
     for (const [id, count] of direct) {
+      // Legacy populations with no known origin have no inferred ancestors.
+      if (id === 'unrecorded') continue
       for (const node of paths.get(id)!) {
         descendants.set(node.id, (descendants.get(node.id) ?? 0) + count)
       }
@@ -135,7 +143,13 @@ export function cultureDistance(
   a: CultureProfile,
   b: CultureProfile,
 ): number | undefined {
-  if (!a.total || !b.total) return undefined
+  if (
+    !a.total ||
+    !b.total ||
+    a.direct.has('unrecorded') ||
+    b.direct.has('unrecorded')
+  )
+    return undefined
   let i = 0
   let j = 0
   let sum = 0

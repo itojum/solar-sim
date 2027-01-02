@@ -1,3 +1,4 @@
+import { syncCultures } from './cultureLedger'
 import { shipIds } from './shipIds'
 import { redistributeEmptyGroups, usage } from './households'
 import { directMigration } from './movementHistory'
@@ -187,7 +188,7 @@ export function crossBorder(
 export function move(w: World, a: Base, b: Base, n: number) {
   const group: Pick<
     Ship,
-    'kind' | 'passengers' | 'credentials' | 'originId' | 'travel'
+    'kind' | 'passengers' | 'credentials' | 'originId' | 'travel' | 'passengerCultures'
   > = { kind: 'cargo', passengers: n, originId: a.id, travel: 'migration' }
   boardSkills(a, group)
   if (a.households && b.households) {
@@ -208,6 +209,8 @@ export function move(w: World, a: Base, b: Base, n: number) {
   if (a.demography) a.demography.outgoing += n
   if (b.demography) b.demography.incoming += n
   landSkills(w, b, group)
+  syncCultures(w, a)
+  syncCultures(w, b)
 }
 // Freeze opportunities for one month. Process the strongest destinations
 // first so nobody travels twice. Reserve capacity immediately for each move.

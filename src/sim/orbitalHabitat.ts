@@ -1,3 +1,4 @@
+import { transferCultures } from './cultureLedger'
 import { distributeOrbit, orbitAccess } from './orbitalAccess'
 import { residentsChanged } from './economy'
 import { newRing, ringSeats, type Ring } from './frontier'
@@ -9,6 +10,7 @@ import type { Base, World } from './types'
 
 export type OrbitJobs = { jobs: number; wage: number; rent: number }
 export type OrbitHabitat = {
+  cultures?: import('./cultureLedger').CultureLedger
   ring: Ring
   people: number
   offer: OrbitJobs
@@ -19,6 +21,8 @@ export type OrbitHabitat = {
 }
 
 function relocate(w: World, p: Base, h: OrbitHabitat, n: number) {
+  if (n > 0) transferCultures(p, h, n)
+  else transferCultures(h, p, -n)
   p.population -= n
   h.people += n
   if (n > 0) census(p).outgoing += n

@@ -26,7 +26,8 @@ export function pathSender() {
     const paths: FlightPaths = { ships: {}, fresh: [] }
     const ships: Ships = {}
     for (const id in all) {
-      const s = all[id]
+      const ship = all[id]
+      const s = ship.passengerCultures ? { ...ship, passengerCultures: undefined } : ship
       const samples = s.route?.cruise?.samples
       if (!samples) {
         ships[id] = s

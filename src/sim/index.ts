@@ -1,3 +1,4 @@
+import { openCultures, syncCultures } from './cultureLedger'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
 import { withWorkplaces } from './workplaces'
@@ -104,6 +105,7 @@ function initialize(
   calibrateOpening(w, rehearsal, cold ? step : undefined)
   for (const b of Object.values(w.bases)) closeOccupations(b)
   closeIncomeAccounts(w)
+  if (w.scenario === 'countries') openCultures(w)
   return w
 }
 function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
@@ -268,6 +270,7 @@ export function step(w: World) {
     const b = bases[i]
     const attacked = targets ? targets.has(b.id) : target === b.id
     if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
+    if (b.cultures) syncCultures(w, b)
     if (b.shipOrders?.length) (yards ??= []).push(b)
   }
   if (yards) advanceYards(w, yards)

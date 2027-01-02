@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { restoreCultures } from './cultureLedger'
 import { earthCountries } from '../data/earthCountries'
 import { createWorld, step } from './index'
 import { layOutWorld } from './shapes'
@@ -14,6 +15,10 @@ it.each([2026, 0])(
     expect(bases.reduce((sum, b) => sum + b.population, 0)).toBe(5_494_959_736)
     const station = bases.find((b) => b.kind === 'station')!
     expect(station.population).toBe(12)
+    expect(station.cultures!.total).toBe(12)
+    expect(bases.reduce((sum, b) => sum + b.cultures!.total, 0)).toBe(
+      5_494_959_736,
+    )
     expect(w.factions[station.ownerId].countryId).toBe('us')
     expect(w.bodyAccounts!.earth.gdp * w.usdPerCr!).toBeCloseTo(
       103_207_318_000_000,
@@ -37,12 +42,19 @@ it.each([2026, 0])(
     }
     const loaded = JSON.parse(JSON.stringify(w)) as typeof w
     layOutWorld(loaded)
+    restoreCultures(loaded)
     expect(loaded.factions.f0.countryId).toBe('us')
     expect(loaded.bases.b0.cityId).toBe('us-washington')
     expect(loaded.usdPerCr).toBe(w.usdPerCr)
     for (let i = 0; i < 30; i++) {
       step(w)
       step(loaded)
+    }
+    for (const b of Object.values(w.bases)) {
+      expect(b.cultures!.total, b.name).toBe(Math.floor(b.population))
+      expect(Object.values(b.cultures!.people).reduce((a, n) => a + n, 0)).toBe(
+        b.cultures!.total,
+      )
     }
     expect(JSON.stringify(loaded) === JSON.stringify(w)).toBe(true)
     expect(loaded.bodyAccounts).toEqual(w.bodyAccounts)
