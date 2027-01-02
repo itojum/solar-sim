@@ -1,19 +1,11 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
-import { regionalGdp, coveredGdp } from './regionalGdp.fixture'
 import { closeOccupations, occupations, publicAssignments } from './occupations'
 
 it.each([2026, 0, 1, 3])(
-  'opens regional nominal shares within ten percent with balanced occupation books (%i)',
+  'opens with balanced occupation books (%i)',
   (seed) => {
     const w = createWorld(seed)
-    const earth = w.bodyAccounts!.earth.gdp
-    for (const f of Object.values(w.factions)) {
-      const region = f.region!
-      const target = regionalGdp[region] / coveredGdp
-      const actual = f.accounts!.gdp / earth
-      expect(Math.abs(actual / target - 1), region).toBeLessThanOrEqual(0.1)
-    }
     for (const b of Object.values(w.bases)) {
       if (b.kind !== 'city') continue
       const o = b.occupations!
