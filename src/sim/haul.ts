@@ -1,10 +1,9 @@
-import { engine as wasm } from '../wasm/engine'
 import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
 import { efficiencyGrade } from '../data/efficiency'
 import { localFaction, localTech } from './localTech'
-import { freightRoute, liveCruise, verifyCruise } from '../orbit/lowThrust'
+import { freightRoute, verifyCruise } from '../orbit/lowThrust'
 import { cruiseLimit } from '../orbit/drive'
 import { isLocal, type Route } from '../orbit'
 import {
@@ -102,14 +101,6 @@ export function cargoRoute(w: World, a: Base, b: Base, urgent = false) {
     !a.stock.metal
   )
     return fast
-  if (wasm?.world)
-    return liveCruise(a.bodyId, b.bodyId, w.day, level, {
-      engine: local.tech.propulsion,
-      maxDv: cruiseLimit(level),
-      lift: a.ring || a.kind === 'station' ? 0 : escapeSpeed(a.bodyId),
-      navigation: f.tech.navigation ?? 1,
-      fast,
-    })
   return freightRoute(
     fast,
     a.bodyId,
@@ -314,14 +305,15 @@ export function roundTrip(
   const f = localFaction(from, w.factions[from.ownerId])
   // Only search for the return and a depot if a ship can carry the load out.
   // Keep the whole fleet for fleetEngine so the route choice stays unchanged.
-  const candidates = from.parked.filter(
-    (h) =>
-      loadRatio(size, h) <= 1 + 1e-10 &&
-      (route.cruise ||
-        route.dv <= engineLimit(h.engine || f.tech.propulsion)) &&
-      available(from, h),
-  )
-  if (!candidates.length) return null
+  const fleet = from.parked
+  function fits(h: ParkedHull) {
+    return loadRatio(size, h) <= 1 + 1e-10 &&
+      (route.cruise || route.dv <= engineLimit(h.engine || f.tech.propulsion)) &&
+      available(from, h)
+  }
+  let first = 0
+  while (first < fleet.length && !fits(fleet[first])) first++
+  if (first === fleet.length) return null
   const local = fleetEngine(from, f)
   // Recompute from the actual endpoints before loading cargo or reserving fuel.
   if (
@@ -367,18 +359,29 @@ export function roundTrip(
         via = { port: best, hop, home }
     }
   }
-  function quote(existing: ParkedHull, home: Route, port?: Base, hop?: Route) {
+  // A given route imposes the same leg stresses on every hull. The
+  // service plan and safe remaining range are still hull-specific.
+  const outward = wearForLeg(route, 1)
+  const directStress = outward + wearForLeg(back, 1)
+  const viaStress = via
+    ? outward + wearForLeg(via.home, 1) + wearForLeg(via.hop, 1)
+    : 0
+  const crew = route.from === route.to
+    ? 0
+    : staffingRatio('貨物輸送', from.equipment?.造船所?.levels.automation ?? 1)
+  function quote(
+    existing: ParkedHull, home: Route, port?: Base, hop?: Route,
+    directReserve?: Goods,
+  ) {
     const engine = existing.engine || f.tech.propulsion
     const max = engineLimit(engine)
     if (home.dv > max || (hop?.dv ?? 0) > max) return
-    const stress =
-      wearForLeg(route, 1) +
-      wearForLeg(home, 1) +
-      (hop ? wearForLeg(hop, 1) : 0)
-    const service = serviceForTrip(from, f, existing, stress)
+    const service = serviceForTrip(from, f, existing, hop ? viaStress : directStress)
     if (!service) return
     const carrier = onboard(f, engine)
-    const reserve = costForLeg(carrier, home, 'cargo', {
+    // Refueling at the destination changes the outward payload, but
+    // the same ship needs exactly the same supplies to fly home.
+    const reserve = directReserve ?? costForLeg(carrier, home, 'cargo', {
       hullMass: existing.hullMass,
       upkeep: service.factor,
       returning: true,
@@ -464,10 +467,7 @@ export function roundTrip(
         ? 0
         : (flying + 0.15 * (home.arrive - route.arrive - flying)) *
           0.03 *
-          staffingRatio(
-            '貨物輸送',
-            from.equipment?.造船所?.levels.automation ?? 1,
-          )
+          crew
     return {
       freighter: h,
       ...(savedFuel ? { savedFuel } : {}),
@@ -477,55 +477,31 @@ export function roundTrip(
       depotCr,
     }
   }
-  const live = wasm?.world
-  const plans: FreightPlan[] = []
-  const costs: number[] = []
   let chosen: FreightPlan | null = null
-  function selectPlan() {
-    if (!live || !plans.length) return
-    const [index, total] = live.run(9, costs, 2)
-    if (index >= 0 && total < best) {
-      chosen = plans[index]
-      best = total
-    }
-    plans.length = 0
-    costs.length = 0
-  }
   let best = Infinity
   // A profitable reverse service deserves a berth. A nearer due date
   // raises its option value; the sale is re-quoted at the actual handoff.
-  let missedBackhaul = 0
-  if (via)
+  let missedBackhaul = 0, checkedBackhaul = false
+  function checkBackhaul() {
+    checkedBackhaul = true
     for (const key in w.lines) {
       const l = w.lines[key]
       if (
         l.from !== to.id ||
         l.to !== from.id ||
-        l.next > back.depart ||
+        l.next > back!.depart ||
         l.misses >= 6
       )
         continue
       missedBackhaul = Math.max(missedBackhaul, l.profit / (1 + l.misses))
     }
+  }
   function consider(p: FreightPlan | undefined) {
     if (!p) return
     // A detour foregoes the first destination's backhaul opportunity.
     // Penalize extra delay and wear independently of cash expenses.
     const detour = p.freighter.refuel?.hop
-    if (live) {
-      plans.push(p)
-      costs.push(
-        value(p.cost, price),
-        p.crewCr,
-        p.depotCr,
-        +!!detour,
-        missedBackhaul,
-        p.freighter.assetCr,
-        p.returnRoute.arrive - back!.arrive,
-      )
-      if (plans.length === 512) selectPlan()
-      return
-    }
+    if (detour && !checkedBackhaul) checkBackhaul()
     const risk = detour
       ? missedBackhaul +
         0.01 * p.freighter.assetCr +
@@ -558,13 +534,14 @@ export function roundTrip(
     to.ownerId === from.ownerId &&
     to.bodyId !== from.bodyId &&
     fuelPort(to)
-  for (const h of candidates) {
-    if (dominated(h)) continue
-    consider(quote(h, back))
-    if (bunker) consider(quote(h, back, to))
+  for (let k = first; k < fleet.length; k++) {
+    const h = fleet[k]
+    if (dominated(h) || (k !== first && !fits(h))) continue
+    const direct = quote(h, back)
+    consider(direct)
+    if (bunker && direct) consider(quote(h, back, to, undefined, direct.freighter.reserve))
     if (via) consider(quote(h, via.home, via.port, via.hop))
   }
-  selectPlan()
   return chosen
 }
 export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {

@@ -1,6 +1,4 @@
 import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import { coldWorld, START_DAY } from './index'
 import { recruit, settleEmployment } from './labor'
 import { productionAreas } from './baseIndex'
@@ -48,14 +46,11 @@ it('weights vacancy signals by workforce and freezes the quote before matching',
   expect(regionalHiring(sites, a, START_DAY + 30)).toBeUndefined()
 })
 
-it('shares a district price benchmark while posting wages locally in TS and Wasm', ({ onTestFinished }) => {
+it('shares a district price benchmark while posting wages locally', () => {
   const sites = pair()
   sites[1].plant!.price[3] *= 2
   const copy = structuredClone(sites)
-  const live = testEngine()
-  onTestFinished(() => setEngine(undefined))
   const results = [sites, copy].map(group => {
-    setEngine(group === sites ? undefined : live)
     const { market } = openDistrict(group)
     const region = regionalHiring(group, market, START_DAY)!
     for (const b of group) {

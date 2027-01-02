@@ -3,6 +3,7 @@ import { coldWorld, relationKey } from './index'
 import { bookSale, initializePlant } from './accounts'
 import {
   costBreakdown,
+  quoteProductionCost,
   mixProduction,
   receiveCost,
   updateProductionCost,
@@ -181,4 +182,18 @@ it('shares a survey across mines without mutating an earlier recipe', () => {
   expect(processRecipe(b, 9)[0][1]).toBe(products[9].recipe[0][1] * 2)
   expect(first[0][1]).toBe(products[9].recipe[0][1] * 1.25)
   expect(processRecipe(other, 9)).toEqual(first)
+})
+
+it('quotes a factory without overwriting actual production or freight costs', () => {
+  const { b, p, f } = setup()
+  const offer = { cost: 0 }
+  const before = p.productionCost?.slice()
+  const freight = p.productionFreight?.slice()
+  for (let i = 15; i <= 26; i++) {
+    const line = { recipe: processRecipe(b, i), gear: undefined, shop: undefined }
+    quoteProductionCost(b, f, i, line, offer)
+    expect(offer.cost).toBe(costBreakdown(b, f, i, line).total)
+  }
+  expect(p.productionCost).toEqual(before)
+  expect(p.productionFreight).toEqual(freight)
 })

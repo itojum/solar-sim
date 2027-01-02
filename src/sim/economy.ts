@@ -552,18 +552,40 @@ export function economy(
       b.unmanned,
     )
   }
-  // Keep the next shift only when even the uncapped costs fit in the
-  // remaining stores. A delivery or departure breaks the stock snapshot.
-  const days =
+  if (
     !grid || underAttack || idle || dry || outage || missing ||
     grid.charge !== charge || (cycle?.load ?? 1) !== 1
-      ? 1
-      : reuse
-        ? plan.until - day + 1
-        : batchDays(b, day)
+  ) {
+    b.operationBatch = undefined
+  } else {
+    rememberShift(
+      b, day, reuse ? plan : undefined, light, householdWater, householdEnergy,
+      householdFood, householdFuel,
+    )
+  }
+  if (b.unmanned) return
+  const newFailure =
+    b.damage - damage >= 0.04 ||
+    (water > 0 && dry > 0) ||
+    (energy > 0 && outage > 0) ||
+    (food > 0 && famine > 0)
+  closeDailyNeeds(b, dry, outage, famine, householdWater, householdEnergy, householdFood)
+  // Only signal a new failure. A sustained outage must not trigger a fresh
+  // schedule every day. Canned meals still count as served.
+  return newFailure
+}
+
+function rememberShift(
+  b: Base, day: number, plan: Base['operationBatch'], light: number,
+  householdWater: number, householdEnergy: number, householdFood: number, householdFuel: number,
+) {
+  // Keep the next shift only when even the uncapped costs fit in the
+  // remaining stores. A delivery or departure breaks the stock snapshot.
+  const days = plan ? plan.until - day + 1 : batchDays(b, day)
+  const s = b.stock, v = b.balance, grid = b.grid!, cycle = b.cycles,
+    cost = b.industrialInputs
   if (
     days > 1 &&
-    grid &&
     s.water >
       (cost?.water ?? 0) +
         grid.feed +
@@ -574,25 +596,23 @@ export function economy(
         (cycle?.powerInput ?? 0) &&
     s.fuel > grid.fuel + (cost?.fuel ?? 0)
   ) {
-    const next = reuse
-      ? plan
-      : {
-          until: day + days - 1,
-          daylight: b.weather.daylight,
-          light,
-          energy: b.energyDelta,
-          food: b.foodDelta,
-          waterDemand: householdWater,
-          powerDemand: householdEnergy,
-          foodDemand: householdFood,
-          fuelDemand: householdFuel,
-          water: NaN,
-          power: NaN,
-          fuel: NaN,
-          meals: NaN,
-          population: NaN,
-          next: 0,
-        }
+    const next = plan ?? {
+      until: day + days - 1,
+      daylight: b.weather.daylight,
+      light,
+      energy: b.energyDelta,
+      food: b.foodDelta,
+      waterDemand: householdWater,
+      powerDemand: householdEnergy,
+      foodDemand: householdFood,
+      fuelDemand: householdFuel,
+      water: NaN,
+      power: NaN,
+      fuel: NaN,
+      meals: NaN,
+      population: NaN,
+      next: 0,
+    }
     next.next = day + 1
     next.water = s.water
     next.power = s.energy
@@ -601,12 +621,15 @@ export function economy(
     next.population = b.population
     b.operationBatch = next
   } else b.operationBatch = undefined
-  if (b.unmanned) return
-  const newFailure =
-    b.damage - damage >= 0.04 ||
-    (water > 0 && dry > 0) ||
-    (energy > 0 && outage > 0) ||
-    (food > 0 && famine > 0)
+}
+
+// Count the same residents and losses for the daily census even when
+// dispatch rates are reused. Emergency exposure is specific to this day.
+function closeDailyNeeds(
+  b: Base, dry: number, outage: number, famine: number,
+  householdWater: number, householdEnergy: number, householdFood: number,
+) {
+  const s = b.stock, cycle = b.cycles
   const thirst = dry > 0 ? clamp(dry / Math.max(1e-9, householdWater), 1) : 0
   const cold =
     outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0
@@ -654,9 +677,6 @@ export function economy(
       )
     }
   }
-  // Only signal a new failure. A sustained outage must not trigger a fresh
-  // schedule every day. Canned meals still count as served.
-  return newFailure
 }
 
 function meterFlow(
@@ -724,7 +744,7 @@ export function upgrade(w: World, b: Base, f: Faction, review = true) {
 }
 
 export { research } from './technology'
-export function availability(b: Base, i: number) {
+function availability(b: Base, i: number) {
   const p = b.plant
   return p && p.target[i] > 0
     ? Math.min(1, p.stock[i] / (0.25 * p.target[i]))

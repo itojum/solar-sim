@@ -1,9 +1,7 @@
 import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
 import { exportShop, exportWorld } from '../sim/branchLedger'
-import { engine } from '../wasm/engine'
 import { startMonthly, type Monthly } from './monthly'
-import { displayPlant } from '../wasm/state'
 import { restoreIdentities } from '../sim/companyNames'
 import { beginMovements } from '../sim/movementHistory'
 import { larder } from '../sim/spoilage'
@@ -347,8 +345,7 @@ function begin(seed: number, save?: Save, mode: OpeningMode = false) {
   speed = 0
   credit = save?.fraction ?? 0
   monthly?.stop()
-  // Only a successfully initialized Wasm engine owns a separate day loop.
-  const controller = engine ? undefined : startMonthly()
+  const controller = startMonthly()
   monthly = controller
   progress = controller
     ? () => controller.advance((w.day - START_DAY) % 30, advanceDay)
@@ -436,7 +433,6 @@ onmessage = (e: MessageEvent<Request>) => {
                   id,
                   {
                     ...b,
-                    plant: displayPlant(b.plant),
                     methodHistory: undefined,
                     demography: b.demography
                       ? { ...b.demography, hazards: undefined }

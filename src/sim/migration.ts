@@ -1,8 +1,4 @@
-import { transferCultures, syncCultures } from './cultureLedger'
-import { resettle } from './scheduleWasm'
-import { residentBook } from './migrationWallets'
-import { engine } from '../wasm/engine'
-import type { liveWorld } from '../wasm/live'
+import { syncCultures } from './cultureLedger'
 import { shipIds } from './shipIds'
 import { redistributeEmptyGroups } from './households'
 import { directMigration } from './movementHistory'
@@ -13,7 +9,7 @@ import { serviceAccess } from './services'
 import { clamp, record, relationKey, START_DAY } from './core'
 import { usableCapacity } from './habitat'
 import { boardSkills, landSkills } from './labs'
-import { livingStandard } from './living'
+import { localLivingScore } from './living'
 import { residentsChanged } from './economy'
 import type { World, Base, Ship } from './types'
 
@@ -32,7 +28,7 @@ function opportunities(b: Base) {
   // units. Bound outliers at tiny settlements with very few paid workers.
   return {
     wages: 28 * Math.log(clamp(real / 0.12, 4, 0.25)),
-    living: (livingStandard([b])?.score ?? 0) * 0.64,
+    living: localLivingScore(b) * 0.64,
   }
 }
 
@@ -237,7 +233,6 @@ export function migrate(w: World) {
     if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
     if (s.travel !== 'migration') reserve(s.passengerHomeId ?? s.originId, s.passengers)
   }
-  if (engine?.world) return migrateLedger(engine.world, w, grouped, reserved)
   for (const group of grouped.values()) {
     if (group.length < 2) continue
     const sites = group.map((b) => profile(w, b))
@@ -348,10 +343,7 @@ function relocate(
   distress: number,
   changed: Set<Base>,
 ) {
-  if (engine?.world) {
-    transferCultures(a, b, n)
-    directMigration(w, a, b, n)
-  } else move(w, a, b, n)
+  move(w, a, b, n)
   if (a.demography) a.demography.groundMove = { to: b.id, people: n, cause }
   changed.add(a)
   changed.add(b)
@@ -368,115 +360,4 @@ function relocate(
       [a.ownerId, b.ownerId, a.id, b.id],
       b.bodyId,
     )
-}
-
-// All bodies share one foreign relations table. Each body has its own
-// destination order and housing ledger. The input is frozen for this month.
-function migrateLedger(
-  live: ReturnType<typeof liveWorld>,
-  w: World,
-  grouped: Map<string, Base[]>,
-  reserved: Map<string, number>,
-) {
-  const groups = Array.from(grouped.values()).filter((g) => g.length > 1)
-  if (!groups.length) return
-  const width = 35
-  const owners = new Map<string, number>()
-  let words = 0
-  const accounts = groups.map((group) => {
-    const book = residentBook(w, group)
-    words += 1 + (width + 1) * group.length + book.words
-    for (const b of group)
-      if (!owners.has(b.ownerId)) owners.set(b.ownerId, owners.size)
-    return book
-  })
-  const atWar = new Set(w.wars.map((v) => relationKey(v.attacker, v.defender)))
-  const header = 1 + owners.size * (5 + owners.size)
-  const data = live.ledger(84, header + words, (row) => {
-    let i = 0
-    row[i++] = owners.size
-    for (const id of owners.keys()) {
-      const f = w.factions[id]
-      row[i++] = f.values.trade
-      row[i++] = f.values.autonomy
-      row[i++] = f.values.military
-      row[i++] = f.values.welfare
-      row[i++] = f.overlordId ? (owners.get(f.overlordId) ?? -1) : -1
-    }
-    for (const a of owners.keys())
-      for (const b of owners.keys()) {
-        const key = relationKey(a, b)
-        row[i++] = atWar.has(key) ? -100 : (w.relations[key] ?? 0)
-      }
-    for (const [index, group] of groups.entries()) {
-      row[i++] = group.length
-      for (const b of group) {
-        const terms = opportunities(b)
-        row[i++] = owners.get(b.ownerId)!
-        row[i++] = Number(b.kind === 'city')
-        row[i++] = b.population
-        row[i++] = usableCapacity(b, w.factions[b.ownerId])
-        row[i++] = b.visitors ?? 0
-        row[i++] = b.labor?.vacancyRate ?? 0
-        row[i++] = b.labor?.unemployment ?? 0
-        row[i++] = b.unrest
-        row[i++] = b.households?.hardship ?? 0
-        row[i++] = b.basicCoverage ?? 1
-        row[i++] = b.demography?.laborPressure ?? 0
-        row[i++] = b.stock.water
-        row[i++] = b.reserves.water
-        row[i++] = foodCover(b)
-        row[i++] = b.stock.energy
-        row[i++] = b.reserves.energy
-        row[i++] = b.damage
-        row[i++] = terms.living
-        row[i++] = terms.wages
-        row[i++] = b.housing?.burden ?? 0
-        row[i++] = b.households?.poverty ?? 0
-        row[i++] = Number(!!b.institutions?.safety)
-        row[i++] = serviceAccess(b, '保育')
-        row[i++] = serviceAccess(b, '介護')
-        row[i++] = Number(!!b.institutions?.autonomy)
-        row[i++] = reserved.get(b.id) ?? 0
-        i += 9
-      }
-      i += group.length
-      accounts[index].write(row, i)
-      i += accounts[index].words
-    }
-  })
-  // Resident updates can run other ledgers. Retain only the ordered moves,
-  // never a scratch view, before recording history and replanning.
-  let i = header
-  const plans = groups.map((group, index) => {
-    const plan: {
-      a: Base
-      b: Base
-      n: number
-      cause: string
-      distress: number
-    }[] = []
-    const start = ++i
-    i += group.length * width
-    for (let j = 0; j < group.length; j++) {
-      const source = data[i++]
-      const k = start + source * width
-      if (data[k + 33] > 0)
-        plan.push({
-          a: group[source],
-          b: group[data[k + 32]],
-          n: data[k + 33],
-          cause: causes[data[k + 34]],
-          distress: data[k + 26],
-        })
-    }
-    accounts[index].read(data, i)
-    i += accounts[index].words
-    return plan
-  })
-  const changed = new Set<Base>()
-  for (const plan of plans)
-    for (const { a, b, n, cause, distress } of plan)
-      relocate(w, a, b, n, cause, distress, changed)
-  resettle(live, w, changed)
 }

@@ -115,6 +115,36 @@ export function livingScore(
   return 100 * f.basic * clamp(realized, 1) * clamp((mean - 0.05) / 0.95, 1)
 }
 
+function localIncome(b: Base) {
+  let pay = 0
+  const l = b.labor
+  // Household earning power is net real pay per participant. Use the
+  // opening benchmark until the first payroll has been settled.
+  if (b.households) pay = b.households.income
+  else if (l && l.force) {
+    const net =
+      (l.payroll - l.incomeTax - (b.insurance?.premiums ?? 0)) /
+      Math.max(1, l.contractedWorkers ?? l.paidWorkers ?? l.employed)
+    pay = purchasingPower(
+      ((1 - l.unemployment) * net) / Math.max(1e-9, l.reference),
+    )
+  } else pay = purchasingPower(1)
+  return pay
+}
+
+// The migration model only reads this one score. Retain the multiplication
+// and division of the population-weighted index, including their rounding.
+export function localLivingScore(b: Base) {
+  const n = b.population
+  if (b.unmanned || b.status === 'abandoned' || !(n > 0)) return 0
+  const score = livingScore(
+    livingFactors(b),
+    b.households?.realized ?? 1,
+    localIncome(b),
+  )
+  return (n * score) / n
+}
+
 // Descriptive index only. Each constituent already affects the economy,
 // so feeding this aggregate into growth or unrest would double count it.
 export function livingStandard(bases: Base[]) {
@@ -136,19 +166,7 @@ export function livingStandard(bases: Base[]) {
     const n = b.population
     if (b.unmanned || b.status === 'abandoned' || !(n > 0)) continue
     residents += n
-    let pay = 0
-    const l = b.labor
-    // Household earning power is net real pay per participant. Use the
-    // opening benchmark until the first payroll has been settled.
-    if (b.households) pay = b.households.income
-    else if (l && l.force) {
-      const net =
-        (l.payroll - l.incomeTax - (b.insurance?.premiums ?? 0)) /
-        Math.max(1, l.contractedWorkers ?? l.paidWorkers ?? l.employed)
-      pay = purchasingPower(
-        ((1 - l.unemployment) * net) / Math.max(1e-9, l.reference),
-      )
-    } else pay = purchasingPower(1)
+    const pay = localIncome(b)
     const f = livingFactors(b)
     const realized = b.households?.realized ?? 1
     score += n * livingScore(f, realized, pay)

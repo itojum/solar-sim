@@ -1,6 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { matchOffices, settleOffices } from './businessOfficeWasm'
 import { remoteRate } from './serviceRoutes'
 import { staffingRatio } from './automation'
 import { settleCash } from './business'
@@ -124,8 +122,6 @@ export function clearOffices(
   supplies: number,
   beforeClosing?: () => void,
 ) {
-  const live = engine?.world
-  const pendingSites: Base[] = []
   const staffed: Base[] = []
   const hosts = new Set<{ b: Base; spare: number }>()
   const clients: Base[] = []
@@ -140,10 +136,6 @@ export function clearOffices(
     o.demand = pending
     const x = b.businesses?.オフィス
     if (x && x.state !== '閉鎖') staffed.push(b)
-    if (live) {
-      pendingSites.push(b)
-      continue
-    }
     if (x && x.state !== '閉鎖' && b.labor && b.stock.energy > 0) {
       const staff = Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity)
       o.capacity =
@@ -157,15 +149,6 @@ export function clearOffices(
     const spare = (o.capacity - o.sales) * bandwidth(b)
     if (spare > 0) hosts.add({ b, spare })
     if (o.demand > o.purchases) clients.push(b)
-  }
-
-  if (live) {
-    matchOffices(live, w, pendingSites)
-    // Client ledgers consume the delivered quantities and can reuse all
-    // the scratch space above. Read each updated cost only after this.
-    beforeClosing?.()
-    settleOffices(live, staffed, supplies, !!beforeClosing)
-    return
   }
   for (const b of clients) {
     const o = b.businessOffice!

@@ -3,12 +3,16 @@ import { newHouseholds, redistributeEmptyGroups, type Household } from './househ
 
 type Account = Pick<Household, 'fundUnits'>
 export function moveFundUnits(src: Account, dst: Account, fraction: number) {
-  if (!src.fundUnits || !(fraction > 0)) return
-  for (const id in src.fundUnits) {
-    const amount = src.fundUnits[id] * Math.min(1, fraction)
+  const held = src.fundUnits
+  if (!held || !(fraction > 0)) return
+  const part = Math.min(1, fraction)
+  let units = dst.fundUnits
+  for (const id in held) {
+    const count = held[id]
+    const amount = count * part
     if (!amount) continue
-    src.fundUnits[id] -= amount
-    const units = (dst.fundUnits ??= {})
+    held[id] = count - amount
+    if (!units) dst.fundUnits = units = {}
     units[id] = (units[id] ?? 0) + amount
   }
 }

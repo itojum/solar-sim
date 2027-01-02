@@ -1,5 +1,3 @@
-import { engine as wasm } from '../wasm/engine'
-import { bodyIndex } from '../wasm/navigation'
 import {
   position,
   velocity,
@@ -17,7 +15,7 @@ import {
   verifyCruise,
   type Cruise,
 } from './lowThrust'
-import { lambert, crossesSun, propagate } from './universal'
+import { lambert, crossesSun, propagate, transferWork } from './universal'
 import { Memo } from './cache'
 
 export {
@@ -119,6 +117,11 @@ export function shuttleRoute(body: string, day: number): Route {
   }
 }
 
+// The search evaluates one trajectory at a time. The arrival velocity
+// never leaves this calculation. Copy the initial velocity into the
+// selected offer before testing the next departure or duration.
+const trajectoryWork = transferWork()
+
 function departure(from: string, to: string, depart: number) {
   const start = endpoint(from, depart)
   // Keep the shared vector private until a route leaves the planner.
@@ -129,14 +132,14 @@ function departure(from: string, to: string, depart: number) {
     const arrive = depart + days
     const end = endpoint(to, arrive)
     const r2 = end.r
-    const solution = lambert(r1, r2, days, local)
+    const solution = lambert(r1, r2, days, local, trajectoryWork)
     if (!solution) return null
     const { v1, v2 } = solution
     if (crossesSun(r1, v1, r2, v2, local, solarExclusionAU)) return null
     const destination = (end.v ??= velocity(to, arrive))
     const cost = dv(v1, origin) + dv(v2, destination)
     if (!Number.isFinite(cost)) return null
-    return { from, to, depart, arrive, r1, v1, dv: cost }
+    return { from, to, depart, arrive, r1, v1: [v1[0], v1[1], v1[2]], dv: cost }
   }
 }
 
@@ -194,7 +197,11 @@ function generation() {
 }
 let recent = generation()
 let previous = generation()
-const plans = new Memo<Route | null>(4096)
+// Repeated same-day quotes share the last result per origin and
+// destination. A lower budget can only remove candidates. If it still
+// covers the winning route, the winner (including the tie-break) is fixed.
+type Quote = { day: number; limit: number; best: Route | null }
+const plans = new Memo<Quote>(4096)
 const charts = new Memo<Grid>(4)
 const windows = new Memo<{ window: LaunchWindow | null; durations: number[] }>(
   4096,
@@ -244,27 +251,24 @@ export function plan(
 ): Route | null {
   if (!(maxDv > 0)) return null
   // The same leg is quoted for several cargoes on the same day.
-  const live = wasm?.world
-  const key = (live ? 'zig/' : '') + from + '/' + to + '/' + day + '/' + maxDv
-  let best = plans.get(key)
-  if (best === undefined && live) {
-    const r = live.run(8, [bodyIndex(from), bodyIndex(to), day, maxDv], 9)
-    best = plans.set(
-      key,
-      r[0] < 0
-        ? null
-        : {
-            from,
-            to,
-            depart: r[0],
-            arrive: r[1],
-            dv: r[2],
-            r1: [r[3], r[4], r[5]],
-            v1: [r[6], r[7], r[8]],
-          },
-    )
+  const key = from + '/' + to
+  const last = plans.get(key)
+  let best: Route | null
+  if (
+    last &&
+    last.day === day &&
+    (maxDv === last.limit ||
+      (maxDv < last.limit && (!last.best || last.best.dv <= maxDv)))
+  ) {
+    best = last.best
+  } else {
+    best = search(from, to, day, maxDv)
+    if (last) {
+      last.day = day
+      last.limit = maxDv
+      last.best = best
+    } else plans.set(key, { day, limit: maxDv, best })
   }
-  if (best === undefined) best = plans.set(key, search(from, to, day, maxDv))
   // A caller may adjust a ship's route without modifying cached offers.
   return best ? { ...best, r1: [...best.r1], v1: [...best.v1] } : null
 }

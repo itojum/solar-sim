@@ -1,16 +1,13 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import type { liveWorld } from '../wasm/live'
-import { purchaseInput, commitPurchase } from './shippingCreditWasm'
 import { workshop } from './ownerStock'
 import { exportLimit } from './exportFunds'
-import { fundImport, hold, legacyInvoice } from './importFunds'
+import { fundImport, hold } from './importFunds'
 import { tariff } from './tariff'
 import { merchantFlow } from './merchantOffice'
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
 import { availableOre, payMine, takeOre, settleStored } from './warehouse'
-import { financePurchase, settlePurchaseLoan, merchantLoan } from './credit'
+import { financePurchase, settlePurchaseLoan } from './credit'
 import { factoryFor, mineProduct } from './factories'
 import { credit, lineDemand, lineKey } from './lines'
 import type { Base, Business, World } from './types'
@@ -149,26 +146,22 @@ function buyOre(
   x: Business | undefined,
   paid: number,
   a?: Agreement,
-  plan?: Float64Array,
 ) {
   const i = c.item
   const lot = from.oreLots?.[i]
   const stocked =
-    plan?.[29] ??
-    (lot?.seller === from.ownerId ? Math.min(c.quantity, lot.quantity) : 0)
+    lot?.seller === from.ownerId ? Math.min(c.quantity, lot.quantity) : 0
   const quantity =
-    plan?.[30] ??
-    (x ? Math.min(c.quantity - stocked, availableOre(from, i)) : 0)
-  const value = plan?.[28] ?? quantity * from.plant!.price[i]
+    x ? Math.min(c.quantity - stocked, availableOre(from, i)) : 0
+  const value = quantity * from.plant!.price[i]
   const prior = a?.deposit ?? 0
   const cash =
-    plan?.[32] ??
     Math.min(Math.max(0, from.merchants ?? 0), Math.max(0, value - paid))
-  const borrowed = plan?.[31] ?? Math.max(0, value - paid - cash)
+  const borrowed = Math.max(0, value - paid - cash)
   const f = w.factions[from.ownerId]
   if (!financePurchase(f, from, borrowed)) return false
   if (prior > value) transfer(from, to, i, value - prior)
-  const applied = plan?.[33] ?? Math.min(prior, value)
+  const applied = Math.min(prior, value)
   if (applied && x)
     x.customerFunds = Math.max(0, (x.customerFunds ?? 0) - applied) || undefined
   if (a) a.deposit = undefined
@@ -277,8 +270,6 @@ export function fundShipment(
     c.quantity > exportLimit(from, c.item, c.unitPrice)
   )
     return false
-  if (engine?.world)
-    return reserveShipment(engine.world, w, from, to, c, a, backhaul, arrival)
   const bill =
     c.quantity * c.unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, c.item))
   const prior = a?.deposit ?? 0
@@ -311,124 +302,4 @@ export function repayMerchants(b: Base, x: Business, cash: Business) {
   cash.reserves -= paid
   x.merchantDue = x.merchantDue - paid || undefined
   b.merchants = (b.merchants ?? 0) + paid
-}
-
-function reserveShipment(
-  live: ReturnType<typeof liveWorld>,
-  w: World,
-  from: Base,
-  to: Base,
-  c: Contract,
-  a: Agreement | undefined,
-  backhaul: boolean,
-  arrival: number,
-) {
-  const f = w.factions[to.ownerId],
-    old = f.bank && merchantLoan(f.bank, to.id)
-  const inputs = purchaseInput(
-    f,
-    to,
-    old,
-    0,
-    0,
-    arrival,
-    w.day,
-    legacyInvoice(w, to),
-    w.external?.debts[to.id],
-  )
-  const k = inputs.length,
-    item = c.item,
-    x = producer(from, item)
-  const active = x && !x.newHire && x.state !== '閉鎖'
-  const ore = !!from.enterpriseStock && mineProduct(item)
-  const stock = from.oreLots?.[item]
-  const prior = a?.payment && !a.reprice ? a.payment : undefined
-  let mode = 0
-  if (!c.resale) {
-    if (!active) mode = stock ? 4 : 0
-    else if (backhaul || !lineDemand(to, item)) mode = ore ? 4 : 0
-    else if (ore) mode = 3
-    else
-      mode =
-        a?.segregated || workshop(from, item)?.lots.some((l) => l.owner) ? 2 : 1
-  }
-  inputs.push(
-    c.quantity,
-    c.unitPrice,
-    tariff(w, from.ownerId, to.ownerId, item),
-    a?.deposit ?? 0,
-    c.prepaid ?? 0,
-    mode,
-    +!!prior,
-    prior?.seller ?? 0,
-    prior?.buyer ?? 0,
-    prior?.deposit ?? 0,
-    prior?.loading ?? 0,
-    prior?.acceptance ?? 0,
-    a?.ordered ?? 0,
-    a?.inTransit ?? 0,
-    a?.delivered ?? 0,
-    +!!(x?.badDebt || x?.merchantDue || x?.delinquent),
-    branchFacts.losses(x) ?? 0,
-    branchFacts.earningsTrend(x) ?? 0,
-    +!!f.bank,
-    f.budget?.reserves ?? 0,
-    f.accounts?.gdp ?? 0,
-    f.tradeProfit ?? 0,
-    stock?.seller === from.ownerId ? stock.quantity : 0,
-    mode >= 3 && active ? availableOre(from, item) : 0,
-    from.plant?.price[item] ?? 0,
-    from.merchants ?? 0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-  )
-  const result = live.ledger(225, inputs.length, (d) => d.set(inputs))
-  if (!result[37]) return false
-  // The seller may borrow at the same bank or redeem an older warehouse
-  // loan. Preserve the buyer's plan before the next ledger reuses memory.
-  const s = result.slice(k)
-  const paid = s[26]
-  const confirmed = commitPurchase(
-    f,
-    to,
-    old,
-    result,
-    () => {
-      if (!mode) return true
-      if (mode >= 3) {
-        if (!buyOre(w, from, to, c, active ? x : undefined, paid, a, s))
-          return false
-        if (mode === 4) return true
-      } else {
-        if (mode === 2) {
-          if (a?.deposit) cancelDeposit(w, a)
-          c.segregated = true
-        } else transfer(from, to, item, s[27])
-        if (a) a.deposit = undefined
-      }
-      c.payment = prior ?? {
-        seller: s[7],
-        buyer: s[8],
-        deposit: s[9],
-        loading: s[10],
-        acceptance: s[11],
-      }
-      if (mode < 3) c.prepaid = paid
-      return true
-    },
-    true,
-  )
-  if (!confirmed) return false
-  if (a?.deposit) cancelDeposit(w, a)
-  c.escrow = s[34]
-  to.merchants = s[35]
-  return true
 }

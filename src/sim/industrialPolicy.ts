@@ -1,13 +1,5 @@
 import * as branchFacts from './branchFacts'
 import { regionalBooks } from './regionalBooks'
-import { factoryBuild } from './factoryBuild'
-import { engine } from '../wasm/engine'
-import {
-  candidate,
-  factoryReview,
-  investDistrict,
-  projectOrder,
-} from './industrialPolicyWasm'
 import { invalidateWorkplaces, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
@@ -43,6 +35,7 @@ import {
 import {
   factoryItems,
   factorySlots,
+  factoryLayout,
   factoryFor,
   firstFactory,
   firstPlant,
@@ -127,14 +120,13 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     choice = ''
   // Mines use no plots. All later candidates need a free plot, and the
   // winner is added only after this pass, so the land test is shared.
-  const live = engine?.world
-  const rows = live && [Number(b.id.slice(1)), Number(!!b.recovery), -1]
+  const plants = factoryLayout(b)
   const limit =
-    landUsed(b, planned) < factorySlots(b, f) ? products.length : firstFactory
+    landUsed(b, planned, plants.lots) < factorySlots(b, f) ? products.length : firstFactory
   for (let i = firstPlant; i < limit; i++) {
     const name = factoryFor(i)!
     if (
-      b.factories!.includes(name) ||
+      plants.installed[i] ||
       planned.some((project) => project.name === name) ||
       siteRestriction(b, f, i) ||
       (repairs && !standing(b.businesses?.[name], day))
@@ -145,10 +137,6 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     for (const [j] of recipe)
       if (j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0) ready++
     const inputs = ready / recipe.length
-    if (rows) {
-      candidate(rows, b, f, day, i, recipe, inputs)
-      continue
-    }
     const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
     const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
     const closed = b.businesses?.[name]?.closedDay
@@ -207,10 +195,6 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
       choice = name
     }
   }
-  if (live && rows && rows.length > 3) {
-    const selected = live.ledger(146, rows.length, (data) => data.set(rows))[2]
-    choice = factoryFor(selected) ?? ''
-  }
   if (!choice) return
   const project: FactoryProject = design(b, choice)
   // Refitting an empty building takes a quarter of the time of a new one.
@@ -243,7 +227,6 @@ function earnings(b: Base, f: Faction, project: FactoryProject) {
 // here, within the ten years for which they lend. Other plants depend on
 // shareholders and public works.
 function bankable(b: Base, f: Faction, project: FactoryProject) {
-  if (engine?.world) return projectOrder(engine.world, b, f, [project]).bankable
   return (
     120 * earnings(b, f, project) >=
     siteUnits(project) * b.plant!.price[material]
@@ -328,8 +311,6 @@ function projectQueue(b: Base, f: Faction, projects: FactoryProject[]) {
 export function buildFactory(w: World, b: Base, f: Faction) {
   const projects = b.factoryProjects
   if (!projects?.length || !b.plant) return
-  // The site that earns most on the material it still needs outbids the others.
-  if (engine?.world) return factoryBuild(engine.world, w, b, f, projects)
   const queue = projectQueue(b, f, projects)
   for (const project of queue) {
     if (factoryDelay(b, f, project)) continue
@@ -375,39 +356,25 @@ export function reviewFactories(
     names = b.factories!
   if (pending && !regionalBills) openOfficeBook(b)
   const bills = regionalBills ?? materialBills(b)
-  const reports = engine?.world && factoryReview(engine.world, b, f, names)
   const plans = firmDecisions(b)
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const branches = firmBranches(b, name)
-    const report = reports?.[k]
     const shop = b.businesses?.[name]
     const id = plans?.ids[name] ?? -1
     const rate = id >= 0 ? plans!.columns.rate[id] : (shop?.rate ?? 1)
     const items = factoryItems(name)
-    const sales = sellOutput(b, name, items, branches, !report)
+    const sales = sellOutput(b, name, items, branches, true)
     const scale = sales.scale
-    const lines = report ? 0 : plantLines(b, shop)
+    const lines = plantLines(b, shop)
     let fixed = 0,
       materials = 0,
       batch = 0,
       wanted = false,
       opportunity = false,
       critical = false
-    if (report) {
-      fixed = report.fixed
-      materials = report.materials
-      batch = report.batch
-      wanted = report.wanted
-      critical = report.critical
-      // Refresh idle costs after liquidating this plant's inventory.
-      if (!rate && report.allowed) {
-        const cost = updateProductionCost(b, f, items[0])
-        opportunity = report.opportunity && p.price[items[0]] > cost * 1.1
-      }
-    } else
-      for (const i of items) {
+    for (const i of items) {
         const row = branches?.length
           ? regionalBooks?.factory(branches[0].shop, i, scale, normal[i], products[i].price, lines)
           : undefined
@@ -470,7 +437,7 @@ export function reviewFactories(
       advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
-    const overhead = report?.overhead ?? fixed * (0.3 + 0.7 * rate)
+    const overhead = fixed * (0.3 + 0.7 * rate)
     const booked = sales.cost + overhead
     const product = items[0]
     const manufacturing =
@@ -528,17 +495,9 @@ export function reviewFactories(
   pending.push(() => reinvest(w, b, f))
   return resold ? materialBills(b) : bills
 }
-export function reinvestRegion(w: World, sites: Base[], f: Faction) {
-  if ((w.day - START_DAY) % 90 !== 0) return
-  if (engine?.world) {
-    for (const { b, idle } of investDistrict(engine.world, sites))
-      convertPlant(w, b, f, idle)
-  } else for (const b of sites) reinvestSite(w, b, f)
-}
 
 export function reinvest(w: World, b: Base, f: Faction) {
   if ((w.day - START_DAY) % 90 !== 0) return
-  if (engine?.world) return reinvestRegion(w, [b], f)
   reinvestSite(w, b, f)
 }
 
