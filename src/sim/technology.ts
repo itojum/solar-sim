@@ -1,3 +1,4 @@
+import { sharedRight } from './unionLedger'
 import { layOutKnowledge } from './shapes'
 import { axes, type Axis } from '../data/values'
 import type { Base, Faction, Tech, Values, World } from './types'
@@ -284,6 +285,7 @@ export function knowledgeLink(
   const treaty = w.treaties?.[key]?.level ?? 0
   if (track === '軍事')
     return trust >= 72 && treaty >= 2 ? '共同防衛研究' : undefined
+  if (sharedRight(w, key, 'labs')) return '共同研究協定'
   if (trust >= 50 && treaty > 0) return '共同研究協定'
   if ((f.bilateral?.[id] ?? 0) > 1e-6) return '通商'
 }

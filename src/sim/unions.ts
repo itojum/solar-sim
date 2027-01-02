@@ -148,7 +148,7 @@ export function applicableClauses(
   })
 }
 
-const powers: Partial<Record<ClauseName, string>> = {
+export const powers: Partial<Record<ClauseName, string>> = {
   共通対外税率: '対外通商',
   通商代表委任: '対外通商',
   統合司令部: '指揮権',
@@ -223,6 +223,8 @@ export function assessAdmission(
   const reasons: string[] = []
   if (union.level === 6 || voters.length < 2) reasons.push('加盟受付終了')
   if (voters.includes(request.country)) reasons.push('加盟済み')
+  if (union.clauses.some(c=>c.counter && active(c,day) && c.required && c.targets?.includes(request.country)))
+    reasons.push('自国が対抗条項の対象')
   if (
     union.homeRequirement &&
     !request.homelands.includes(union.homeRequirement)

@@ -61,3 +61,24 @@ it('外交資料では二国間の貿易協定も国家連合の条項として�
   expect(html).toContain('品目別関税軽減')
   expect(html).toContain('批准済み')
 })
+
+it('批准されても制裁で優遇を失った相手を条項別に表示する', () => {
+  const ids = new Map(earthCountries.map((c) => [c.id, 'f-' + c.id]))
+  const ledger = {
+    unions: createEarthUnions(ids, 0).filter((u) => u.id === 'EU'),
+    protected: {},
+  }
+  const view = (day: number) =>
+    renderToStaticMarkup(
+      <OpeningUnions
+        country="de"
+        id="f-de"
+        day={day}
+        ledger={ledger}
+        suspended={{ 'f-de|f-fr': 30 }}
+      />,
+    )
+  expect(view(0)).toContain('制裁による優遇停止　f-fr')
+  expect(view(30)).not.toContain('制裁による優遇停止')
+  expect(view(30)).toContain('対外通商を委譲')
+})

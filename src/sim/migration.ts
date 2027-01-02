@@ -1,3 +1,4 @@
+import { sharedRight } from './unionLedger'
 import { hostileOn } from './warOrders'
 import { migrationFriction } from './belonging'
 import { syncCultures } from './cultureLedger'
@@ -155,6 +156,7 @@ export function crossBorder(
     hostileOn(w, a, b, from.bodyId) || hostileOn(w, a, b, to.bodyId)
   )
     return 0
+  if (sharedRight(w, relationKey(a,b), 'movement')) return 1
   const host = w.factions[b]
   if (host.overlordId === a || w.factions[a].overlordId === b) return 0.9
   return clamp(
