@@ -320,7 +320,7 @@ onmessage = (e: MessageEvent<Request>) => {
   switch (m.type) {
     case 'start':
       loading++
-      begin(m.seed, m.save, m.scenario ?? m.randomNations)
+      begin(m.seed, m.save, m.randomNations)
       break
     case 'load': {
       const turn = ++loading

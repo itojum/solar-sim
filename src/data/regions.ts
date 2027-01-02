@@ -14,8 +14,6 @@ export type City = {
 }
 type Region = {
   color: string
-  // Scenario assumptions for installed equipment, not national research.
-  tools: [manufacturing: ToolLevel, offices: ToolLevel, farm: ToolLevel]
   millions: number
   // Installed second-generation designs and studies in another field.
   opening: [installed: Tech[], field: Tech, studies: number]
@@ -40,7 +38,6 @@ export const regions = {
   北アメリカ: {
     color: '#54d9ff',
     millions: 740,
-    tools: [5, 5, 5],
     opening: [['navigation', 'medicine', 'weapons'], 'propulsion', 4],
     cities: [
       {
@@ -96,7 +93,6 @@ export const regions = {
   南アメリカ: {
     color: '#56e8b3',
     millions: 530,
-    tools: [3, 3, 3],
     opening: [['terraform'], 'mining', 1],
     cities: [
       {
@@ -146,7 +142,6 @@ export const regions = {
   ヨーロッパ: {
     color: '#b194ff',
     millions: 740,
-    tools: [4, 5, 5],
     opening: [['energy', 'life'], 'navigation', 3],
     cities: [
       {
@@ -202,7 +197,6 @@ export const regions = {
   中東: {
     color: '#ffbd57',
     millions: 490,
-    tools: [3, 3, 2],
     opening: [['life'], 'energy', 2],
     cities: [
       {
@@ -213,7 +207,6 @@ export const regions = {
       },
       {
         name: 'ドバイ',
-        officeTools: 4,
         coordinates: [25.2, 55.3],
         specialty: 'water',
         focus: 'ガラス',
@@ -243,7 +236,6 @@ export const regions = {
   アフリカ: {
     color: '#ff8e5a',
     millions: 1820,
-    tools: [0, 0, 0],
     opening: [['mining'], 'life', 1],
     cities: [
       {
@@ -305,7 +297,6 @@ export const regions = {
   インド: {
     color: '#ffe16e',
     millions: 1770,
-    tools: [1, 0, 1],
     opening: [['medicine'], 'propulsion', 2],
     cities: [
       {
@@ -357,7 +348,6 @@ export const regions = {
   ロシア: {
     color: '#6b93ff',
     millions: 180,
-    tools: [3, 4, 3],
     opening: [['mining', 'navigation'], 'propulsion', 3],
     cities: [
       {
@@ -401,26 +391,22 @@ export const regions = {
   中国: {
     color: '#ff767e',
     millions: 1145,
-    tools: [4, 3, 2],
     opening: [['shipbuilding', 'navigation', 'terraform'], 'energy', 3],
     cities: [
       {
         name: '北京',
-        officeTools: 4,
         coordinates: [39.9, 116.4],
         specialty: 'metal',
         focus: '鋼材',
       },
       {
         name: '上海',
-        officeTools: 4,
         coordinates: [31.2, 121.5],
         specialty: 'energy',
         focus: '電子部品',
       },
       {
         name: '深圳',
-        officeTools: 4,
         coordinates: [22.5, 114.1],
         specialty: 'energy',
         focus: '半導体',
@@ -450,7 +436,6 @@ export const regions = {
   日本: {
     color: '#e996e4',
     millions: 725,
-    tools: [3, 5, 4],
     opening: [['automation', 'life', 'energy'], 'shipbuilding', 5],
     cities: [
       {
@@ -480,21 +465,18 @@ export const regions = {
       {
         name: 'ジャカルタ',
         coordinates: [-6.21, 106.85],
-        officeTools: 3,
         specialty: 'fuel',
         focus: '加工食品',
       },
       {
         name: 'バンコク',
         coordinates: [13.76, 100.5],
-        officeTools: 4,
         specialty: 'food',
         focus: '化学薬品',
       },
       {
         name: 'マニラ',
         coordinates: [14.6, 120.98],
-        officeTools: 3,
         specialty: 'water',
         focus: '電子部品',
       },
@@ -518,7 +500,6 @@ export const regions = {
   オセアニア: {
     color: '#58dbc9',
     millions: 60,
-    tools: [4, 5, 5],
     opening: [['mining', 'terraform'], 'navigation', 2],
     cities: [
       {
@@ -557,20 +538,4 @@ export const regions = {
 export type RegionId = keyof typeof regions
 export function regionOf(f: { region?: RegionId }): Region | undefined {
   return f.region ? regions[f.region] : undefined
-}
-
-// Initial nominal asking prices relative to the common catalogue. Calibrated
-// jointly with installed tools, not estimates of observed exchange rates.
-// Market clearing and contract renewals determine subsequent local prices.
-export const openingQuotes: Record<RegionId, number> = {
-  北アメリカ: 1.25,
-  南アメリカ: 0.95,
-  ヨーロッパ: 1.03,
-  中東: 1.22,
-  アフリカ: 0.54,
-  インド: 0.5,
-  ロシア: 1,
-  中国: 0.9,
-  日本: 1.04,
-  オセアニア: 1.28,
 }

@@ -1,9 +1,10 @@
 import { syncCultures } from './cultureLedger'
 import { shipIds } from './shipIds'
-import { redistributeEmptyGroups } from './households'
+import { redistributeEmptyGroups, usage } from './households'
 import { directMigration } from './movementHistory'
 import { moveFundUnits } from './baggage'
-import { foodCover } from './spoilage'
+import { foodCover, pantry } from './spoilage'
+import { resources as goods } from '../data/economy.json'
 import { consumerIndex } from './cpi'
 import { serviceAccess } from './services'
 import { clamp, record, relationKey, START_DAY } from './core'
@@ -60,12 +61,26 @@ function flight(b: Base, supply: number) {
     : 0
 }
 
+// Keep a crisis reserve after one closing of local dispatch and upkeep.
+function provisionedBeds(b: Base, room: number) {
+  if (b.kind !== 'city' || !room) return room
+  let beds = room
+  for (const r of ['water', 'energy', 'food'] as const) {
+    const stock = b.stock[r] + (r === 'food' ? pantry(b) : 0)
+    const available = stock + 30 * b.balance[r] - (b.maintenance?.[r] ?? 0)
+      - 0.045 * b.reserves[r]
+    const i = r === 'water' ? 0 : r === 'energy' ? 2 : 3
+    const perPerson = (30 * goods[r].demand * usage(b, i)) / 1000
+    if (available <= 0) return 0
+    if (perPerson > 0) beds = Math.min(beds, Math.floor(available / perPerson))
+  }
+  return beds
+}
+
 function profile(w: World, b: Base) {
   const housing = usableCapacity(b, w.factions[b.ownerId])
-  const space = Math.max(
-    0,
-    Math.floor(housing - b.population - (b.visitors ?? 0)),
-  )
+  const room = Math.max(0, Math.floor(housing - b.population - (b.visitors ?? 0)))
+  const space = provisionedBeds(b, room)
   const vacancy = b.labor?.vacancyRate ?? 0
   const unemp = b.labor?.unemployment ?? 0
   const distress = clamp(
@@ -106,7 +121,7 @@ function profile(w: World, b: Base) {
   return {
     b,
     terms,
-    score: appeal(b, space / Math.max(1, housing), terms) + 10 * invitation,
+    score: appeal(b, room / Math.max(1, housing), terms) + 10 * invitation,
     beds,
     shelter,
     crisis: flight(b, supply),

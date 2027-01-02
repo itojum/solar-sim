@@ -17,7 +17,8 @@ function profile() {
 }
 
 it('renders each country report for the requested country without changing the world', () => {
-  const props = profile()
+  // Brazil starts with the first propulsion design.
+  const props = { ...profile(), id: 'f3' }
   const w = props.save.world
   const f = w.factions[props.id]
   f.project = 'propulsion'

@@ -34,7 +34,10 @@ it('shares terrestrial land across regions without creating new terrain with eac
     0,
   )
   expect(earth).toBeLessThanOrEqual(104_000_000 * 161)
-  expect(earth).toBeGreaterThan(16e9)
+  // Room for about twice the opening population.
+  expect(earth).toBeGreaterThan(
+    2 * cities.reduce((sum, b) => sum + b.population, 0),
+  )
   const b = cities[0],
     f = w.factions[b.ownerId]
   const initialShare = cityShare(b)

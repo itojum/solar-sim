@@ -1,6 +1,6 @@
 import { initializeAges } from './mortality'
 import { it, expect } from 'vitest'
-import { createWorld, step } from './index'
+import { coldWorld, createWorld, step } from './index'
 import {
   census,
   demographicMonth,
@@ -67,7 +67,7 @@ it('records migration separately from births and deaths and survives save/resume
 
 it('varies regional age profiles while conserving global cohorts and participation', () => {
   for (const seed of [0, 77, 2026]) {
-    const cities = Object.values(createWorld(seed).bases).filter(
+    const cities = Object.values(coldWorld(seed).bases).filter(
       (b) => b.kind === 'city',
     )
     const ages = cities.map((b) => census(b).elder)
