@@ -91,13 +91,13 @@ it('skips duty checks when free shipment cannot clear the resale margin', () => 
   // The destination bids more than the source asks, but a trader needs
   // the loss allowance and storage as well, even at zero duty.
   c.plant.price[item] = 6
-  const lookup = vi.spyOn(duties, 'tariff')
+  const lookup = vi.spyOn(duties, 'routeTariff')
   try {
     expect(planResale(w, ports, new Map()).get(b)?.get(item)).toBeUndefined()
-    expect(lookup).not.toHaveBeenCalledWith(w, b.ownerId, c.ownerId, item)
+    expect(lookup).not.toHaveBeenCalledWith(w, b, c, item)
     c.plant.price[item] = 1000
     expect(planResale(w, ports, new Map()).get(b)?.get(item)).toBeDefined()
-    expect(lookup).toHaveBeenCalledWith(w, b.ownerId, c.ownerId, item)
+    expect(lookup).toHaveBeenCalledWith(w, b, c, item)
   } finally {
     lookup.mockRestore()
   }
