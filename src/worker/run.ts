@@ -31,7 +31,7 @@ import {
 } from '../sim/migrate'
 import { layOutWorld } from '../sim/shapes'
 import { createWorld, step, intervene } from '../sim'
-import type { World } from '../sim/types'
+import type { OpeningMode, World } from '../sim/types'
 import { grid, solarExclusionAU } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
 import { listSlots, readSlot, writeSave } from './store'
@@ -275,8 +275,8 @@ function change(s: number) {
   frame()
   if (speed) tick()
 }
-function prepare(seed: number, save?: Save, randomNations = false) {
-  const w = save ? save.world : createWorld(seed, randomNations)
+function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
+  const w = save ? save.world : createWorld(seed, mode)
   if (save) {
     if (
       ![1, 2, 3].includes(save.version) ||
@@ -336,9 +336,9 @@ function prepare(seed: number, save?: Save, randomNations = false) {
   }
   return { w, closings, series }
 }
-function begin(seed: number, save?: Save, randomNations = false) {
+function begin(seed: number, save?: Save, mode: OpeningMode = false) {
   // 補完が失敗しても現在の世界と進行タイマーを保持する。
-  const next = prepare(seed, save, randomNations)
+  const next = prepare(seed, save, mode)
   frame(next.w, save?.fraction ?? 0, next.series)
   clearTimeout(timer)
   speed = 0
@@ -360,7 +360,7 @@ onmessage = (e: MessageEvent<Request>) => {
   switch (m.type) {
     case 'start':
       loading++
-      begin(m.seed, m.save, m.randomNations)
+      begin(m.seed, m.save, m.scenario ?? m.randomNations)
       break
     case 'load': {
       const turn = ++loading

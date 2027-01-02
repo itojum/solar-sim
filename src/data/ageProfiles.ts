@@ -28,11 +28,16 @@ const correction = [31, 29, 12].map(
       total,
 )
 
-export function openingAges(region: RegionId, capital: boolean) {
+export function openingAges(
+  region: RegionId,
+  capital: boolean,
+  capitalShare?: number,
+) {
   const profile = profiles[region]
   const young = (profile[0] + correction[0]) / 100
   // Offset the capital's two-point premium across all other residents.
-  const share = populationShares[regions[region].cities.length][0]
+  const share =
+    capitalShare ?? populationShares[regions[region].cities.length][0]
   const shift = capital ? 2 : (-2 * share) / (100 - share)
   const adult = (profile[1] + correction[1] + shift) / 100
   const elder = (profile[2] + correction[2]) / 100

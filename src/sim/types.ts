@@ -8,6 +8,8 @@ import type { Contract } from './commerce'
 import type { Market, TradeQuote } from './market'
 import type { Route } from '../orbit'
 import data from '../data/economy.json'
+// Keep the existing boolean API (false = regions, true = random nations).
+export type OpeningMode = boolean | 'countries'
 export type Id = string
 export type Resource = keyof typeof data.resources
 export type Goods = Record<Resource, number>
@@ -24,6 +26,7 @@ export type Tech =
   | 'navigation'
 export type Values = Record<import('../data/values').Axis, number>
 export type Faction = {
+  countryId?: string
   cycle?: import('./cycle').Cycle
   region?: import('../data/regions').RegionId
   bank?: import('./credit').Bank
@@ -220,6 +223,7 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  cityId?: string
   economyTier?: import('./smallEconomy').EconomyTier
   orbitalLink?: import('./orbitalService').OrbitalLink
   operationBatch?: import('./operationBatch').OperationBatch
@@ -573,6 +577,7 @@ export type World = {
   companies?: Record<string, import('./companies').Company>
   nextCompany?: number
   companyDay?: number
+  scenario?: 'countries'
   randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
   cpiBase?: number

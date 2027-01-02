@@ -28,6 +28,8 @@ import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
 import { closeDemography } from './demography'
+import { countryEquipment } from '../data/countryEquipment'
+import { earthCountries } from '../data/earthCountries'
 import names from '../data/civilizations.json'
 import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
@@ -53,7 +55,7 @@ import { commerce } from './commerce'
 import { openProductionMonth, updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
-import type { Base, World } from './types'
+import type { Base, OpeningMode, World } from './types'
 import {
   openingQuotes,
   populationShares,
@@ -87,28 +89,35 @@ export {
 } from './core'
 
 import { dailyBatch } from '../wasm/utilities'
-export function createWorld(seed: number, randomNations = false) {
-  return initialize(seed, false, randomNations)
+export function createWorld(seed: number, mode: OpeningMode = false) {
+  return initialize(seed, false, mode)
 }
 // Cold fixtures exercise first hiring, construction and settlement in isolation.
 export function coldWorld(seed: number) {
   return initialize(seed, true)
 }
-function initialize(seed: number, cold: boolean, randomNations = false): World {
+function initialize(
+  seed: number,
+  cold: boolean,
+  mode: OpeningMode = false,
+): World {
   // Build both worlds from the same seed. Rehearsal needs an independent
   // RNG and ledgers with the same field and array layouts as regular play.
-  const w = openingWorld(seed, cold, randomNations)
-  const rehearsal = openingWorld(seed, cold, randomNations)
+  const w = openingWorld(seed, cold, mode)
+  const rehearsal = openingWorld(seed, cold, mode)
   calibrateOpening(w, rehearsal, cold ? step : undefined)
   for (const b of Object.values(w.bases)) closeOccupations(b)
   closeIncomeAccounts(w)
   return w
 }
-function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
+function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
+  const useCountries = mode === 'countries'
+  const randomNations = mode === true
   const w: World = {
     day: START_DAY,
     seed,
     researchSteps: stepsPerTier,
+    ...(useCountries && { scenario: 'countries' as const }),
     randomNations,
     rngState: seed >>> 0,
     factions: {},
@@ -141,13 +150,28 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
     pool.splice(pool.indexOf(item), 1)
     return item
   }
-  const countries = ids.map((region, i) => {
-    const name = randomNations ? draw(roots) + pick(w, names.suffixes) : region
+  const templates = useCountries ? earthCountries.map((c) => c.region) : ids
+  const countries = templates.map((region, i) => {
+    const country = useCountries ? earthCountries[i] : undefined
+    const name = randomNations
+      ? draw(roots) + pick(w, names.suffixes)
+      : (country?.name ?? region)
     const [installed, field, studies] =
       regions[randomNations ? draw(openings) : region].opening
-    const f = newFaction(w, name, 'b' + i, regions[region].color)
+    const f = newFaction(
+      w,
+      name,
+      'b' + i,
+      country?.color ?? regions[region].color,
+    )
+    if (country) f.countryId = country.id
     f.region = region
-    if (!randomNations && !cold) f.priceTerms = { index: openingQuotes[region] }
+    if (!randomNations && !cold)
+      f.priceTerms = {
+        index: country
+          ? countryEquipment[country.id].index
+          : openingQuotes[region],
+      }
     for (const design of installed) f.tech[design] = 2
     initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
@@ -163,11 +187,34 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
     const region = regions[f.region!]
     const b = found(w, f, 'city', 'earth', city, population)
     if (!randomNations && !cold) {
-      const [machines, offices, farm] = region.tools
+      const [machines, offices, farm] = f.countryId
+        ? countryEquipment[f.countryId].tools
+        : region.tools
       installOpeningTools(b, f, [machines, city.officeTools ?? offices, farm])
     }
+    return b
   }
-  if (wasm?.world) {
+  if (useCountries) {
+    const order = countries.map((_, i) => i)
+    for (let slot = 0; slot < 3; slot++) {
+      for (const i of slot === 1 ? [...order].reverse() : order) {
+        const country = earthCountries[i]
+        const city = country.cities[slot]
+        if (!city) continue
+        const crew = country.id === 'us' && slot === 0 ? 12 : 0
+        const b = settleCity(
+          countries[i],
+          {
+            ...city,
+            shipyard: slot < 2,
+            capitalShare: country.cities[0].share,
+          },
+          city.population - crew,
+        )
+        b.cityId = city.id
+      }
+    }
+  } else if (wasm?.world) {
     for (const { nation, city, population } of wasm.world.founders) {
       const f = countries[nation]
       settleCity(f, regions[f.region!].cities[city], population)
@@ -190,7 +237,7 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
   }
   const station = found(
     w,
-    w.factions.f0,
+    useCountries ? countries.find((f) => f.countryId === 'us')! : w.factions.f0,
     'station',
     'earth',
     'アーク軌道ステーション',
@@ -199,7 +246,9 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
   record(
     w,
     'start',
-    '地球上に' + countries.length + 'の地域国家が共存。総人口は82億人',
+    useCountries
+      ? '地球上に25か国、58都市。軌道上の12人を含む総人口は5,494,959,736人'
+      : '地球上に' + countries.length + 'の地域国家が共存。総人口は82億人',
     Object.keys(w.factions),
     'earth',
   )
@@ -207,7 +256,7 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
     w,
     'development',
     station.name + 'に12人が着任',
-    ['f0', station.id],
+    [station.ownerId, station.id],
     'earth',
   )
   record(w, 'start', '各勢力が太陽系の開拓に向けて研究を開始', [], 'earth')

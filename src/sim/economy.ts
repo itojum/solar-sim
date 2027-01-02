@@ -115,15 +115,19 @@ export function outline(
   } else if (unmanned && asteroids[bodyId]) b.deposit = deposit(w.seed, bodyId)
   initStability(w, b)
   if (city && kind === 'city' && owner.region)
-    Object.assign(census(b), openingAges(owner.region, id === owner.capitalId))
+    Object.assign(
+      census(b),
+      openingAges(owner.region, id === owner.capitalId, city.capitalShare),
+    )
   // Keep the two founding shipyards per country. Other cities can build later.
   if (
     kind === 'city' &&
-    (!city ||
-      !owner.region ||
-      regions[owner.region].cities
-        .slice(0, 2)
-        .some((c) => c.name === city.name))
+    (city?.shipyard ??
+      (!city ||
+        !owner.region ||
+        regions[owner.region].cities
+          .slice(0, 2)
+          .some((c) => c.name === city.name)))
   )
     b.facilities.push({ type: '造船所', level: 1 })
   const openingCapacity = Array<number>(resources.length).fill(0)
@@ -157,6 +161,7 @@ export function found(...site: Parameters<typeof outline>) {
   }
   return b
 }
+
 export function populationConditions(b: Base, f: Faction) {
   const city = b.kind === 'city',
     station = b.kind === 'station'

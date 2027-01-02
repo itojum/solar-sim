@@ -23,6 +23,7 @@ type Full<T> = { [K in keyof Required<T>]: T[K] }
 export function layOutFaction(x: Faction): Faction {
   const full: Full<Faction> = {
     cycle: x.cycle,
+    countryId: x.countryId,
     region: x.region,
     bank: x.bank,
     insurance: x.insurance,
@@ -245,6 +246,7 @@ export function layOutBase(x: Base): Base {
     escapeSeats: x.escapeSeats,
     localLimits: x.localLimits,
     earthShare: x.earthShare,
+    cityId: x.cityId,
     cityFocus: x.cityFocus,
     parked: x.parked,
     plant: x.plant,

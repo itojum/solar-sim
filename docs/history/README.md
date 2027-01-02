@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 
+- [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
 - [レコードの内部レイアウトを揃えて決算を軽減](record-layouts.md)
 - [観察レンズと詳細・統計の整理](observation-lenses.md)
 - [年次の企業投資の候補探索を計測](investment-time.md)

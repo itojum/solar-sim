@@ -1,3 +1,4 @@
+import { earthCountries } from '../data/earthCountries'
 import { dailyBatch } from '../wasm/utilities'
 import { engine } from '../wasm/engine'
 import type { Service } from './services'
@@ -13,11 +14,16 @@ import { openProductionMonth } from './market'
 import { captureInputs } from './quality'
 import { START_DAY, resources } from './core'
 import type { Accounts } from './accounts'
-import type { World } from './types'
+import type { OpeningMode, World } from './types'
 
 // IMF WEO, NGDPD / WEOWORLD, 2026, expressed here in whole US dollars.
 // This fixed conversion is for presentation. Budgets and ledgers stay in Cr.
 export const EARTH_GDP_2026_USD = 128_003_776_000_000
+
+export const COUNTRIES_GDP_2026_USD = earthCountries.reduce(
+  (sum, country) => sum + country.gdpMillion * 1_000_000,
+  0,
+)
 
 function estimate(source: Accounts): Accounts {
   return {
@@ -269,17 +275,22 @@ export function calibrateOpening(
   // Use the same price basis for the backcast and the subsequent periods.
   sim.basePrices = sim.basePrices!.map((v) => v * adjust)
   sim.serviceBasePrices = sim.serviceBasePrices!.map((v) => v * adjust)
-  w.usdPerCr = EARTH_GDP_2026_USD / earth
+  w.usdPerCr =
+    (w.scenario === 'countries' ? COUNTRIES_GDP_2026_USD : EARTH_GDP_2026_USD) /
+    earth
   openingAccounts(w, sim)
   setConsumerBase(w)
   postCpi(w)
 }
 // A saved world may be centuries old or affected by player actions. Rebuild
 // the opening benchmark from its original seed, never from today's production.
-export function restoreCalibration(w: World, create: (seed: number) => World) {
+export function restoreCalibration(
+  w: World,
+  create: (seed: number, mode?: OpeningMode) => World,
+) {
   const calibrated = w.usdPerCr && w.usdPerCr > 0 && Number.isFinite(w.usdPerCr)
   if (calibrated && w.cpiBase && w.serviceBasePrices) return
-  const opening = create(w.seed)
+  const opening = create(w.seed, w.scenario ?? w.randomNations)
   w.serviceBasePrices ??= opening.serviceBasePrices
   if (!w.cpiBase) setConsumerBase(w, opening.cpiBase)
   if (calibrated) return
