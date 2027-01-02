@@ -55,7 +55,9 @@ it('combines consumer prices by closing residents and keeps unmanned production 
 it('updates future quotes independently without clamping realised inflation', () => {
   const w = createWorld(2026)
   const f = w.factions.f0
-  const prior = f.priceTerms!.index
+  // 指数は2へ戻る。上がる動きを確かめるため、国の初期値によらず2未満から始める。
+  f.priceTerms = { index: 1.5 }
+  const prior = f.priceTerms.index
   f.accounts!.cpi = 100
   renewPrices(f, 0.03)
   const start = f.priceTerms!.index
