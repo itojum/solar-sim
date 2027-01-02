@@ -117,7 +117,7 @@ it('reports stock from before the record as unknown', () => {
 })
 
 it('keeps the record through a save, resumes without one and leaves history alone', () => {
-  const w = createWorld(7)
+  const w = createWorld(77)
   for (let d = 0; d < 65; d++) step(w)
   const loaded = JSON.parse(JSON.stringify(w)) as World
   const old = JSON.parse(JSON.stringify(w)) as World

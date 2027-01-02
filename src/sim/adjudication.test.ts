@@ -34,7 +34,7 @@ it('uses persistent staggered hearings and accepts a rescue before a plant close
   expect(w.chronicle).toEqual(saved.chronicle)
 })
 it('waits out temporary shortages and uses a minimum term for civilian realignment', () => {
-  const w = createWorld(402)
+  const w = createWorld(77)
   const f = w.factions.f1,
     b = w.bases[f.capitalId]
   f.values.military = 95
