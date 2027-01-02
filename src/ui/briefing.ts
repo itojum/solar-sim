@@ -170,7 +170,7 @@ export function briefing(
   const inflation = world ? world.inflation : points(macro?.inflation)
   const goods = has('low', 'empty') && closed ? productSummary(live).items : []
   const sum = (get: (b: Base) => number) => live.reduce((n, b) => n + get(b), 0)
-  const signed = (v: number) => (v >= 0.005 ? '+' : '') + percentPoints(v)
+  const signed = (v: number) => (v >= 0.05 ? '+' : '') + percentPoints(v)
   const share = (n: number) => percentPoints(100 * n)
   const services = has('service', 'scarce')
     ? serviceNames.map((name) => {

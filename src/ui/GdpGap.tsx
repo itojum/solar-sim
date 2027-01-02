@@ -14,7 +14,8 @@ export function GdpGap({
     return null
   const difference = deflator - 100
   return (
-    <p className="an-note">
+    <details className="an-note">
+      <summary>名目と実質の差</summary>
       {date(day)} 決算のGDPデフレーターは <strong>{deflator.toFixed(2)}</strong>
       {growth != null && Number.isFinite(growth) && (
         <>（前年比 {percentPoints(growth * 100)}）</>
@@ -30,6 +31,6 @@ export function GdpGap({
         </>
       )}
       同じ比率でも、実質GDPが増えると金額の差は広がります。
-    </p>
+    </details>
   )
 }

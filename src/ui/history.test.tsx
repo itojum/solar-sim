@@ -242,3 +242,15 @@ it('marks only the most important turning points of the shown period', () => {
     w.chronicle[2],
   ])
 })
+
+it('groups capital injections by day while keeping the original records', () => {
+  const a = event('development', '月の農場に政府が追加出資')
+  const b = event('development', '火星の農場に企業が追加出資')
+  const c = event('development', a.text, 1)
+  const records = [a, b, c]
+  expect(timeline(records, '', true).map((batch) => batch.entries)).toEqual([
+    [c],
+    [b, a],
+  ])
+  expect(timeline(records, '', false)).toHaveLength(3)
+})

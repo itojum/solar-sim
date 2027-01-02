@@ -15,8 +15,17 @@ vi.mock('./store', () => ({
 // per frame. No mock is applied to the simulation or economic decisions.
 vi.mock('../sim', async (original) => {
   const sim = await original<typeof import('../sim')>()
+  const wasm = await import('../wasm/engine')
+  // 速度ごとに同じ世界から始める。生成はエンジンごとに1回だけ行い、複製を渡す。
+  const worlds = new Map<unknown, import('../sim').World>()
   return {
     ...sim,
+    createWorld(seed: number, randomNations = false) {
+      const key = `${!!wasm.engine} ${seed} ${randomNations}`
+      if (!worlds.has(key))
+        worlds.set(key, sim.createWorld(seed, randomNations))
+      return structuredClone(worlds.get(key)!)
+    },
     step(w: import('../sim').World) {
       sim.step(w)
       if ([30, 90].includes(w.day - sim.START_DAY))

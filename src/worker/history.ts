@@ -159,6 +159,7 @@ function routine(e: Event) {
       if (t.includes('機能が低下')) return '拠点の機能低下'
       break
     case 'development':
+      if (t.endsWith('が追加出資')) return '追加出資'
       if (t.includes('収容力')) return '収容力の増加'
       if (t.includes('閉鎖')) return '施設の閉鎖'
       if (t.includes('が再開')) return '施設の再開'
@@ -179,8 +180,11 @@ export function groupEvents(entries: Event[], compact: boolean) {
       batches.push({ title: '', entries: [e], people: 0 })
       continue
     }
-    const year = new Date(946728000000 + 86400000 * e.day).getUTCFullYear()
-    const title = year + '年の' + label
+    const date = new Date(946728000000 + 86400000 * e.day)
+    const title =
+      label === '追加出資'
+        ? date.toISOString().slice(0, 10).replaceAll('-', '.') + 'の' + label
+        : date.getUTCFullYear() + '年の' + label
     let group = keyMap.get(title)
     if (!group) {
       group = { title, entries: [], people: 0 }

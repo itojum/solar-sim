@@ -69,6 +69,7 @@ export type Save = {
 // 保存画面に出す見出し。世界の本体を展開せずに一覧を作る。
 export type SlotHead = { day: number; seed: number; readable: boolean }
 export type Request =
+  | { type: 'export' }
   | { type: 'start'; seed: number; save?: Save; randomNations?: boolean }
   | { type: 'speed'; speed: number }
   | { type: 'policy'; policy: Policy }
@@ -79,9 +80,11 @@ export type Request =
   | { type: 'slots' }
   | { type: 'analysis'; from?: import('./live').Cursor; regionDetail?: string }
 export type Response =
+  | { type: 'export'; file?: Blob; day: number }
   | { type: 'applied'; success: boolean }
   | {
       type: 'frame'
+      overview?: import('./overview').Overview
       world: World
       // Points left out of the routes in `world`
       paths: import('./flightPaths').FlightPaths

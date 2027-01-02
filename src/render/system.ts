@@ -10,6 +10,7 @@ import { position, orbitPath, isLocal, systemOf, type Vec3 } from '../orbit'
 import type { Ship, World } from '../sim/types'
 import { planets, names } from '../ui/common'
 import { sphere, loadSphere } from './spheres'
+export type Overlay = { colors: Record<string, string>; trade: boolean }
 export type Layers = {
   orbits: boolean
   labels: boolean
@@ -84,6 +85,7 @@ export function mountSystem(
   const ctx = canvas.getContext('2d')!
   const background = document.createElement('canvas')
   const fixed = background.getContext('2d')!
+  let overlay: Overlay | undefined
   let tracked = '',
     leg = '',
     preset: View = 'oblique',
@@ -167,7 +169,7 @@ export function mountSystem(
     const side = preset === 'side'
     const factor = linear
       ? Math.min(width * 0.46, height * (flat ? 0.48 : side ? 1.23 : 0.807)) /
-        50
+        39
       : flat
         ? Math.min(width, height) * 0.545
         : side
@@ -478,6 +480,7 @@ export function mountSystem(
       layers.ships,
       day,
       flightCache,
+      overlay?.trade,
     )
     const bodies = localBodies
       .map((id) => {
@@ -603,6 +606,14 @@ export function mountSystem(
           ctx.lineWidth = 2.8
           ctx.stroke()
         }
+      }
+      const tint = overlay?.colors[id]
+      if (tint) {
+        ctx.beginPath()
+        ctx.arc(x, y, Math.max(8, r + 5), 0, tau)
+        ctx.lineWidth = 3
+        ctx.strokeStyle = tint
+        ctx.stroke()
       }
       const owners = ownerColors.get(id)
       if (layers.owners && owners?.length && id !== 'earth')
@@ -801,7 +812,9 @@ export function mountSystem(
       shipId = '',
       renderDay = w.day,
       paused = false,
+      nextOverlay?: Overlay,
     ) {
+      overlay = nextOverlay
       clock.update(renderDay, paused)
       if (follow && selected !== id) {
         frameBody = true

@@ -1,3 +1,4 @@
+import { overview } from './overview'
 import { exportShop, exportWorld } from '../sim/branchLedger'
 import { engine } from '../wasm/engine'
 import { startMonthly, type Monthly } from './monthly'
@@ -98,7 +99,7 @@ function compactFrame<T extends object>(view: T): T {
   return result
 }
 let sendPaths = pathSender()
-function frame(candidate?: World, fraction = credit) {
+function frame(candidate?: World, fraction = credit, history = series) {
   const reset = candidate !== undefined
   const current = candidate ?? w
   const sender = reset ? pathSender() : sendPaths
@@ -205,6 +206,7 @@ function frame(candidate?: World, fraction = credit) {
   }
   send({
     type: 'frame',
+    overview: overview(current, history),
     world,
     paths,
     speed: reset ? 0 : speed,
@@ -337,7 +339,7 @@ function prepare(seed: number, save?: Save, randomNations = false) {
 function begin(seed: number, save?: Save, randomNations = false) {
   // 補完が失敗しても現在の世界と進行タイマーを保持する。
   const next = prepare(seed, save, randomNations)
-  frame(next.w, save?.fraction ?? 0)
+  frame(next.w, save?.fraction ?? 0, next.series)
   clearTimeout(timer)
   speed = 0
   credit = save?.fraction ?? 0
@@ -397,6 +399,18 @@ onmessage = (e: MessageEvent<Request>) => {
       sample(true)
       frame()
       break
+    case 'export': {
+      const day = w.day
+      try {
+        const file = new Blob([JSON.stringify({ ...snapshot(), closings })], {
+          type: 'application/json',
+        })
+        send({ type: 'export', file, day })
+      } catch {
+        send({ type: 'export', day })
+      }
+      break
+    }
     case 'save':
       writeSave(m.slot, { ...snapshot(), closings }).then(
         () => send({ type: 'saved', slot: m.slot, success: true }),

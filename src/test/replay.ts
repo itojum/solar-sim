@@ -73,10 +73,25 @@ export function firstDifference(
   }
 }
 
+// 世界全体の照合は進行より重い。`every` 日ごとと介入の前後、最終日に照合し、
+// 差があれば最初から1日ずつやり直して、最初に異なる日を特定する。
 export function compareReplay(
   input: Replay,
   reference: Engine,
   candidate: Engine,
+  every = 1,
+) {
+  const diff = replay(input, reference, candidate, every)
+  return diff && every > 1
+    ? (replay(input, reference, candidate, 1) ?? diff)
+    : diff
+}
+
+function replay(
+  input: Replay,
+  reference: Engine,
+  candidate: Engine,
+  every: number,
 ) {
   const { seed, days, actions } = input
   if (
@@ -113,8 +128,14 @@ export function compareReplay(
       reference.step(a)
       candidate.step(b)
     }
-    const diff = check(elapsed)
-    if (diff) return diff
+    if (
+      elapsed % every === 0 ||
+      elapsed === days ||
+      actions[applied]?.after === elapsed
+    ) {
+      const diff = check(elapsed)
+      if (diff) return diff
+    }
     while (actions[applied]?.after === elapsed) {
       const { command } = actions[applied++]
       reference.intervene(a, { ...command })
