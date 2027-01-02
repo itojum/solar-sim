@@ -729,7 +729,9 @@ export function resupply(w: World, b: Base) {
               w.factions[exporter].values.trade * 0.5) / 175
       }
       // tariff includes the bilateral embargo check, as well as item bans.
-      const rate = (rates[i] ??= tariff(w, o.ownerId, b.ownerId, i))
+      const humanitarian = !advance && deficit > 0.85 && (r === 'water' || r === 'food')
+      const rate = humanitarian && w.incidents && b.population > 0
+        ? 0 : (rates[i] ??= tariff(w, o.ownerId, b.ownerId, i))
       if (!Number.isFinite(rate)) continue
       cargo[r] = Math.min(surplus, room)
       score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
@@ -939,12 +941,14 @@ function settle(w: World, s: Ship, route: Route) {
 
 function unload(w: World, s: Ship, route: Route) {
   const b = w.bases[s.targetId!]
+  const relief = w.incidents && s.kind === 'cargo' && s.reliefBasis &&
+    !s.trade && !s.quote && !s.contract && !s.parcels?.length && b?.population > 0
   if (
     !b ||
     b.status === 'abandoned' ||
     b.blockade ||
     (s.quote?.buyer && s.quote.buyer !== b.ownerId) ||
-    !canTrade(w, s.ownerId, b.ownerId)
+    (!relief && !canTrade(w, s.ownerId, b.ownerId))
   ) {
     settleTrade(w, s)
     return
@@ -964,7 +968,8 @@ function unload(w: World, s: Ship, route: Route) {
     if (
       s.kind === 'cargo' &&
       ((r === 'energy' && route.from !== route.to) ||
-        !Number.isFinite(tariff(w, s.ownerId, b.ownerId, resources.indexOf(r))))
+        (!(relief && (r === 'water' || r === 'food') && shortage(b, r) > 0.85) &&
+         !Number.isFinite(tariff(w, s.ownerId, b.ownerId, resources.indexOf(r)))))
     )
       continue
     if (r === 'food' && !s.trade && !s.quote && !s.contract) {

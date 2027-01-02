@@ -166,7 +166,7 @@ export function OpeningUnions({
         </table>
       </div>
       <p>
-        批准は規約上の状態です。共同防衛の自動参戦や多国間の共通対外税率は未実施です。
+        共通対外税率は批准国の基本税率の平均です。禁輸・輸出規制と緊急関税は別に適用します。
       </p>
       {ledger.mediations
         ?.filter(
