@@ -12,6 +12,7 @@
 | 計算量の比較（速さを変えたとき） | `npm run -s cost` |
 | 計算時間の比較（mainとブランチ） | GitHub Actionsの `Bench`（[使い方](#計算時間github-actionsのbench)） |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
+| 地球の都市の自然増減、実質給与、保守の1,000年観測 | `npm run -s simulate:millennium > millennium.jsonl` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 2400年1月1日時点の物流の構成 | `VITE_FREIGHT=1 VITE_SEED=2026 npx vitest run src/sim/freight.test.ts --silent=false` |
 
@@ -44,6 +45,16 @@ npm run -s simulate > before.jsonl
 - 異常が1件でもあれば終了コード1になる。条件は `src/sim/longRun.ts` の `violations`（在庫・人口・損傷の範囲、債務と投資家の保有額の一致、開戦と講和の件数、世界人口40億〜160億人など）。
 - `missing` は失敗にしない。独立や戦争などが全シードで消えたときは、歴史が単調になっていないか調べる。
 - `tech` は国家の最小・平均・最大。`beyondEarth` は地球を発着しない航行。`trips`、`events`、`deficitPct`、`restructurings`、`peakDebtToTrendPct`、`peakShips` は期間内、ほかは期末の値。
+
+#### シード168の長期観測
+
+`simulate:millennium` は168、2026を順に各1,000年進め、10年ごとに同じ形式の統計を出す。各行に計算コードの識別子 `code` が付く。セーブを読み書きしない。異常と警告の扱いは通常版と共通。長時間を要するため任意実行とする。
+
+両コマンドの `period.cityTrends` は現在の所有国（`owner`）ごとに有人都市を集計する。都市を失った国は行がなくなるので、前回の国一覧とも比べる。
+
+- `residents` は都市定住者、`naturalChange` は現在の都市の直近12決算の出生から通常死・戦死・不足死を引いた人数。移住を除く。記録が12期未満なら null。
+- `realPayCr` は各都市の30日給与総額を地元CPIで開始時の購買力に戻し、合計を給与対象者数で割ったCr。該当者なしなら null。
+- `damagedShare` は損傷65%以上の都市、`maintainedShare` は保守と建材修繕を全額賄った都市の人口比（0〜1）。請求なしは充足とする。`materialCities` は直近決算で建材を生産した都市数。復旧の余力を調べる手掛かりで、輸入余力や将来の復旧を保証しない。
 
 #### 警告の読み方
 
