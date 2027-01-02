@@ -8,7 +8,6 @@ import {
 } from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
 import { isContractor } from './contractWork'
-import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
@@ -151,14 +150,14 @@ function combine(
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0
     expansion +=
-      (x.pit ? addedLines(part.site, x) : (x.expansion ?? 0)) * weight
+      (x.expansion ?? 0) * weight
     delinquent = Math.max(delinquent, x.delinquent ?? 0)
     arrears += x.arrears ?? 0
     if (x.raised) raised = (raised ?? 0) + x.raised
     if (x.float) float = (float ?? 0) + x.float
     if (x.advanced) advanced = (advanced ?? 0) + x.advanced
     if (x.pit) {
-      pit ??= { units: 0, value: 0, pooled: true }
+      pit ??= { units: 0, value: 0 }
       pit.units += x.pit.units
       pit.value += x.pit.value
     }

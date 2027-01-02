@@ -398,7 +398,7 @@ function quote(
 
 // The negotiation unit is the country on this surface. Keep separate
 // price levels for different limits, grades and delivery dates (including
-// old saves and optional replacement orders). Throughput and ownership of
+// optional replacement orders). Throughput and ownership of
 // individual lots only matter when dispatching the winning quantity.
 type Region = {
   sites: Depot[]
@@ -458,8 +458,8 @@ function capOrders(region: Region, requested: Uint8Array) {
       inquiries = 0
     for (const site of sites) {
       const local = site.b.plant
-      // Merchants buy a specific lot for their own account. Legacy
-      // warehouses which still quote different prices remain distinct.
+      // Merchants buy a specific lot for their own account. Warehouses
+      // which still quote different prices remain distinct.
       if (site.resale?.has(i) || local.price[i] !== p.price[i]) continue items
       total += site.flow.ordered[i]
       pending += site.pending?.[i] ?? 0

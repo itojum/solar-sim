@@ -799,47 +799,43 @@ export function serviceVolume(
   )
 }
 export function closeAccounts(w: World, taxes?: TaxAssessment) {
-  const servicePrices = (w.serviceBasePrices ??= w.basePrices
-    ? standardServicePrices.slice()
-    : benchmarkServices(w))
-  // Use a common opening basket. Legacy series retain their catalogue basis.
+  const servicePrices = (w.serviceBasePrices ??= benchmarkServices(w))
+  // Use a common opening basket.
   if (!w.basePrices) {
     const price = products.map((p) => p.price)
-    if (w.accountsDay === undefined) {
-      const quantity = line(),
-        value = line(),
-        net = line()
-      let nominal = 0,
-        serviceDifference = 0
-      for (const b of Object.values(w.bases)) {
-        const p = b.plant
-        if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
-        serviceDifference +=
-          serviceOutput(b) -
-          inputs(b) +
-          housingOutput(b) -
-          (b.housing?.units ?? 0) * baseRent +
-          (b.academy?.spent ?? 0) -
-          serviceVolume(b, servicePrices) +
-          (b.infrastructure?.publicCost ?? 0) -
-          (b.infrastructure?.publicUnits ?? 0) * infrastructurePrice
-        for (let i = 0; i < price.length; i++) {
-          const units = realUnits(p, i)
-          net[i] += units
-          nominal += (p.made[i] - p.inputs[i]) * p.price[i]
-          quantity[i] += p.made[i]
-          value[i] += p.made[i] * p.price[i]
-        }
+    const quantity = line(),
+      value = line(),
+      net = line()
+    let nominal = 0,
+      serviceDifference = 0
+    for (const b of Object.values(w.bases)) {
+      const p = b.plant
+      if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
+      serviceDifference +=
+        serviceOutput(b) -
+        inputs(b) +
+        housingOutput(b) -
+        (b.housing?.units ?? 0) * baseRent +
+        (b.academy?.spent ?? 0) -
+        serviceVolume(b, servicePrices) +
+        (b.infrastructure?.publicCost ?? 0) -
+        (b.infrastructure?.publicUnits ?? 0) * infrastructurePrice
+      for (let i = 0; i < price.length; i++) {
+        const units = realUnits(p, i)
+        net[i] += units
+        nominal += (p.made[i] - p.inputs[i]) * p.price[i]
+        quantity[i] += p.made[i]
+        value[i] += p.made[i] * p.price[i]
       }
-      // Weight prices by gross output (net output can be zero or negative).
-      // Normalize once so the opening Earth deflator is exactly 100.
-      for (let i = 0; i < price.length; i++)
-        if (quantity[i] > 0) price[i] = value[i] / quantity[i]
-      const real = net.reduce((sum, n, i) => sum + n * price[i], 0)
-      if (real > 0 && nominal > 0)
-        for (let i = 0; i < price.length; i++)
-          price[i] *= (nominal + serviceDifference) / real
     }
+    // Weight prices by gross output (net output can be zero or negative).
+    // Normalize once so the opening Earth deflator is exactly 100.
+    for (let i = 0; i < price.length; i++)
+      if (quantity[i] > 0) price[i] = value[i] / quantity[i]
+    const real = net.reduce((sum, n, i) => sum + n * price[i], 0)
+    if (real > 0 && nominal > 0)
+      for (let i = 0; i < price.length; i++)
+        price[i] *= (nominal + serviceDifference) / real
     w.basePrices = price
   }
   w.accountsDay = w.day

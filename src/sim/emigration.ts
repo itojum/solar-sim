@@ -45,7 +45,7 @@ export type Line = {
   sent: number
   destinations?: Record<string, number>
   // Shared by a country's ports on this body. Only the first eligible
-  // sender keeps the list, so loading an older save triggers a survey.
+  // sender keeps the list, so a new sender triggers a survey.
   survey?: { quarter: number; country: string; tech: string; sites: string[] }
   // Bodies whose launch window is too far off, with the day to ask again
   closed: Record<string, number>
@@ -501,7 +501,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
 }
 
 // Half of prospective migrants are flexible, half seek one particular
-// world. Unattributed departures from older saves remain fully shared.
+// world. Unattributed departures remain fully shared.
 export function competingBookings(x: Line, body: string) {
   let elsewhere = 0
   for (const key in x.destinations)

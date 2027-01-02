@@ -16,7 +16,7 @@ export type SupplyLine = {
   quantity: number
   trips: number
   profit: number
-  // Days a hull is away on this route, the return included. Absent in old saves.
+  // Days a hull is away on this route, the return included. Absent until known.
   cycle?: number
   next: number
   misses: number
@@ -216,7 +216,7 @@ export function reserveHandling(w: World, b: Base) {
 }
 
 // A pair's rotation depends only on the immutable IDs and orbital radii.
-// Keep old saves and replaced bases independent. Recheck IDs for edits.
+// Keep loaded worlds and replaced bases independent. Recheck IDs for edits.
 type Rotation = {
   from: string
   to: string

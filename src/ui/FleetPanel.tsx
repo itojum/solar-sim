@@ -4,7 +4,7 @@ import { creditAmount } from './credits'
 import { Combo } from './Combo'
 import { products } from '../sim/products'
 import { FleetCost } from './Costs'
-import { closestSolarAU, solarExclusionAU } from '../orbit'
+import { closestSolarAU } from '../orbit'
 import { voyageRisk } from '../sim/voyage'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -225,7 +225,6 @@ function Flight({ r, day, color }: { r: Route; day: number; color: string }) {
         <span>太陽中心への最接近</span>
         <b>
           {closest.toFixed(3)} AU
-          {closest <= solarExclusionAU ? '（旧航路）' : ''}
         </b>
       </div>
       <div className="fp-line">

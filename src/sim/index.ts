@@ -30,7 +30,6 @@ import { closeDemography } from './demography'
 import { countryEquipment } from '../data/countryEquipment'
 import { earthCountries } from '../data/earthCountries'
 import names from '../data/civilizations.json'
-import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
 import { observeEconomy, traceMovement } from './observation'
 import { reviewRecovery } from './industrialPolicy'
@@ -118,7 +117,6 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
   const w: World = {
     day: START_DAY,
     seed,
-    researchSteps: stepsPerTier,
     ...(useCountries && { scenario: 'countries' as const }),
     randomNations,
     rngState: seed >>> 0,
@@ -134,11 +132,6 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
     commands: [],
     serial: 0,
     activePeople: [],
-    kits: true,
-    plants: true,
-    exportsPaid: true,
-    cargoBooks: true,
-    pantries: true,
     extraction: openDeposits(),
     // Reserve the ledgers that otherwise extend World during the first
     // closings. Undefined entries remain absent from JSON until first use.

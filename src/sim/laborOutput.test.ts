@@ -198,12 +198,12 @@ it('requires real cash for past wages before a crewless open dock can recruit ag
   expect(shop.workers).toBe(0)
 })
 
-it('shares crews across expanded lines while counting a pooled pit once', () => {
+it('shares crews across expanded lines while counting a pit once', () => {
   const { b, f } = city()
   const other = structuredClone(b)
   const shop = other.businesses!.医薬品工場
   shop.expansion = 3
-  shop.pit = { units: other.industry!, value: 1, pooled: true }
+  shop.pit = { units: other.industry!, value: 1 }
   recruit(b, f.tech.automation)
   recruit(other, f.tech.automation)
   const original = b.businesses!.医薬品工場

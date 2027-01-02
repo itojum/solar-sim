@@ -55,7 +55,7 @@ it('skips a resumed outbound leg and counts the return with the same ship ID onc
   ship.freighter = newFreighter(owner, home.id, { mass: 0, volume: 0 })
   ship.returnRoute = solveRoute('moon', 'earth', world.day + 3, 7)!
   const rows: Row[] = []
-  const save: Save = { version: 3, world, series: [] }
+  const save: Save = { version: 4, world, series: [] }
   simulate(save, 6 / YEAR, 2 / YEAR, (row) => {
     if (row.type === 'period') rows.push(row)
   })
