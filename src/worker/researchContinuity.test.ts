@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, it, expect, vi } from 'vitest'
+import { saveVersion } from './types'
 import type { Request, Response, Save } from './types'
 const stored = vi.hoisted(() => ({ save: undefined as Save | undefined }))
 // 保存領域の代わりに、書き込む内容をその場で受け取る。完了は store.test.ts で確かめる。
@@ -68,7 +69,7 @@ it(
         dispatch({ type: 'speed', speed })
         vi.advanceTimersByTime(31 * 24000)
         const checkpoint = save()
-        expect(checkpoint.version).toBe(3)
+        expect(checkpoint.version).toBe(saveVersion)
         expect(checkpoint.world.day - checkpoint.series[0].day).toBe(30)
         if (speed !== 1)
           dispatch({ type: 'start', seed: 2026, save: checkpoint })
