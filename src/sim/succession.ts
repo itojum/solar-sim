@@ -128,7 +128,7 @@ export function transferCompany(
     distributed: number
   },
 ) {
-  if (retainCompany(w, target, buyer)) return true
+  if (retainCompany(w, target, buyer, price)) return true
   const home = w.bases[target.home],
     origin = home.businesses![target.specialty]
   for (const r of target.branches) {

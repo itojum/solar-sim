@@ -939,14 +939,26 @@ it('keeps a viable company in a group and funds its later buyback from free cash
   const buyer = { ...structuredClone(f), id: 'co1', cash: 100,
     branches: [{ base: 'b1', name: '食品工場', losses: 0, cost: 8 }] }
   w.companies!.co1 = buyer
+  // The group stake earns 3 per period. A full acquisition would
+  // leave less than a further quarter of starting capital in reserve.
+  f.branches[0].cost = 20
+  buyer.cash = 10 + buyer.capital * 0.3
   const live = [f, buyer]
   const total = () => f.cash + buyer.cash
   const before = total(), book = buyer.invested
   f.branches[0].losses = 6
   f.reports = { day: w.day, workers: 10, specialtySales: 100, interest: 0,
-    flows: Array.from({length: 12}, () => [100, 20, 10, 0]) }
+    flows: Array.from({length: 12}, () => [100, 40, 30, 0]) }
   const { testEngine } = await import('../test/wasm')
   const { acquireBusinesses } = await import('./reorganizationWasm')
+  const funded = structuredClone(w)
+  funded.companies!.co1.cash = 100
+  reviewSuccession(funded, Object.values(funded.companies!))
+  expect(funded.companies![f.id].successor).toBe(buyer.id)
+  const lowYield = structuredClone(w)
+  for (const row of lowYield.companies![f.id].reports!.flows) row[2] = 1
+  reviewSuccession(lowYield, Object.values(lowYield.companies!))
+  expect(lowYield.companies![f.id].successor).toBe(buyer.id)
   const wasm = structuredClone(w)
   const { setEngine } = await import('../wasm/engine')
   const engine = testEngine()

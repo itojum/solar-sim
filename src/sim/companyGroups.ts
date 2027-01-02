@@ -1,3 +1,4 @@
+import { earningsTrend, profit } from './branchFacts'
 import { workshop } from './ownerStock'
 import { allowed, note, type Company } from './companies'
 import { companyBudget } from './companyCapital'
@@ -72,15 +73,28 @@ export function reviewGroups(w: World, live: Company[], annual: boolean) {
 }
 
 // Only substitute an equity deal for an already funded, admissible takeover.
-export function retainCompany(w: World, f: Company, buyer: Company) {
+export function retainCompany(
+  w: World,
+  f: Company,
+  buyer: Company,
+  offer: number,
+) {
   const flows = f.reports?.flows
+  if (!flows || flows.length !== 12 || membership(f)) return false
+  let operating = 0
+  for (const r of f.branches) {
+    const b = w.bases[r.base]
+    const x = b.businesses![r.name]
+    const lot = b.plots![r.name].lots.find((l) => l.owner === f.id)!
+    operating += ((earningsTrend(x) ?? profit(x)) * lot.units) / 10
+  }
   const price = f.capital * 0.1
+  const dividend = (flows.reduce((sum, row) => sum + row[2], 0) * 0.1) / 12
   if (
-    membership(f) ||
-    !flows ||
-    flows.length !== 12 ||
-    !(price > 0) ||
-    flows.reduce((sum, row) => sum + row[2], 0) * 0.1 * 10 <= price ||
+    !(price > 0 && price < offer) ||
+    dividend * 120 <= price ||
+    dividend / price <= operating / offer ||
+    companyBudget(buyer) - offer >= buyer.capital * 0.25 ||
     groupRoot(w, buyer) === f ||
     !subscribeCompany(w, buyer, f, price)
   )
