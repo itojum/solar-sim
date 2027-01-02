@@ -239,3 +239,11 @@
 .cultureShare i {
   background: #4fdbc6;
 }
+
+.cultureTree th small {
+  display: block;
+  max-width: 30ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--an-muted);
+}

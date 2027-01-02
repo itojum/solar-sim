@@ -5,11 +5,11 @@ import { createCultureTree, type CulturePopulation } from './cultures'
 import type { CultureLedger } from './cultureLedger'
 import type { World } from './types'
 
-const tree = createCultureTree(initialCultures)
+const initialTree = createCultureTree(initialCultures)
 const schoolYear = 360
 const qualifyingYears = 20
 
-type Candidate = {
+export type Candidate = {
   parent: string
   sources: string[]
   years: number
@@ -19,6 +19,8 @@ type Candidate = {
 }
 
 export type CommonEducation = {
+  automatic?: boolean
+  parentName?: string
   started: number
   reviewed?: number
   candidate?: Candidate
@@ -26,7 +28,12 @@ export type CommonEducation = {
 
 type Site = { id: string; ledger: CultureLedger }
 
-function candidate(sites: Site[], previous?: Candidate): Candidate | undefined {
+function candidate(
+  sites: Site[],
+  tree: typeof initialTree,
+  young: Set<string>,
+  previous?: Candidate,
+): Candidate | undefined {
   const counts = new Map<string, number>()
   let total = 0
   for (const { ledger } of sites) {
@@ -51,16 +58,8 @@ function candidate(sites: Site[], previous?: Candidate): Candidate | undefined {
       return previous
   }
 
-  let largest = 0
-  for (const n of counts.values()) largest = Math.max(largest, n)
-  const groups: string[] = []
-  let support = 0
-  for (const [id, n] of counts) {
-    if (id === 'unrecorded' || n * 100 < 15 * total || n * 2 < largest) continue
-    groups.push(id)
-    support += n
-  }
-  if (groups.length < 2 || support * 100 < 60 * total) return
+  const groups = leadingGroups(counts, total, young)
+  if (!groups) return
   const parent = tree.nearestAncestor(groups, 25)
   if (!parent) return
   const sources = groups.filter((id) => id !== parent.id).sort()
@@ -75,9 +74,33 @@ function candidate(sites: Site[], previous?: Candidate): Candidate | undefined {
   return { parent: parent.id, sources, years: 1, carry: {} }
 }
 
+export function leadingGroups(
+  counts: Map<string, number>,
+  total: number,
+  young: Set<string>,
+) {
+  let largest = 0
+  for (const n of counts.values()) largest = Math.max(largest, n)
+  const groups: string[] = []
+  let support = 0
+  for (const [id, n] of counts) {
+    if (
+      young.has(id) ||
+      id === 'unrecorded' ||
+      n * 100 < 15 * total ||
+      n * 2 < largest
+    )
+      continue
+    groups.push(id)
+    support += n
+  }
+  if (groups.length < 2 || support * 100 < 60 * total) return
+  return groups.sort()
+}
+
 // Allocate the national 1% quota to sites by largest remainder. The target
 // is never a source, so additions cannot trigger a second conversion.
-function convert(sites: Site[], path: Candidate) {
+export function convert(sites: Site[], path: Candidate) {
   let transferred = 0
   for (const source of path.sources) {
     const rows = []
@@ -110,35 +133,60 @@ function convert(sites: Site[], path: Candidate) {
   return transferred
 }
 
-export function reviewParentCultures(w: World) {
-  if (
-    w.scenario !== 'countries' ||
-    !w.commonEducation ||
-    (w.day - START_DAY) % schoolYear
-  )
-    return
-  for (const id in w.commonEducation) {
-    const policy = w.commonEducation[id]
+export function reviewParentCultures(
+  w: World,
+  tree = initialTree,
+  young = new Set<string>(),
+  fusing = new Set<string>(),
+) {
+  if (w.scenario !== 'countries' || (w.day - START_DAY) % schoolYear) return
+  for (const id in w.factions) {
     const f = w.factions[id]
-    if (!f || f.mergedInto) {
-      delete w.commonEducation[id]
+    if (f.mergedInto || w.educationOptOut?.[id]) {
+      if (w.commonEducation) delete w.commonEducation[id]
       continue
     }
-    if (w.day - policy.started < schoolYear || policy.reviewed === w.day)
+    const policy = w.commonEducation?.[id]
+    if (
+      policy &&
+      (w.day - policy.started < schoolYear || policy.reviewed === w.day)
+    )
       continue
     const previous =
-      policy.reviewed === w.day - schoolYear ? policy.candidate : undefined
-    policy.reviewed = w.day
+      policy?.reviewed === w.day - schoolYear ? policy.candidate : undefined
     const sites: Site[] = []
+    let need = 0
+    let served = 0
     for (const b of baseIndex(w).byOwner.get(id) ?? []) {
-      if (b.status !== 'abandoned' && b.cultures?.total)
-        sites.push({ id: b.id, ledger: b.cultures })
+      if (b.status === 'abandoned' || !b.cultures?.total) continue
+      sites.push({ id: b.id, ledger: b.cultures })
+      const training = b.serviceMarket?.['教育・職業訓練']
+      if (training?.need) {
+        need += training.need
+        served += Math.min(training.need, training.served)
+      }
     }
-    const path = (policy.candidate = candidate(sites, previous))
+    const path = candidate(sites, tree, young, previous)
+    if (!policy) {
+      if (path && need > 0 && served >= 0.7 * need) {
+        const policies = (w.commonEducation ??= {})
+        policies[id] = { started: w.day, automatic: true }
+        record(w, 'development', f.name + 'が共通教育を導入', [id])
+      }
+      continue
+    }
+    policy.reviewed = w.day
+    policy.candidate = path
+    policy.parentName = path
+      ? tree.nearestAncestor([path.parent], 0)?.name
+      : undefined
     if (!path || path.years < qualifyingYears) continue
-    const n = convert(sites, path)
+    const n = convert(
+      sites.filter((site) => !fusing.has(site.id)),
+      path,
+    )
     if (n && !path.announced) {
-      const name = initialCultures.find((c) => c.id === path.parent)!.name
+      const name = policy.parentName
       record(
         w,
         'development',

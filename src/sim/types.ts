@@ -545,6 +545,7 @@ export type Command = {
     | 'insight'
     | 'startCommonEducation'
     | 'stopCommonEducation'
+    | 'allowCommonEducation'
     | 'suspendResearch'
     | 'restoreResearch'
     | 'coup'
@@ -566,6 +567,8 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  educationOptOut?: Record<string, boolean>
+  culturalEvolution?: import('./cultureEvolution').CulturalEvolution
   commonEducation?: Record<string, import('./parentCulture').CommonEducation>
   utilityControl?: boolean
   aidStudy?: import('./aidStudy').AidStudy

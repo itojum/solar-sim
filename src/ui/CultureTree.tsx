@@ -1,15 +1,32 @@
+import { calendarYear } from '../sim/movementHistory'
 import { initialCultures, type Culture } from '../data/cultures'
 import { createCultureTree, type CulturePopulation } from '../sim/cultures'
 
-const tree = createCultureTree(initialCultures)
-const byId = new Map<string, Culture>(initialCultures.map((c) => [c.id, c]))
+const initialTree = createCultureTree(initialCultures)
+const initialById = new Map<string, Culture>(
+  initialCultures.map((c) => [c.id, c]),
+)
 const number = new Intl.NumberFormat('ja-JP')
 const share = new Intl.NumberFormat('ja-JP', {
   style: 'percent',
   maximumFractionDigits: 1,
 })
 
-export function CultureTree({ sites }: { sites: CulturePopulation[] }) {
+export function CultureTree({
+  sites,
+  derived,
+}: {
+  sites: CulturePopulation[]
+  derived?: import('../sim/cultureEvolution').DerivedCulture[]
+}) {
+  const nodes = derived?.length ? [...initialCultures, ...derived] : undefined
+  const origins = derived?.length
+    ? new Map(derived.map((n) => [n.id, n]))
+    : undefined
+  const tree = nodes ? createCultureTree(nodes) : initialTree
+  const byId = nodes
+    ? new Map<string, Culture>(nodes.map((c) => [c.id, c]))
+    : initialById
   const { direct, branches, total: residents } = tree.profile(sites)
   const unknown = direct.get('unrecorded') ?? 0
   if (!residents) return null
@@ -25,6 +42,7 @@ export function CultureTree({ sites }: { sites: CulturePopulation[] }) {
     id: string
     name: string
     depth: number
+    history?: string
     count: number
     inclusive: number
   }[] = []
@@ -33,7 +51,28 @@ export function CultureTree({ sites }: { sites: CulturePopulation[] }) {
     if (!group) return
     group.sort((a, b) => b.people - a.people)
     for (const { node, people } of group) {
+      const origin = origins?.get(node.id)
+      const reason =
+        origin?.reason === 'fusion'
+          ? '融合'
+          : origin?.reason === 'branch'
+            ? '分岐'
+            : '地域'
+      const year = origin && calendarYear(origin.day)
+      const source =
+        origin &&
+        Object.keys(origin.sources)
+          .map((id) => byId.get(id)?.name)
+          .join('・')
       rows.push({
+        history: origin
+          ? year +
+            '年 ' +
+            (source ? source + 'から' : '') +
+            reason +
+            '　親まで' +
+            node.distance
+          : undefined,
         id: node.id,
         name: node.name,
         depth,
@@ -72,11 +111,12 @@ export function CultureTree({ sites }: { sites: CulturePopulation[] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ id, name, depth, count, inclusive }) => (
+            {rows.map(({ id, name, depth, count, inclusive, history }) => (
               <tr key={id}>
                 <th scope="row" style={{ paddingInlineStart: 10 + depth * 18 }}>
                   {depth > 0 && <span aria-hidden>└ </span>}
                   {name}
+                  {history && <small>　{history}</small>}
                 </th>
                 <td>{number.format(count)}</td>
                 <td>

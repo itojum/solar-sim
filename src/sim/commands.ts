@@ -107,17 +107,30 @@ export function intervene(w: World, cmd: Command) {
     applied(b.name + 'で' + result, [b.ownerId, b.id], b.bodyId)
   } else if (f) {
     if (f.mergedInto) return
-    if (kind === 'startCommonEducation' || kind === 'stopCommonEducation') {
+    if (
+      kind === 'startCommonEducation' ||
+      kind === 'stopCommonEducation' ||
+      kind === 'allowCommonEducation'
+    ) {
       if (w.scenario !== 'countries') return
       const start = kind === 'startCommonEducation'
-      if (start === !!w.commonEducation?.[f.id]) return
-      if (start) (w.commonEducation ??= {})[f.id] = { started: w.day }
-      else delete w.commonEducation![f.id]
-      applied(
-        f.name + (start ? 'が共通教育を開始' : 'が共通教育を停止'),
-        [f.id],
-        w.bases[f.capitalId].bodyId,
-      )
+      let result: string
+      if (start) {
+        if (w.commonEducation?.[f.id]) return
+        if (w.educationOptOut) delete w.educationOptOut[f.id]
+        ;(w.commonEducation ??= {})[f.id] = { started: w.day }
+        result = 'が共通教育を開始'
+      } else if (kind === 'allowCommonEducation') {
+        if (!w.educationOptOut?.[f.id]) return
+        delete w.educationOptOut[f.id]
+        result = 'が共通教育の自律導入を再開'
+      } else {
+        if (w.educationOptOut?.[f.id]) return
+        if (w.commonEducation) delete w.commonEducation[f.id]
+        ;(w.educationOptOut ??= {})[f.id] = true
+        result = 'が共通教育の導入を停止'
+      }
+      applied(f.name + result, [f.id], w.bases[f.capitalId].bodyId)
       return
     }
     if (kind === 'vassalize' || kind === 'liberate' || kind === 'merge') {

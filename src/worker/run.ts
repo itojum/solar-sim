@@ -152,6 +152,7 @@ function frame(candidate?: World, fraction = credit, history = series) {
     external: undefined,
     freightHistory: undefined,
     lastMile: undefined,
+    culturalEvolution: undefined,
     movementHistory: undefined,
     unposted: undefined,
     bases: Object.fromEntries(

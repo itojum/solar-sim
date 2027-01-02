@@ -1,6 +1,6 @@
 import { restoreIncidents, reviewSuspensions } from './warIncidents'
 import { openUnionLedger } from './unionLedger'
-import { reviewParentCultures } from './parentCulture'
+import { evolveCultures } from './cultureEvolution'
 import { openCultures, syncCultures } from './cultureLedger'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
@@ -341,7 +341,7 @@ function closeMonth(w: World, cycle: number) {
   reviewSovereignty(w)
   dissolveStates(w)
   generations(w)
-  if (w.commonEducation) reviewParentCultures(w)
+  if (w.scenario === 'countries') evolveCultures(w)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {

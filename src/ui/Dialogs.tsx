@@ -1,4 +1,3 @@
-import { initialCultures } from '../data/cultures'
 import { Combo } from './Combo'
 import { useState } from 'react'
 import {
@@ -59,8 +58,10 @@ const effects: Record<Command['kind'], string> = {
     '指定した分野で次世代の設計を発見します。実証・導入には人材と設備が必要です。習得済みなら重点研究を促進します。',
   startCommonEducation:
     '複数の有力な文化が近い祖先を持ち、20年共存すると、各文化の年1%が共通の親文化へ移ります。',
+  allowCommonEducation:
+    '導入の判断を国に戻します。年度末に文化構成と教育の充足を確認します。',
   stopCommonEducation:
-    '親文化への移行を止め、共存年数の記録をリセットします。すでに移った住民の文化は変わりません。',
+    '自律導入と親文化への移行を止め、共存年数の記録をリセットします。すでに移った住民の文化は変わりません。',
   suspendResearch:
     '研究費を20年間停止します。維持予算の不足が続くと、技術の一部を失います。',
   restoreResearch:
@@ -94,19 +95,21 @@ export function Intervention({
     [tech, setTech] = useState<Tech>('propulsion'),
     [resource, setResource] = useState<Resource>('water')
   const education = w.commonEducation?.[f]
-  const parent =
-    education?.candidate &&
-    initialCultures.find((c) => c.id === education.candidate?.parent)
+  const optedOut = w.educationOptOut?.[f]
   const choices =
     section === 1 && w.scenario === 'countries'
       ? [
           ...actions[1],
-          education
-            ? (['stopCommonEducation', '共通教育を停止'] as const)
-            : (['startCommonEducation', '共通教育を開始'] as const),
+          ['startCommonEducation', '共通教育を開始'] as const,
+          optedOut
+            ? (['allowCommonEducation', '国の判断に戻す'] as const)
+            : ([
+                'stopCommonEducation',
+                education ? '共通教育を停止' : '自律導入を拒否',
+              ] as const),
         ]
       : actions[section]
-  const kind = choices[index][0],
+  const kind = (choices[index] ?? choices[0])[0],
     target =
       section === 0
         ? b
@@ -148,9 +151,10 @@ export function Intervention({
       </div>
       <div className="form">
         <div className="choices">
-          {choices.map(([, v], i) => (
+          {choices.map(([action, v], i) => (
             <button
               key={v}
+              disabled={action === 'startCommonEducation' && !!education}
               className={index === i ? 'picked' : ''}
               onClick={() => select(i)}
             >
@@ -172,7 +176,13 @@ export function Intervention({
         {(section === 1 || kind === 'birth') && (
           <label>
             対象の勢力
-            <Combo value={f} onChange={(e) => setF(e.target.value)}>
+            <Combo
+              value={f}
+              onChange={(e) => {
+                setF(e.target.value)
+                if (index >= actions[1].length) select(0)
+              }}
+            >
               {opts(countries, (id) => w.factions[id].name)}
             </Combo>
           </label>
@@ -241,15 +251,16 @@ export function Intervention({
         )}
         {section === 1 && education && (
           <p>
-            共通教育を実施中。
-            {parent && education.candidate
-              ? parent.name +
+            {education.automatic ? '国の判断で' : ''}共通教育を実施中。
+            {education.parentName && education.candidate
+              ? education.parentName +
                 '文化への移行条件を満たした年数　' +
                 education.candidate.years +
                 ' / 20年'
               : '次の年度末に移行条件を確認します。'}
           </p>
         )}
+        {section === 1 && optedOut && <p>共通教育の自律導入を停止中。</p>}
         <p>{effects[kind]}</p>
         {section === 1 && (
           <p>
@@ -258,7 +269,10 @@ export function Intervention({
         )}
         <button
           className="primary"
-          disabled={kind === 'death' && !target}
+          disabled={
+            (kind === 'death' && !target) ||
+            (kind === 'startCommonEducation' && !!education)
+          }
           onClick={() =>
             apply({ kind, target, other: partner, tech, role, resource })
           }
@@ -425,9 +439,7 @@ export function Archive({
         <em>保存領域を開けません。ブラウザの設定を確認してください。</em>
       )}
       {slots?.some((file) => file && file.version !== saveVersion) && (
-        <p>
-          旧版の保存は今の版では読み込めません。保存すると上書きされます。
-        </p>
+        <p>旧版の保存は今の版では読み込めません。保存すると上書きされます。</p>
       )}
       {slots?.map((file, i) => (
         <div className="slot" key={i}>
