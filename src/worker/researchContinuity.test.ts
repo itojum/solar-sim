@@ -68,7 +68,7 @@ it(
         dispatch({ type: 'speed', speed })
         vi.advanceTimersByTime(31 * 24000)
         const checkpoint = save()
-        expect(checkpoint.version).toBe(3)
+        expect(checkpoint.version).toBe(4)
         expect(checkpoint.world.day - checkpoint.series[0].day).toBe(30)
         if (speed !== 1)
           dispatch({ type: 'start', seed: 2026, save: checkpoint })
