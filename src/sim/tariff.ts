@@ -44,6 +44,7 @@ export function regime(
   const access = marketAccess(w, seller, buyer, key)
   if (access !== '通常通商') return access
   // Suspend preferences immediately, even before the next treaty review.
+  if ((w.incidents?.suspendedUntil[key] ?? 0) > w.day) return '通商優遇停止'
   if ((w.relations[key] ?? 0) < 15) return '通常通商'
   const f = w.factions[buyer]
   if (f.customsPartner === seller && tariffPartner(w, f)) return '関税同盟'
@@ -215,6 +216,7 @@ export function treatyInfo(
   const status = regime(w, seller, buyer)
   const scale = concession(w, key, buyer, item, status)
   const canApply =
+    status === '通商優遇停止' ||
     status === '域内自由貿易' ||
     status === '通常通商' ||
     status === '優遇貿易協定' ||
@@ -222,7 +224,7 @@ export function treatyInfo(
   const allowed = Number.isFinite(tariff(w, seller, buyer, item))
   const duty =
     canApply && allowed ? emergencyDuty(w, w.factions[buyer], item) : undefined
-  if (!t && !duty && status !== '域内自由貿易') return
+  if (!t && !duty && status !== '域内自由貿易' && status !== '通商優遇停止') return
   const emergency = duty
     ? Math.max(
         0,
@@ -247,7 +249,7 @@ export function treatyInfo(
               : '通常税率'
   return {
     reason:
-      !canApply && status !== '関税同盟'
+      (!canApply && status !== '関税同盟') || status === '通商優遇停止'
         ? status
         : status === '域内自由貿易' && !w.unionLedger?.protected[buyer]?.[item]
           ? '国家連合の関税撤廃条項'
