@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld, step, intervene } from './index'
+import { readyDay } from './missionYard'
+import { yardCapacity } from './shipyard'
 import { YEAR } from './core'
 import { forces } from './occupationCatalog'
 import { layOutWorld } from './shapes'
@@ -19,10 +21,22 @@ it('建造資金と就役後の各期の支払余力を分ける', () => {
   expect(fleetConstraint(100, 80, room, 2)).toBe('維持費不足')
 })
 
+// 設備があっても初期決算で造船所が休止することがある。
+function workingPort(w: ReturnType<typeof createWorld>) {
+  const b = Object.values(w.bases).find(
+    (b) =>
+      b.ownerId === 'f0' &&
+      (b.shipOrders?.length ?? 0) < yardCapacity(b, w.day) &&
+      readyDay(w, b, w.factions.f0, 'warship', true),
+  )
+  if (!b) throw Error('稼働中の米国の造船所が必要です')
+  return b
+}
+
 function fixture() {
   const w = createWorld(2026, 'countries')
   for (let i = 0; i < 30; i++) step(w)
-  const b = w.bases.b0
+  const b = workingPort(w)
   const f = w.factions[b.ownerId]
   const budget = f.budget!
   budget.balance = budget.reserves = 1e10
@@ -103,9 +117,10 @@ it('船台と初月を前払いし、決算・保存をまたいで維持、予�
 
 it('介入は母港と所有国を確認し、成功時だけ発注を記録する', () => {
   const w = createWorld(2026, 'countries')
-  const cmd = { kind: 'orderWarship', target: 'b0', other: 'f0' } as const
-  expect(intervene(w, cmd)).toContain('決算')
+  const order = { kind: 'orderWarship', target: 'b0', other: 'f0' } as const
+  expect(intervene(w, order)).toContain('決算')
   for (let i = 0; i < 30; i++) step(w)
+  const cmd = { ...order, target: workingPort(w).id }
   expect(intervene(w, { ...cmd, other: 'f1' })).toContain('所有国')
   expect(intervene(w, cmd)).toBeUndefined()
   const fleet = w.factions.f0.fleet!
