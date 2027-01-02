@@ -174,7 +174,7 @@ function App() {
         toast(
           r.success
             ? '介入を年表に記録しました'
-            : '対象が変わったため介入できませんでした',
+            : (r.reason ?? '対象が変わったため介入できませんでした'),
         )
       else setSnap((prev) => appendSnapshot(prev, r.save, r.keep))
     }

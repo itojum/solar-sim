@@ -167,10 +167,11 @@ export function quoteStores(
   yardPrice: number,
   equipment: [item: number, units: number][],
   origin: Base,
+  protect = false,
 ) {
   const p = origin.plant
   if (!p || equipment.some(([i, n]) => p.stock[i] < n)) return
-  const list = draws(w, id, goods, origin)
+  const list = draws(w, id, goods, origin, protect)
   if (!list) return
   const price = (b: Base, i: number) =>
     b.plant?.salePrice?.[i] || b.plant?.price[i] || 0

@@ -38,6 +38,7 @@ export type Budget = Partial<SubjectFlows> & {
   customs: number
   spending: number
   defense: number
+  fleetSpending?: number // Included in defense, already paid on delivery.
   research: number
   researchLimit?: number
   infrastructure: number
@@ -415,7 +416,9 @@ export function closeBudget(
       }
     // Escrow remains a treasury asset until the supplier actually delivers.
     const hold = recipients ? procurementShare : 0
-    const defense = arms * (1 - hold) + (paid[id]?.arms ?? 0) / dt
+    const fleetSpending = (f.fleet?.bill ?? 0) / dt
+    if (f.fleet) f.fleet.bill = 0
+    const defense = arms * (1 - hold) + (paid[id]?.arms ?? 0) / dt + fleetSpending
     const infrastructure = works * (1 - hold) + (paid[id]?.works ?? 0) / dt
     // Expeditions and freighter purchases were paid at departure. Here they only enter the accounts.
     const settlement = (f.settlementBill ?? 0) / dt
@@ -450,6 +453,7 @@ export function closeBudget(
       yardSales,
       revenue: revenue + flows.investmentIncome + yardSales,
       defense,
+      ...(fleetSpending && { fleetSpending }),
       research,
       researchLimit:
         (f.researchFreezeUntil ?? 0) > w.day
@@ -513,6 +517,7 @@ export function mergeBudget(a: Budget, b: Budget, day: number) {
     'trend',
   ] as const)
     a[k] += b[k]
+  if (b.fleetSpending) a.fleetSpending = (a.fleetSpending ?? 0) + b.fleetSpending
   mergeTransfers(a, b)
   for (const field of ['reparationsPaid', 'reparationsReceived'] as const)
     if (a[field] || b[field]) a[field] = (a[field] ?? 0) + (b[field] ?? 0)

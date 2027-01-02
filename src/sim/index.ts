@@ -49,6 +49,7 @@ import {
   closeAccounts,
 } from './accounts'
 import { closeBudget } from './budget'
+import { maintainFleet } from './standingFleet'
 import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
 import { reviewClosures } from './business'
 import { commerce } from './commerce'
@@ -313,6 +314,11 @@ function closeMonth(w: World, cycle: number) {
     closeAccounts(w, taxes)
   })
   reviewSalvage(w)
+  if (w.scenario === 'countries')
+    for (const id in w.factions) {
+      const f = w.factions[id]
+      if (f.fleet && !f.mergedInto) maintainFleet(w, f)
+    }
   closeBudget(w, true, taxes)
   auditBudgets(w)
   creditMonth(w)

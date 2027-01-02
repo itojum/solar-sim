@@ -1,3 +1,4 @@
+import { shipyardLevel } from './industry'
 import { methodTech } from './methods'
 import { missionWork, quoteYard } from './yardBusiness'
 import { hasParts, takeParts } from './dockParts'
@@ -13,9 +14,10 @@ export function readyDay(
   b: Base,
   f: Faction,
   kind: 'warship' | 'colony' | 'passenger',
+  inspectOnly = false,
 ) {
   if (b.unmanned || (b.buildUntil ?? 0) > w.day) return
-  const yard = quoteYard(w, b)
+  const yard = inspectOnly ? shipyardLevel(b) : quoteYard(w, b)
   if (!yard) return
   const days = kind === 'warship' ? 240 : kind === 'colony' ? 120 : 45
   return (
