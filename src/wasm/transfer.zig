@@ -2,6 +2,8 @@
 // with bisection fallback for short local and long heliocentric transfers.
 const std = @import("std");
 const Vec = [3]f64;
+// Shared by ballistic and low-thrust transfers. See orbit/lowThrust.ts.
+pub const solar_exclusion_au: f64 = 0.3;
 const mu = 0.01720209895;
 const speed = 149597870.7 / 86400.0;
 fn dot(a: Vec, b: Vec) f64 {
@@ -42,7 +44,7 @@ pub fn solve(p: Path, launch: ?*Vec) ?f64 {
     const a = @sqrt(dot(p.r1, p.r1));
     const b = @sqrt(dot(p.r2, p.r2));
     const local = p.local != 0;
-    if (!(p.days > 0 and a > 0.1 and b > 0.1)) return null;
+    if (!(p.days > 0 and a > solar_exclusion_au and b > solar_exclusion_au)) return null;
     const cos = dot(p.r1, p.r2) / (a * b);
     if (cos < -1 + 1e-10 or (!local and cos > 1 - 1e-10)) return null;
     const long = !local and p.r1[0] * p.r2[1] < p.r1[1] * p.r2[0];
@@ -73,7 +75,7 @@ pub fn solve(p: Path, launch: ?*Vec) ?f64 {
             if (if (long) inbound or outbound else inbound and outbound) {
                 const r = p.r1;
                 const h = Vec{ r[1] * v1[2] - r[2] * v1[1], r[2] * v1[0] - r[0] * v1[2], r[0] * v1[1] - r[1] * v1[0] };
-                if (dot(h, h) <= 2 * mu * mu * 0.1 + (dot(v1, v1) - 2 * mu * mu / a) * 0.01) return null;
+                if (dot(h, h) <= 2 * mu * mu * solar_exclusion_au + (dot(v1, v1) - 2 * mu * mu / a) * sq(solar_exclusion_au)) return null;
             }
             const u = diff(v1, p.origin);
             const v = diff(v2, p.destination);
@@ -123,6 +125,6 @@ pub fn solve(p: Path, launch: ?*Vec) ?f64 {
 test "circular quarter orbit and solar exclusion" {
     var path = Path{ .depart = 0, .days = std.math.pi / (2 * mu), .local = 0, .r1 = .{ 1, 0, 0 }, .r2 = .{ 0, 1, 0 }, .origin = .{ 0, mu, 0 }, .destination = .{ -mu, 0, 0 } };
     try std.testing.expect(cost(path).? < 1e-9);
-    path.r1[0] = 0.09;
+    path.r1[0] = 0.3;
     try std.testing.expect(cost(path) == null);
 }

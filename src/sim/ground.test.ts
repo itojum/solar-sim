@@ -1,3 +1,5 @@
+import { operateFacilities, repairSites, repairUnits } from './facilities'
+import { material } from './materialId'
 import { sellOutput } from './sales'
 import { closeExternal, collectExternal } from './externalCredit'
 import { merchantFlow } from './merchantOffice'
@@ -13,7 +15,7 @@ import { placeOrder, dueAgreements } from './agreements'
 import { tariff } from './tariff'
 import { reviewSupply } from './regionalPolicy'
 import { localFreight, type Port } from './portQuotes'
-import { products } from './products'
+import { products, retention } from './products'
 
 const item = 15
 function setup() {
@@ -744,6 +746,53 @@ it('still dispatches the remainder on the slow route after paid relief fills the
   const lots = loads.flatMap(x => x.items.filter(p => p.item === 4))
   expect(lots[0].quantity * products[4].mass).toBeCloseTo(1)
   expect(lots[0].quantity + lots[1].quantity).toBeCloseTo(fuel - source.stock.fuel)
+})
+
+it('restarts a ruined city on auxiliary power only after its paid fuel arrives', () => {
+  const { w, source, local, foreign } = setup()
+  const f = w.factions[foreign.ownerId]
+  local.blockade = 'closed'
+  foreign.damage = 1
+  foreign.maintenancePaid = 0
+  foreign.stock.energy = foreign.stock.fuel = 0
+  foreign.reserves.energy = foreign.reserves.fuel = 10
+  foreign.stock.water = foreign.reserves.water
+  foreign.standbyIndustry = 100
+  foreign.labor = { force: 100 } as NonNullable<typeof foreign.labor>
+  foreign.plant!.stock[material] = repairUnits(foreign, f)
+  source.stock.fuel = source.reserves.fuel
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    p.price[4] = b === source ? 1 : 100
+    p.target[4] = p.used[4] = 100
+    p.stock[4] = b.stock.fuel
+  }
+  const opening = source.stock.fuel
+  clear(w)
+  const load = w.ground!.transit.find(x => x.to === foreign.id &&
+    x.items.some(i => i.item === 4))!
+  expect(load.arrive).toBeGreaterThan(w.day)
+  expect(source.stock.fuel).toBeLessThan(opening)
+  expect(foreign.stock.fuel).toBe(0)
+  // The same repair bill cannot draw on an in-transit consignment.
+  const waiting = structuredClone(foreign)
+  operateFacilities(w, waiting, f, false)
+  repairSites(waiting, f)
+  expect(waiting.maintenancePaid).toBe(0)
+  expect(waiting.damage).toBe(1)
+
+  w.day = load.arrive
+  groundArrivals(w)
+  const delivered = foreign.stock.fuel
+  expect(delivered).toBeCloseTo(
+    (opening - source.stock.fuel) * retention(4, load.arrive - load.depart),
+  )
+  operateFacilities(w, foreign, f, false)
+  repairSites(foreign, f)
+  expect(foreign.stock.fuel).toBeLessThan(delivered)
+  expect(foreign.stock.energy).toBe(0)
+  expect(foreign.maintenancePaid).toBe(1)
+  expect(foreign.damage).toBeCloseTo(0.97)
 })
 
 it('quotes unmet maintenance fuel for a ruined city without booking a sale', () => {

@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 import { configureMemory } from './bench-conditions.mjs'
 import { measureMonthly } from './monthly-bench.mjs'
-import { closingTimes, stages } from './era-stats.mjs'
+import { closingTimes, eraVolumes, stages } from './era-stats.mjs'
 
 const seed = Number(process.argv[2])
 if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw Error('invalid seed')
@@ -29,11 +29,12 @@ try {
   const bundle = join(outDir, 'sim.mjs')
   const sim = await import(pathToFileURL(bundle).href)
   const run = (world, n, observe) =>
-    measureMonthly(sim, bundle, world, n, 'worker', observe, () => {})
+    measureMonthly(sim, bundle, world, n, 'worker', observe, () => {}, { afterDay: observe?.afterDay })
   await run(sim.createWorld(seed), 1096)
   const world = sim.createWorld(seed)
   const rows = []
   const times = []
+  const volumes = eraVolumes()
   const thread = async worker => {
     const { user, system } = await worker.cpuUsage()
     return user + system
@@ -48,7 +49,8 @@ try {
       await session.post('Profiler.setSamplingInterval', { interval: 1000 })
       await session.post('Profiler.start')
     },
-    closing() {},
+    afterDay: volumes.afterDay,
+    closing() { volumes.closing(world) },
     monthEnd(ms) { times.push(ms) },
     async interval(day, counters) {
       const { profile } = await session.post('Profiler.stop')
@@ -56,7 +58,7 @@ try {
       const delta = day - last.day
       const detail = {}
       const row = {
-        day, days: delta, closingMs: closingTimes(times),
+        day, days: delta, volumes: volumes.take(), closingMs: closingTimes(times),
         cpuMsPerDay: (counters.cpuUs - last.cpuUs) / (1000 * delta),
         progressMsPerDay: (counters.progressUs - last.progressUs) / (1000 * delta),
         workerMsPerDay: (workerUs - last.workerUs) / (1000 * delta),

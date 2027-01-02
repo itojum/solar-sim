@@ -7,9 +7,11 @@
 ## 2027-01-02
 
 - [天体の交易ハブで国別に地上の需給を集約](body-hub.md)
+- [地上取引で注文のない市場を省く](ground-orders.md)
 
 ## 2027-01-01
 
+- [太陽近傍の航路と表示（#500）](solar-clearance.md)
 - [小規模な植民地の求人賃金を地域で見直す](regional-labor.md)
 - [同じ国・天体の地上企業決算で支店構成を共有](regional-closing.md)
 - [月次生産の工場検索と転記の削減](production-work.md)

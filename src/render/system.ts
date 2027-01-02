@@ -23,7 +23,7 @@ const sizes: Record<string, number> = {
   ...Object.fromEntries(
     Object.entries(moons).map(([id, m]) => [id, 3 + m.radius / 700]),
   ),
-  sun: 59,
+  sun: 32,
   mercury: 7,
   venus: 14,
   earth: 20,
@@ -521,7 +521,7 @@ export function mountSystem(
       if (linear && r < 0.35) continue
       const [sx, sy] = project([0, 0, 0])
       const img = sphere(id, Math.atan2(sy - y, sx - x))
-      const aura = sun ? 6.2 : active ? 2.4 : 1.35
+      const aura = sun ? (linear ? 6.2 : 3) : active ? 2.4 : 1.35
       const grad = ctx.createRadialGradient(x, y, r * 0.9, x, y, r * aura)
       if (sun) {
         grad.addColorStop(0, '#ffffca')

@@ -109,8 +109,6 @@ npm run -s bench -- --base . --aa --from saves/seed0-1.json.gz \
 
 |分野|JSONキー|1件の単位|
 |---|---|---|
-|地上|groundPorts / groundStocks|需給準備で調べた港 / 販売可能量を調べた港|
-|地上|groundRoutes / groundOffers|契約索引の候補 / 競売で買い注文ごとに調べた売り手候補|
 |交易|resourcePorts|資源交易で調べた相手拠点|
 |交易|productDirect / productOffers|製品の直送候補 / 売り手の短縮リストから調べた提示|
 |移住|localTargets|同一天体の出発地ごとに比較した移住先|
@@ -147,6 +145,8 @@ actual の mixedLegs と mixedPassengers は製品を混載した移住便数と
 TS の scans の走査表には次の延べ回数も含む。採用の詳細審査（hiringReviews）と雇用契約の簡易更新（renewedShifts）は拠点単位で数える。契約更新の途中で労働力の急変などにより詳細審査に戻った場合は詳細審査にだけ計上する。設備更新の見積もり（equipmentQuotes）は事業所単位で新しい候補を検討した回数で、見送りも含む。進行中の工事は含めない。製品の直送候補（productDirect）は同じ天体の連続区間を初めて読んだときも数え、次の照会で飛ばせた分は含めない。
 
 採用のうち地域の上乗せ率を参照した拠点数（regionalOffers）と地域の物価を使った拠点数（regionalPrices）も数える。率がゼロのときや地域内で最初に物価を計算した拠点も含む。企業集約（firmGroups）は地域の支店をまとめた回数、設備比率の再利用（sharedWeights）はそのうち同じ支店構成の先行企業から当月の比率を得た回数。どちらも延べ企業数で、支店数ではない。
+
+地上取引では、品目ごとの売買準備で調べた延べ港数（groundPorts）、そのうち在庫があり販売可能量の計算に進んだ港数（groundStocks）、品目別契約索引で読んだID数（groundRoutes）、競売の買い注文ごとに比較した売り手候補数（groundOffers）を数える。資金枠の算定・未充足の記帳、契約の継続判定、索引の構築・整列はこれらの件数に含めない。契約索引を使わない経路では groundRoutes は0になる。
 
 ### 月次決算の内訳
 

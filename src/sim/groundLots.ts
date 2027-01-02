@@ -10,7 +10,7 @@ import { products } from './products'
 import { newArrivals } from './resale'
 import type { World } from './types'
 
-type Market = { book: Region[]; demand: Uint8Array }
+type Market = { book: Region[]; demand: Uint8Array; highest?: Float64Array }
 const width = 18
 
 // Snapshot the full catalogue once. A booking can draw on another
@@ -55,12 +55,14 @@ export function groundLots(w: World, markets: Market[]) {
   }
   for (let i = 0; i < products.length; i++) {
     starts.push(sites.length)
-    for (const { book, demand } of markets) {
+    for (const { book, demand, highest } of markets) {
       for (const region of book) {
         const pooled = i >= 5 && region.sites.length > 1
         let first = true
         for (const d of region.sites) {
-          const available = !!demand[i] && d.available
+          // Match prepareLots before the hub totals the national supply.
+          const available = !!demand[i] && d.available &&
+            !(highest && i >= 5 && !(d.flow.ordered[i] > 0) && d.b.plant.price[i] >= highest[i])
           if (
             !available &&
             !(d.flow.ordered[i] > 0) &&

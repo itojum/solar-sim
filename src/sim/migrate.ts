@@ -4,7 +4,7 @@ import { invalidateBases } from './baseIndex'
 import { equipColony } from './localTech'
 import { onboard, releaseFuel } from './depot'
 import { landSkills } from './labs'
-import { isRouteSafe, plan } from '../orbit'
+import { isRouteSafe, plan, solarExclusionAU } from '../orbit'
 import { dvLimit, record, baseline, techs } from './core'
 import { revive } from './stability'
 import { initStability } from './stability'
@@ -233,7 +233,8 @@ export function migrateSettlements(w: World) {
 
 // Preserve already launched trajectories in legacy saves. Future departures
 // must clear the same exclusion zone as newly planned journeys.
-export function renewBookings(w: World) {
+export function renewBookings(w: World, savedLimit?: number) {
+  if (savedLimit === solarExclusionAU) return
   for (const s of Object.values(w.ships)) {
     const owner = w.factions[s.ownerId]
     const f = onboard(owner, s.engine)

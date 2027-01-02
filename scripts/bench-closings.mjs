@@ -7,7 +7,10 @@ const commerceDetails = [
   ['commerceGround', '売り手照会・直送準備', '  if (\n    !quays.size &&\n    ports.every((b) => !b.ring && b.bodyId === ports[0].bodyId)'],
   ['groundOpening', '地上の注文・資金枠', '  const state: GroundState = {', 'ground'],
   ['groundLots', '商品別の地上需給・既存契約', "      phase = 'opening'", 'ground'],
-  ['groundSpot', '地上の競売・直送比較・成約', '      for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)', 'ground'],
+  ['groundSpot', '地上の競売・直送比較・成約', [
+    '      for (const { book, demand, selling } of markets) if (selling && demand[i]) clearSpot(i, book)',
+    '      for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)',
+  ], 'ground'],
   ['groundGaps', '未充足の記録・後処理', '      for (let r = 0; r < regions.length; r++) {', 'ground'],
   ['commerceBids', '宇宙便の入札・順位付け', '  searches.clear()'],
   ['commerceFreight', '配船・混載', '  for (const bids of options)'],
@@ -61,8 +64,10 @@ export function closingPlugin() {
       if (!file) return
       missing.delete(file)
       function insert(marker, key, after = false, method = 'mark') {
-        const line = '\n' + marker + '\n'
-        if (source.split(line).length !== 2) throw Error('月次診断の境界を特定できません ' + key)
+        const choices = Array.isArray(marker) ? marker : [marker]
+        const lines = choices.map(m => '\n' + m + '\n').filter(m => source.includes(m))
+        const [line] = lines
+        if (lines.length !== 1 || source.split(line).length !== 2) throw Error('月次診断の境界を特定できません ' + key)
         const call = 'globalThis.__benchClosing?.' + method + '("' + key + '");'
         source = source.replace(line, after ? line + call + '\n' : '\n' + call + line)
       }

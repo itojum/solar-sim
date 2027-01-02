@@ -34,7 +34,7 @@ it('rejects power, cooling, propellant, solar clearance and rendezvous violation
   const x = position('earth', 9720.5),
     u = velocity('earth', 9720.5)
   expect(integrate(x, u, 8, 8, d, () => [1, 0, 0])).toBeNull()
-  expect(integrate([0.09, 0, 0], u, 1, 10, d)).toBeNull()
+  expect(integrate([0.3, 0, 0], u, 1, 10, d)).toBeNull()
   expect(integrate(x, u, 600, 600, cruise[3], () => [0.00022, 0, 0])).toBeNull()
   expect(solveCruise('earth', 'mars', 9720.5, 12, 3)).toBeNull()
   expect(solveCruise('earth', 'mars', 9720.5, 401, 3, 20)).toBeNull()
