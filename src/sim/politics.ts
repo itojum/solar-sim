@@ -1,5 +1,6 @@
 import {allowExpedition, finishReview} from './armistice'
 import { openCampaign, participating } from './warOrders'
+import { recordWarIncident } from './warIncidents'
 import { agreePeace } from './postwar'
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { baseIndex, invalidateBases } from './baseIndex'
@@ -203,6 +204,7 @@ export function declareWar(
   war.campaign = openCampaign(w, war)
   finishReview(w, f.id, defender.id)
   w.wars.push(war)
+  recordWarIncident(w, war)
   record(
     w,
     'war',

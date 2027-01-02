@@ -1,3 +1,4 @@
+import { restoreIncidents, reviewSuspensions } from './warIncidents'
 import { openUnionLedger } from './unionLedger'
 import { reviewParentCultures } from './parentCulture'
 import { openCultures, syncCultures } from './cultureLedger'
@@ -109,6 +110,7 @@ function initialize(
   if (w.scenario === 'countries') {
     openCultures(w)
     openUnionLedger(w)
+    restoreIncidents(w)
   }
   return w
 }
@@ -269,6 +271,7 @@ function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
 export function step(w: World) {
   const slot = (++w.day - START_DAY) % 30
   if (w.orbitalDepots) advanceOrbitalDepots(w)
+  if (w.incidents) reviewSuspensions(w)
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)

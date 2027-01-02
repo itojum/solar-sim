@@ -1,4 +1,5 @@
 import { restoreCampaigns } from '../sim/warOrders'
+import { restoreIncidents } from '../sim/warIncidents'
 import { restoreUnionLedger } from '../sim/unionLedger'
 import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
@@ -138,6 +139,7 @@ function frame(candidate?: World, fraction = credit, history = series) {
           lightweight(a),
         ]),
       ),
+    incidents: undefined,
     unionLedger: undefined,
     treaties: undefined,
     deals: undefined,
@@ -287,6 +289,7 @@ function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
     layOutWorld(w)
     restoreCampaigns(w)
     restoreUnionLedger(w)
+    restoreIncidents(w)
     restoreCultures(w)
   }
   const closings = save?.closings?.slice(-12) ?? []

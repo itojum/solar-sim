@@ -10,6 +10,7 @@ export type TradePeriod = {
   balance: number
   gdp: number
   volumes?: Record<string, Record<number, number>>
+  regions?: Record<string, number>
   suppliers?: Record<string, Record<number, number>>
   incoming: number[] | Float64Array
   made: number[] | Float64Array

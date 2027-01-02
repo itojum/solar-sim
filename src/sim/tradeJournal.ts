@@ -3,6 +3,7 @@ import type { Accounts } from './accounts'
 import type { realPrices } from './chain'
 import { YEAR } from './core'
 import { type beginTradePeriod, recordDelivery } from './dutyPolicy'
+import { recordRegionalTrade } from './interestRegions'
 import { marginPoster, tradeMargins } from './tradeMargin'
 import type { Base, World } from './types'
 
@@ -147,7 +148,13 @@ export function postJournal(
       destination.incoming[d.item] += value
       accounts[buyer].incoming[d.item] += value
       accounts[target].incoming[d.item] += value
-      if (trade) recordDelivery(trade[d.buyer], d)
+      if (trade) {
+        recordDelivery(trade[d.buyer], d)
+        if (w.incidents && d.quantity > 0) {
+          recordRegionalTrade(trade[d.buyer], from, d.value)
+          recordRegionalTrade(trade[d.seller], to, d.value)
+        }
+      }
     } else if (d.freight && d.quantity && d.from !== d.to) hasFreight = true
     const m = tradeMargins(d)
     margin(from, accounts[seller], accounts[origin], m.seller, m.inputs)

@@ -8,6 +8,7 @@
 - [遠征先での調停と局地停戦](earth-armistice.md)
 - [戦争ごとの戦域と遠征命令](earth-war-orders.md)
 
+- [遠征による外交事件、地域の関心と通商優遇の停止](earth-incidents.md)
 - [文化人口の配分に数値配列を再利用](earth-culture-speed.md)
 
 - [日次進行と決算の計測範囲](earth-day-profile.md)
