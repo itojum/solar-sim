@@ -1537,7 +1537,7 @@ export function groundMarket(
     const owners =
       transfer ? shipped : days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
     if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
-    else if (!order.resale && !grouped) {
+    else if (!order.resale) {
       // A spot shipment can only attach to a newly opened agreement.
       terms = placeOrder(
         w,
@@ -1715,10 +1715,9 @@ export function groundMarket(
     }
   }
 
-  let grouped = false
   let phase: Inspection = 'opening'
   function clearSpot(i: number, book: Region[]) {
-    grouped = hubs.get(book)?.(products[i].mass, Math.floor(w.day / 30), d => manualReceipt(d, i)) ?? false
+    hubs.get(book)?.(products[i].mass, Math.floor(w.day / 30), d => manualReceipt(d, i))
     const orders = ordersForItem,
       sellers = sellersForItem
     let separate = true
@@ -1820,7 +1819,6 @@ export function groundMarket(
         market.selling = !!market.demand[i] && prepareLots(nextLot, w, market.book, i, market.highest[i])
         if (market.selling) canTrade = true
       }
-      grouped = false
       settlement = 0
       if (canTrade) {
         if (clearing.index) clearing.index.visit(i, clearing.ports, fillContract)

@@ -20,7 +20,7 @@ it('combines regions by nation, preserves a rival offer and rotates spare ports'
   const a = [4, 1, 3, 2].map(p => port('a', p))
   const b = port('b', 9)
   const clear = hub(a.slice(0, 2), a.slice(2), [b, port('c', -12)])
-  expect(clear(1, 0, () => false)).toBe(true)
+  clear(1, 0, () => false)
   expect(a.map(d => d.deferAsk)).toEqual([true, false, true, false])
   expect(b.deferAsk).toBe(false)
   clear(1, 1, () => false)
@@ -38,7 +38,7 @@ it('uses handling capacity and keeps relief and resale outside the ordinary bid 
   expect(bids.map(d => d.deferBid)).toEqual([false, false, true, false, false, false])
   expect(bids[2].order!.columns.left[0]).toBe(10)
   bids[5].order!.columns.left[0] = 0
-  expect(clear(1, 0, () => true)).toBe(false)
+  clear(1, 0, () => true)
   expect(bids.some(d => d.deferBid)).toBe(false)
 })
 

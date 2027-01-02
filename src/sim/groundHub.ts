@@ -48,22 +48,20 @@ export function bodyHub(book: Region[]) {
       demand += desk.demand
       supply += desk.supply
     }
-    if (!demand || !supply) return false
+    if (!demand || !supply) return
 
     // Give each nation a proportional share of the short side for
     // screening only. A port can still win the full lot at settlement.
-    let grouped = false
     for (const { bids, asks, demand: buy, supply: sell } of nations) {
       if (bids.length > 2) {
         bids.sort((a, b) => b.bid - a.bid)
-        grouped = screen(bids, buy * Math.min(1, supply / demand), mass, month, true) || grouped
+        screen(bids, buy * Math.min(1, supply / demand), mass, month, true)
       }
       if (asks.length > 2) {
         asks.sort((a, b) => a.ask - b.ask)
-        grouped = screen(asks, sell * Math.min(1, demand / supply), mass, month, false) || grouped
+        screen(asks, sell * Math.min(1, demand / supply), mass, month, false)
       }
     }
-    return grouped
   }
 }
 
@@ -80,5 +78,4 @@ function screen(lots: (Request | Supply)[], target: number, mass: number, month:
     if (buying) lots[j].depot.deferBid = true
     else lots[j].depot.deferAsk = true
   }
-  return lots.length > leaders + 1
 }
