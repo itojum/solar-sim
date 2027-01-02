@@ -19,7 +19,6 @@ export function financeRecovery(
     !host ||
     host.mergedInto ||
     b.blockade ||
-    b.damage >= 0.65 ||
     !(amount > 0 && expected * 36 >= amount)
   )
     return

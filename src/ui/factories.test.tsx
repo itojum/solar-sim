@@ -58,8 +58,11 @@ it('counts each plant once while distinguishing present restrictions from actual
   b.plant!.stock[material] = 0
   expect(itemCondition(b, f, 35).state).toBe('工事中断')
   b.plant!.stock[material] = 10
+  const reason = itemCondition(b, f, 15).reason
   b.damage = 0.9
-  expect(itemCondition(b, f, 15).reason).toBeTruthy()
+  expect(itemCondition(b, f, 15).reason).toBe(reason)
+  b.damage = 1
+  expect(itemCondition(b, f, 15).reason).toContain('修復')
   expect(
     enterpriseLedger(world, [b]).rows.filter((r) => r.name === factory),
   ).toHaveLength(1)
