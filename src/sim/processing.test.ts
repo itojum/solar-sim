@@ -116,6 +116,8 @@ it('shares one shortage across at most 16 processors and rotates access', () => 
     return b
   })
   source.blockade = 'f1'
+  // Any 16 of them can cover the shortage.
+  for (const b of suppliers) (b.plant.available ??= Array(40).fill(0))[glass] = 1e6
   const gap = shortage(buyer, glass)
   const seen = new Set<string>()
   for (let month = 0; month < 32; month++) {
