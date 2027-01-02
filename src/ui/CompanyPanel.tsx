@@ -1,3 +1,4 @@
+import { groupRoot } from '../sim/companyGroups'
 import { completeValues, companyKeys, companyAxes, companyPosition } from '../sim/companyValues'
 import type { Base, World } from '../sim/types'
 import { date } from './common'
@@ -22,6 +23,7 @@ export function CompanyPanel({
       </p>
       {p.lots.map((l) => {
         const f = world.companies?.[l.owner]
+        const root = f && groupRoot(world, f)
         const v = completeValues(world.seed, f?.id ?? b.id + '/' + p.item, f?.values)
         const branch = f?.branches.find(
           (r) => r.base === b.id && r.name === name,
@@ -107,6 +109,12 @@ export function CompanyPanel({
                   ／ 創業 {f.founded == null ? '不明' : date(f.founded)} ／
                   出資者 創業地の{f.specialty}組合
                 </p>
+                {root && root !== f && (
+                  <p title="地上の原料調達で同じグループの企業を優先。支払額は変わりません。">
+                    {root.identity?.name ?? root.id}グループ（{f.group?.equity ? '出資参加' : '分社'}）
+                  </p>
+                )}
+                {f.group === null && <p>グループから独立済み</p>}
                 <p>
                   信頼 {(f.trust?.score ?? 50).toFixed(2)} / 100（中立50・四半期更新）
                 </p>

@@ -114,6 +114,7 @@ export function splitCompany(
   const child: Company = {
     id,
     parentCompany: f.id,
+    group: { parent: f.id, since: w.day, equity: false },
     home: b.id,
     specialty: r.name,
     country: f.country,

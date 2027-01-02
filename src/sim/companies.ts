@@ -1,3 +1,4 @@
+import { reviewGroups } from './companyGroups'
 import * as branchFacts from './branchFacts'
 import { acquireBusinesses, annualReview } from './reorganizationWasm'
 import { leavePlot, purchase } from './companyRightsWasm'
@@ -45,6 +46,7 @@ export type Company = {
   values?: CompanyValues
   management?: Management
   parentCompany?: string
+  group?: { parent: string; since: number; equity: boolean } | null
   successor?: string
   identity?: Identity
   reports?: Reports
@@ -372,8 +374,9 @@ export function closeCompanies(w: World) {
     }
   }
   growCompanies(w, live)
+  const age = w.day - START_DAY
+  if (age % 90 === 0) reviewGroups(w, live, age % 360 === 0)
   if (engine?.world) {
-    const age = w.day - START_DAY
     if (age % 90 === 0) acquireBusinesses(engine.world, w, live)
     if (age % 360 === 0) annualReview(engine.world, w, live, counts)
     return
