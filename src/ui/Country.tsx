@@ -782,6 +782,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
       {w.scenario === 'countries' && w.unionLedger && (
         <OpeningUnions
           country={f.countryId ?? ''}
+          suspended={w.incidents?.suspendedUntil}
           ledger={w.unionLedger}
           treaties={w.treaties}
           factions={w.factions}

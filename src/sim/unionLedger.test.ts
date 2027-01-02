@@ -1,3 +1,5 @@
+import { knowledgeLink } from './technology'
+import { crossBorder } from './migration'
 import { expect, it } from 'vitest'
 import { coldWorld, relationKey } from './index'
 import { openUnionLedger, restoreUnionLedger } from './unionLedger'
@@ -146,4 +148,24 @@ it('交渉ごとの協定と復元した協定は同じ注文を一度だけ減�
   }
   w.treaties = { [key]: { ...t, level: 0 } }
   expect(tariff(w, 'f1', 'f0', 15)).toBe(rate)
+})
+
+it('共同研究と移住の権利は有効な条項に限り、軍事研究を含めない', () => {
+  const { w, key } = fixture()
+  const a = w.factions.f0,
+    b = w.factions.f1
+  a.countryId = 'de'
+  b.countryId = 'fr'
+  w.relations[key] = 35
+  openUnionLedger(w)
+  const eu = w.unionLedger!.unions.find((u) => u.id === 'EU')!
+  for (const c of eu.clauses) c.until = w.day + 1
+  const from = w.bases[a.capitalId],
+    to = w.bases[b.capitalId]
+  expect(crossBorder(w, from, to, 0)).toBe(1)
+  expect(knowledgeLink(w, a, b, '生産')).toBe('共同研究協定')
+  expect(knowledgeLink(w, a, b, '軍事')).toBeUndefined()
+  w.day++
+  expect(crossBorder(w, from, to, 0)).toBeLessThan(1)
+  expect(knowledgeLink(w, a, b, '生産')).not.toBe('共同研究協定')
 })

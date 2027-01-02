@@ -1,10 +1,15 @@
-import { bodyNames } from '../sim/core'
+import { bodyNames, relationKey } from '../sim/core'
 import type { World } from '../sim/types'
 import { useState } from 'react'
 import { Combo } from './Combo'
 import { earthUnions, type UnionScope } from '../data/earthUnions'
 import type { UnionLedger } from '../sim/unionLedger'
-import { electorate, eligibleParties, tradeAgreement } from '../sim/unions'
+import {
+  electorate,
+  eligibleParties,
+  tradeAgreement,
+  powers,
+} from '../sim/unions'
 import { unionClauses } from '../data/unionClauses'
 
 function coverage(scope: UnionScope) {
@@ -25,6 +30,7 @@ type Props = {
   country: string
   id: string
   day: number
+  suspended?: Record<string, number>
   ledger?: UnionLedger
   treaties?: World['treaties']
   factions?: World['factions']
@@ -35,6 +41,7 @@ export function OpeningUnions({
   id,
   day,
   ledger,
+  suspended,
   factions,
   treaties,
 }: Props) {
@@ -133,11 +140,55 @@ export function OpeningUnions({
               <th>必要段階</th>
               <th>適用範囲</th>
               <th>自国の批准・期限</th>
+              <th>効力・制限</th>
             </tr>
           </thead>
           <tbody>
             {selected.clauses.map((c, i) => {
               const detail = unionClauses[c.name]
+              const parties = eligibleParties(selected, c, day)
+              const mandate = powers[c.name]
+              const conflicts = mandate
+                ? entries
+                    .filter(
+                      ({ u, clauses }) =>
+                        u !== selected &&
+                        clauses.some((term) => powers[term.name] === mandate),
+                    )
+                    .map(({ u }) => label(u))
+                : []
+              const stops =
+                detail.field === '通商・物流'
+                  ? parties
+                      .filter(
+                        (other) =>
+                          other !== id &&
+                          (suspended?.[relationKey(id, other)] ?? 0) > day,
+                      )
+                      .map((other) => factions?.[other]?.name ?? other)
+                  : []
+              const notes: string[] = []
+              if (mandate) notes.push(mandate + 'を委譲')
+              if (conflicts.length)
+                notes.push('権限競合　' + conflicts.join('・'))
+              if (stops.length)
+                notes.push('制裁による優遇停止　' + stops.join('・'))
+              if (c.counter && c.targets)
+                notes.push(
+                  '対抗対象　' +
+                    c.targets.map((x) => factions?.[x]?.name ?? x).join('・'),
+                )
+              if (
+                [
+                  '緊急供給',
+                  '最低購入量',
+                  '救援物資の共同備蓄',
+                  '事業単位の費用分担',
+                  '会計報告',
+                  '案件別の共同出資',
+                ].includes(c.name)
+              )
+                notes.push('協議のみ・自動移転なし')
               const status =
                 day < c.since
                   ? '発効前'
@@ -159,6 +210,11 @@ export function OpeningUnions({
                   <td>Lv.{detail.level}</td>
                   <td>{coverage(c.scope)}</td>
                   <td>{status}</td>
+                  <td>
+                    {parties.includes(id)
+                      ? notes.join('／') || '発効中'
+                      : '対象外'}
+                  </td>
                 </tr>
               )
             })}

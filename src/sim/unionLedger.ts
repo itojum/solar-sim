@@ -56,6 +56,8 @@ const schedules = new WeakMap<
     since: number
     until: number
     pairs: Set<string>
+    movement: Set<string>
+    labs: Set<string>
     customs: Map<string, string[]>
   }
 >()
@@ -63,12 +65,17 @@ function scheduleAt(unions: Union[], day: number) {
   const schedule = schedules.get(unions)
   if (schedule && schedule.since <= day && day < schedule.until) return schedule
   const pairs = new Set<string>()
+  const movement = new Set<string>()
+  const labs = new Set<string>()
   const customs = new Map<string, string[]>()
   let until = Infinity
   for (const union of unions) {
     for (const c of union.clauses) {
       if (
-        (c.name !== '関税撤廃' && c.name !== '共通対外税率') ||
+        (c.name !== '関税撤廃' &&
+          c.name !== '共通対外税率' &&
+          c.name !== '就労・居住の自由' &&
+          c.name !== '共同研究所') ||
         c.scope.kind !== 'all' ||
         c.items
       )
@@ -86,12 +93,18 @@ function scheduleAt(unions: Union[], day: number) {
         for (const id of parties) customs.set(id, parties)
         continue
       }
+      const granted =
+        c.name === '就労・居住の自由'
+          ? movement
+          : c.name === '共同研究所'
+            ? labs
+            : pairs
       for (let i = 0; i < parties.length; i++)
         for (let j = 0; j < i; j++)
-          pairs.add(relationKey(parties[i], parties[j]))
+          granted.add(relationKey(parties[i], parties[j]))
     }
   }
-  const current = { since: day, until, pairs, customs }
+  const current = { since: day, until, pairs, customs, movement, labs }
   schedules.set(unions, current)
   return current
 }
@@ -103,4 +116,10 @@ export function unionFreeTrade(unions: Union[], day: number, key: string) {
 export function customsGroup(w: World, id: string) {
   if (w.unionLedger)
     return scheduleAt(w.unionLedger.unions, w.day).customs.get(id)
+}
+
+export function sharedRight(w: World, key: string, right: 'movement' | 'labs') {
+  return (
+    !!w.unionLedger && scheduleAt(w.unionLedger.unions, w.day)[right].has(key)
+  )
 }
