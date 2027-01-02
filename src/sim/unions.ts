@@ -15,6 +15,19 @@ export type UnionClause = Term & {
   required: boolean
   ratified: string[]
   targets?: string[]
+  defence?: {
+    guarantee?: '独立保証' | '中立保証'
+    causes?: (
+      | '独立保証'
+      | '中立保証'
+      | '限定防衛'
+      | '広域防衛'
+      | '同盟援助'
+      | '第三国介入'
+    )[]
+    intervention?: boolean
+    offensive?: boolean
+  }
   items?: Record<string, { protected: number[]; preferred: number[] }>
 }
 

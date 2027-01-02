@@ -9,6 +9,8 @@ import {
 } from './unions'
 
 export type UnionLedger = {
+  homelands?: Record<string, import('../data/earthCountries').EarthArea[]>
+  politics?: import('./unionPolitics').CouncilBook
   mediations?: import('./armistice').Mediation[]
   unions: Union[]
   // 直近の通商審査時点の輸入国別の保護品目。途中読込でも更新しない。
@@ -50,17 +52,27 @@ export function restoreUnionLedger(w: World) {
 // unions 配列を差し替える。満了日を跨いだ場合も国ペアを再評価する。
 const schedules = new WeakMap<
   Union[],
-  { since: number; until: number; pairs: Set<string> }
+  {
+    since: number
+    until: number
+    pairs: Set<string>
+    customs: Map<string, string[]>
+  }
 >()
-export function unionFreeTrade(unions: Union[], day: number, key: string) {
+function scheduleAt(unions: Union[], day: number) {
   const schedule = schedules.get(unions)
-  if (schedule && schedule.since <= day && day < schedule.until)
-    return schedule.pairs.has(key)
+  if (schedule && schedule.since <= day && day < schedule.until) return schedule
   const pairs = new Set<string>()
+  const customs = new Map<string, string[]>()
   let until = Infinity
   for (const union of unions) {
     for (const c of union.clauses) {
-      if (c.name !== '関税撤廃' || c.scope.kind !== 'all' || c.items) continue
+      if (
+        (c.name !== '関税撤廃' && c.name !== '共通対外税率') ||
+        c.scope.kind !== 'all' ||
+        c.items
+      )
+        continue
       if (c.since > day) until = Math.min(until, c.since)
       if (c.until !== undefined && c.until > day)
         until = Math.min(until, c.until)
@@ -70,11 +82,25 @@ export function unionFreeTrade(unions: Union[], day: number, key: string) {
           until = Math.min(until, member.until)
       }
       const parties = eligibleParties(union, c, day)
+      if (c.name === '共通対外税率') {
+        for (const id of parties) customs.set(id, parties)
+        continue
+      }
       for (let i = 0; i < parties.length; i++)
         for (let j = 0; j < i; j++)
           pairs.add(relationKey(parties[i], parties[j]))
     }
   }
-  schedules.set(unions, { since: day, until, pairs })
-  return pairs.has(key)
+  const current = { since: day, until, pairs, customs }
+  schedules.set(unions, current)
+  return current
+}
+
+export function unionFreeTrade(unions: Union[], day: number, key: string) {
+  return scheduleAt(unions, day).pairs.has(key)
+}
+
+export function customsGroup(w: World, id: string) {
+  if (w.unionLedger)
+    return scheduleAt(w.unionLedger.unions, w.day).customs.get(id)
 }
