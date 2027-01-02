@@ -1,6 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { buildPayment } from './buildPayment'
 import { upkeepFactor } from './vintage'
 import { resources, YEAR } from './core'
 import {
@@ -91,7 +89,6 @@ export function buyMaterial(
   client: Client,
   units: number,
 ) {
-  if (engine?.world) return buildPayment(engine.world, w, b, f, client, units)
   const p = b.plant!
   // Settlers build with what they brought before they buy anything.
   const brought = Math.min(units, b.kit ?? 0)

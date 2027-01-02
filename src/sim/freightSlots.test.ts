@@ -166,11 +166,7 @@ it('rejects a second reservation against the same handling capacity or fuel', ()
   expect(w.slots?.ports[a.id]).toEqual({ reserved: 1, fuel: 10 })
 })
 
-it('returns an unused slot and debits the responsible desk in one Wasm closing', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('returns an unused slot and debits the responsible desk in one closing', async () => {
   const { w, a, b, offer, key } = market()
   offer()
   w.day = w.slots!.routes[key].next + 31
@@ -183,10 +179,6 @@ it('returns an unused slot and debits the responsible desk in one Wasm closing',
     }
   }
   const expected = run(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   expect(run(w)).toEqual(expected)
   expect(w.slots!.penalties).toBeGreaterThan(0)
-  expect(e.world!.counts[191]).toBe(1)
 })

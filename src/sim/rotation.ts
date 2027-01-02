@@ -2,6 +2,13 @@ import { START_DAY } from './core'
 import { lifeReserves } from './stability'
 import type { Base } from './types'
 
+// Closings between updates of records that are shown but never read by the
+// simulation. Cash, stock and payroll are still settled at every closing.
+export const reviewMonths = {
+  // The countries that made the goods in store.
+  origins: 3,
+}
+
 // Serial base IDs are never recycled. Split ordinary reviews into cohorts of
 // roughly 12, with at least two reviews a year even in very old worlds.
 export function reviewCycle(count: number) {

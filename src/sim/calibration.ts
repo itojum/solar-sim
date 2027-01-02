@@ -1,6 +1,4 @@
 import { earthCountries } from '../data/earthCountries'
-import { dailyBatch } from '../wasm/utilities'
-import { engine } from '../wasm/engine'
 import type { Service } from './services'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
@@ -104,26 +102,16 @@ export function calibrateOpening(
         operateFacilities(sim, b, sim.factions[b.ownerId])
         if (!period) refresh(b, sim.factions[b.ownerId])
       }
-    const utilities = dailyBatch(engine?.world)
     for (let remaining = 30; remaining > 0;) {
       sim.day++
       groundArrivals(sim)
-      if (utilities) {
-        let days = remaining
-        for (const load of sim.ground?.transit ?? [])
-          days = Math.min(days, Math.ceil(load.arrive - sim.day))
-        utilities.rehearse(sites, sim.day, days)
-        remaining -= days
-        sim.day += days - 1
-      } else {
-        for (const b of sites) {
-          economy(b, sim.day)
-          b.population = w.bases[b.id].population
-        }
-        remaining--
+      for (const b of sites) {
+        economy(b, sim.day)
+        b.population = w.bases[b.id].population
       }
+      remaining--
     }
-    productionMonth(sim, 1, true, openProductionMonth(sim, false))
+    productionMonth(sim, true, openProductionMonth(sim, false))
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)

@@ -89,35 +89,3 @@ it('orders hulls before a cargo is left behind, and no more than it needs', () =
   planFleets(w)
   expect(coming()).toHaveLength(1)
 })
-
-it('orders the same hull for a profitable future line in Wasm', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, from, line } = pair()
-  const f = w.factions[from.ownerId]
-  const moon = found(w, f, 'colony', 'moon', '月面港', 1000) as Port
-  moon.plant.price[copper] = 1000
-  moon.plant.stock[copper] = 0
-  moon.plant.target[copper] = 1000
-  from.plant.price[copper] = 1
-  from.facilities[5].level = 0
-  delete from.parked
-  for (const b of Object.values(w.bases)) delete b.shipOrders
-  for (const id in w.ships) delete w.ships[id]
-  const trade = { ...line(1500, 900), to: moon.id, buyer: moon.ownerId }
-  w.lines = { [lineKey(from, moon, copper)]: trade }
-  function run(world: typeof w) {
-    planFleets(world)
-    const orders = Object.values(world.ships).filter((s) => s.delivery)
-    return orders.map((s) => [s.originId, s.targetId, s.delivery!.hull.maxMass])
-  }
-  const expected = run(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  expect(run(w)).toEqual(expected)
-  expect(expected).toHaveLength(1)
-  expect(e.world!.counts[192]).toBe(1)
-})

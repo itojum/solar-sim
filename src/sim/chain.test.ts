@@ -38,7 +38,7 @@ it('keeps the link until the year is over', () => {
 })
 
 it('stays additive across links and resumes from a save in mid-year', () => {
-  const w = createWorld(5)
+  const w = createWorld(77)
   for (let i = 0; i < 400; i++) step(w)
   expect(w.chain!.factor).not.toBe(1)
   const saved = JSON.parse(JSON.stringify(w)) as typeof w
@@ -77,22 +77,4 @@ it('separates a price change from growth in net volume across multiple links', (
       linkYear(w)
     }
   }
-})
-
-it('revalues intermediate goods and untraded sectors through Zig', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, c } = year(900, 0.1, 100)
-  c.volume[40] = 10
-  c.value[40] = 5
-  const ref = structuredClone(w)
-  linkYear(ref)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  linkYear(w)
-  expect(e.world!.counts[34]).toBe(1)
-  expect(w.chain).toEqual(ref.chain)
 })

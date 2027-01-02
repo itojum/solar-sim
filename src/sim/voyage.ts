@@ -1,4 +1,3 @@
-import { engine as wasm } from '../wasm/engine'
 import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
 import { voyageCalendar, voyageIds } from './shipIds'
@@ -25,20 +24,8 @@ import type { Ship, World } from './types'
 // A colony's funded landing forecast already includes transit risk.
 // Ordinary flights are assessed independently on each outbound/return leg.
 export function voyageRisk(w: World, s: Ship) {
-  return assess(w, s, false)
-}
-function assess(w: World, s: Ship, depart: boolean) {
   const r = s.route
   if (!r || s.kind === 'colony') return 0
-  if (wasm?.world) {
-    const result = wasm.world.run(25, voyageInputs(w, s, depart), 3)
-    if (depart) {
-      w.rngState = result[1]
-      if (result[2] >= 0) s.failureDay = result[2]
-      else delete s.failureDay
-    }
-    return result[0]
-  }
   const { port, tech, engine, limit } = voyageConditions(w, s)
   const load = clamp(r.dv / limit, 1)
   const exposure = Math.min(
@@ -160,13 +147,11 @@ export function checkVoyages(w: World) {
       const leg = r.from + '/' + r.to + '/' + r.depart
       if (s.checkedLeg !== leg) {
         s.checkedLeg = leg
-        s.risk = assess(w, s, true)
+        s.risk = voyageRisk(w, s)
         underwriting(w, s)
-        if (!wasm?.world) {
-          delete s.failureDay
-          if (roll(w) < s.risk)
-            s.failureDay = day + Math.floor(roll(w) * (r.arrive - day + 1))
-        }
+        delete s.failureDay
+        if (roll(w) < s.risk)
+          s.failureDay = day + Math.floor(roll(w) * (r.arrive - day + 1))
       }
     }
     if (s.failureDay !== undefined && day >= s.failureDay) loseShip(w, s)
@@ -184,29 +169,6 @@ export function checkVoyages(w: World) {
     }
   }
   return { ports, passengers }
-}
-
-export function voyageInputs(w: World, s: Ship, depart = false) {
-  const r = s.route!
-  const { port, tech, engine, limit } = voyageConditions(w, s)
-  return [
-    r.dv,
-    limit,
-    r.depart,
-    r.arrive,
-    +(s.kind === 'warship'),
-    +(s.kind === 'cargo'),
-    port?.damage ?? 0,
-    port?.institutions?.ai ?? 0,
-    tech.weapons,
-    engine,
-    tech.navigation,
-    s.travel ? tech.life : 1,
-    s.freighter?.usage?.wear ?? 0,
-    s.freighter?.service?.paid ?? 1,
-    w.day,
-    depart ? w.rngState : -1,
-  ]
 }
 
 function voyageConditions(w: World, s: Ship) {

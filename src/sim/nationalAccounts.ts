@@ -1,7 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { reconcileLedger } from './reconcileWasm'
-import { engine } from '../wasm/engine'
-import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
 import { postWorkplaceAccounts, annualizeTaxes, type TaxAssessment } from './tax'
 import {
@@ -124,7 +121,6 @@ export function reconcile(
   indices?: Map<Base, number>,
   taxes?: TaxAssessment,
 ) {
-  if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -235,7 +231,6 @@ export function reconcile(
   }
 }
 export function auditBudgets(w: World) {
-  if (engine?.world) return auditLedger(w, engine.world)
   for (const id in w.factions) {
     const f = w.factions[id],
       a = f.accounts,

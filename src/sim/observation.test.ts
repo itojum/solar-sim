@@ -93,11 +93,7 @@ it('uses the replacement basket after another closing and rebuilds supplier tota
   expect(f.monitor).toEqual(loaded.factions.f0.monitor)
 })
 
-it('matches Wasm warning order, supplier shares and notification history across reloads', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('keeps warning order, supplier shares and notification history across reloads', async () => {
   const w = createWorld(2026)
   for (let i = 0; i < 30; i++) step(w)
   const f = w.factions.f0
@@ -127,11 +123,7 @@ it('matches Wasm warning order, supplier shares and notification history across 
     return world
   }
   const reference = observe(structuredClone(w))
-  const wasm = testEngine()
-  setEngine(wasm)
-  onTestFinished(() => setEngine(undefined))
   const actual = observe(w)
-  expect(wasm.world!.counts[96]).toBe(25)
   expect(actual.factions.f0.monitor!.issues).toHaveLength(5)
   for (const id in w.factions)
     expect(actual.factions[id].monitor).toEqual(reference.factions[id].monitor)

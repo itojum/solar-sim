@@ -12,6 +12,9 @@
 - [地球25か国の連合台帳・条項と域内自由貿易](earth-treaties.md)
 - [地球25か国の文化人口の保存と移動](earth-culture.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
+- [一時データの再利用による計算削減](ported-savings.md)
+- [Zig・Wasm版の削除](wasm-removal.md)
+- [200年時点の負荷削減と見送った間引き](late-game-cadence.md)
 - [レコードの内部レイアウトを揃えて決算を軽減](record-layouts.md)
 - [観察レンズと詳細・統計の整理](observation-lenses.md)
 - [年次の企業投資の候補探索を計測](investment-time.md)
@@ -67,7 +70,7 @@
 - [被災都市の商社再参入](relief-desk.md)
 - [人手不足と賃金](scarcity-pay.md)
 - [入植時の施肥と養分回収（#395）](settler-nutrients.md)
-- [段階5　実Workerへの統合](zig-wasm-integration.md)
+- [段階5　実Workerへの統合（削除済み）](zig-wasm-integration.md)
 
 ## 2026-12-28
 

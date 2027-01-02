@@ -251,52 +251,8 @@ it('does not treat just-in-time supplies as grounds for emergency relocation', (
   expect(b.demography!.incoming).toBe(0)
 })
 
-it('settles Zig migration in one ledger, preserving border rules, booked beds and transfer history', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const e = testEngine()
-  onTestFinished(() => setEngine(undefined))
-  for (const setup of [fixture, shortage, competingHosts]) {
-    setEngine(undefined)
-    const { w, a, b } = setup()
-    if (setup === shortage)
-      w.ships.arriving = {
-        travel: 'migration',
-        passengers: 9,
-        targetId: b.id,
-        route: {},
-      } as (typeof w.ships)[string]
-    const actual = structuredClone(w)
-    const before = e.world!.counts[84]
-    migrate(w)
-    setEngine(e)
-    migrate(actual)
-    expect(e.world!.counts[84]).toBe(before + 1)
-    for (const base of [a, b]) {
-      const other = actual.bases[base.id]
-      expect(other.population).toBe(base.population)
-      expect(other.demography).toEqual(base.demography)
-      expect(other.labor).toEqual(base.labor)
-      expect(other.balance).toEqual(base.balance)
-      expect(other.growth).toBe(base.growth)
-      expect(other.academy).toEqual(base.academy)
-      expect(other.households).toEqual(base.households)
-    }
-    expect(actual.chronicle).toEqual(w.chronicle)
-    expect(actual.movementHistory).toEqual(w.movementHistory)
-  }
-})
-
-it('moves ordered holdings and redistributes savings from unoccupied groups in the same migration pass', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('moves ordered holdings and redistributes savings from unoccupied groups in the same migration pass', async () => {
   const { newHouseholds } = await import('./households')
-  onTestFinished(() => setEngine(undefined))
-  setEngine(undefined)
   const { w, a, b } = fixture()
   const src = (a.households ??= newHouseholds()).groups
   const dst = (b.households ??= newHouseholds()).groups
@@ -313,7 +269,6 @@ it('moves ordered holdings and redistributes savings from unoccupied groups in t
   expect(a.demography!.outgoing).toBeGreaterThan(0)
   expect(dst[0].fundUnits).toBeUndefined()
   expect(dst[1].fundUnits?.c).toBeGreaterThan(3.2)
-  setEngine(testEngine())
   migrate(copy)
   for (const base of [a, b]) {
     expect(JSON.stringify(copy.bases[base.id].households)).toBe(

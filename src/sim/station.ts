@@ -1,5 +1,3 @@
-import { stationFerries } from './stationWasm'
-import { engine } from '../wasm/engine'
 import { residentsChanged } from './economy'
 import { repairUnits } from './facilities'
 import { transfer } from './logistics'
@@ -120,7 +118,6 @@ function deliver(
 // makers. Without a ferry the crew ages, dies and finally leaves the station
 // empty.
 export function serveStations(w: World) {
-  if (engine?.world) return stationFerries(engine.world, w, stationCrew)
   for (const id in w.bases) {
     const b = w.bases[id]
     if (

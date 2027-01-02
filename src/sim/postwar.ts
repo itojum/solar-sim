@@ -1,5 +1,3 @@
-import { engine } from '../wasm/engine'
-import type { liveWorld } from '../wasm/live'
 import { record, YEAR } from './core'
 import { repairUnits } from './facilities'
 import { material } from './materialId'
@@ -145,7 +143,6 @@ function finish(w: World, c: PeaceTerms) {
 // month's outlays. Incoming reparations cannot fund another treaty this month.
 export function settlePeace(w: World) {
   if (!w.postwar?.length) return
-  if (engine?.world) return postwarLedger(w, w.postwar, engine.world)
   const room = new Map<string, number>()
   for (const c of w.postwar) {
     const g = w.factions[c.payer]?.budget
@@ -201,85 +198,6 @@ export function settlePeace(w: World) {
         to.balance += annual
       }
     }
-    if (w.day < c.end) return true
-    finish(w, c)
-    return false
-  })
-  if (!w.postwar.length) w.postwar = undefined
-}
-
-function postwarLedger(
-  w: World,
-  terms: PeaceTerms[],
-  live: ReturnType<typeof liveWorld>,
-) {
-  const ids = new Map<string, number>()
-  for (const c of terms) {
-    if (!ids.has(c.payer)) ids.set(c.payer, ids.size)
-    if (!ids.has(c.recipient)) ids.set(c.recipient, ids.size)
-  }
-  const rows = [w.day, ids.size, 0]
-  for (const id of ids.keys()) {
-    const f = w.factions[id],
-      b = f.budget
-    rows.push(
-      b?.reserves ?? 0,
-      b?.spending ?? 0,
-      b?.revenue ?? 0,
-      b?.balance ?? 0,
-      b?.reparationsPaid ?? 0,
-      b?.reparationsReceived ?? 0,
-      +!!(b && !f.mergedInto),
-      +!!b?.finance?.missed,
-      0,
-    )
-  }
-  for (const b of Object.values(w.bases)) {
-    const a = b.plant?.warrant
-    if (!a || !ids.has(a.owner)) continue
-    rows.push(ids.get(a.owner)!, a.arms, a.works)
-    rows[2]++
-  }
-  const start = rows.length
-  for (const c of terms) {
-    const b = w.bases[c.baseId]
-    const war = w.wars.some(
-      (x) =>
-        (x.attacker === c.payer && x.defender === c.recipient) ||
-        (x.attacker === c.recipient && x.defender === c.payer),
-    )
-    rows.push(
-      ids.get(c.payer)!,
-      ids.get(c.recipient)!,
-      c.start,
-      c.end,
-      c.limit,
-      c.paid,
-      +(b.ownerId === c.host && b.status !== 'abandoned'),
-      b.damage,
-      c.floor,
-      c.remainingDamage,
-      +(c.lastPayment === w.day),
-      +war,
-    )
-  }
-  const result = live.ledger(116, rows.length, (d) => d.set(rows))
-  for (const [id, i] of ids) {
-    const b = w.factions[id].budget
-    if (!b) continue
-    const k = 3 + 9 * i
-    b.reserves = result[k]
-    b.spending = result[k + 1]
-    b.revenue = result[k + 2]
-    b.balance = result[k + 3]
-    if (result[k + 4]) b.reparationsPaid = result[k + 4]
-    if (result[k + 5]) b.reparationsReceived = result[k + 5]
-  }
-  w.postwar = terms.filter((c, i) => {
-    const k = start + 12 * i
-    c.paid = result[k + 5]
-    c.remainingDamage = result[k + 9]
-    if (result[k + 10]) c.lastPayment = w.day
     if (w.day < c.end) return true
     finish(w, c)
     return false

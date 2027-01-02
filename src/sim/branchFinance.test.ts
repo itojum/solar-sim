@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
-import { creditMonth, openBank, businessDebt, drawEquipment } from './credit'
+import {
+  creditMonth,
+  openBank,
+  businessDebt,
+  drawEquipment,
+  equipmentCredit,
+  withLoanIndex,
+} from './credit'
 import { collectBranch, releaseBranch, remitBranch } from './branchFinance'
 import { START_DAY, YEAR } from './core'
 import { fundSettlers } from './siteFixture'
@@ -118,4 +125,26 @@ it('recovers exit proceeds first and writes off the shortfall without recourse',
   expect(bank.writeOff).toBe(5)
   expect(f.cash).toBe(10)
   expect(x.reserves).toBe(before)
+})
+
+it('shares the credit limit across headquarters, branches and operators in posting order', () => {
+  const { w, b, f, r, bank } = fixture()
+  r.remitted = 100
+  const loan = {
+    base: b.id, name: '支店', balance: 10, principal: 10,
+    rate: 0.03, age: 1, missed: 0, stake: 0,
+  }
+  for (let i = 0; i < 25; i++)
+    bank.book.push({ ...loan, company: 'other' })
+  const headquarters = { ...loan, company: f.id }
+  bank.book.push(headquarters)
+  withLoanIndex(() => {
+    expect(equipmentCredit(w, f, r)).toBe(240)
+    bank.book.push({ ...loan, branch: { owner: f.id, activity: 'branch' } })
+    bank.book.push({ ...loan, operator: { owner: f.id, activity: 'operator' } })
+    expect(equipmentCredit(w, f, r)).toBe(220)
+    headquarters.balance = 3
+    expect(equipmentCredit(w, f, r)).toBe(227)
+  })
+  expect(equipmentCredit(w, f, r)).toBe(227)
 })

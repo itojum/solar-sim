@@ -97,7 +97,7 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
   }
   for (let i = 0; i < pool.groups.length; i++)
     pool.groups[i].savings = deposits[i]
-  const shares = settleHouseholds(market, net, sites)
+  settleHouseholds(market, net, sites)
 
   // Record consumption at the point of delivery. The members of each
   // stratum fund that bill in proportion to their existing deposits. Return
@@ -124,16 +124,13 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
     for (let i = 0; i < pool.groups.length; i++) {
       const row = pool.groups[i],
         g = h.groups[i]
-      const pos = 24 * city + 6 * i
-      const members = shares
-        ? shares[pos]
-        : row.population
-          ? g.population / row.population
-          : people
-      g.wages = shares ? shares[pos + 1] : row.wages * payShare
-      g.support = shares ? shares[pos + 2] : row.support * payShare
-      g.dividends = shares ? shares[pos + 3] : row.dividends * equity
-      g.spent = shares ? shares[pos + 4] : row.spent * purchases
+      const members = row.population
+        ? g.population / row.population
+        : people
+      g.wages = row.wages * payShare
+      g.support = row.support * payShare
+      g.dividends = row.dividends * equity
+      g.spent = row.spent * purchases
       g.reserveTarget = row.reserveTarget! * members
       g.essential = row.essential * people
       g.optional = row.optional * people
@@ -144,11 +141,8 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
       g.durables = (g.durables ?? 0) + g.durableBought
       g.serviceOrder = row.serviceOrder! * people
       g.leisure = row.leisure
-      if (shares) g.savings = shares[pos + 5]
-      else {
-        if (deposits[i] > 0) g.savings *= 1 - row.spent / deposits[i]
-        g.savings += g.wages + g.support + g.dividends
-      }
+      if (deposits[i] > 0) g.savings *= 1 - row.spent / deposits[i]
+      g.savings += g.wages + g.support + g.dividends
     }
   }
 }
