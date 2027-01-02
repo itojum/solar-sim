@@ -44,3 +44,23 @@ it('spares busy or export-dependent lines and leaves unmanned production alone',
   b.plant!.inquiries.fill(0)
   expect(reviewCapacity(b)).toBe(false)
 })
+
+it('mothballs unused city capacity before insolvency and preserves restart headroom', () => {
+  const b = createWorld(168).bases.b0
+  const local = b.industry! / 3
+  b.population = local * 1000
+  b.maintenancePaid = 1
+  b.damage = 0
+  delete b.repairs
+  b.plant!.inquiries = Array(40).fill(0)
+  b.utilization = 0.35
+  expect(reviewCapacity(b)).toBe(false)
+  b.utilization = 0.34
+  for (let i = 0; i < 20; i++) reviewCapacity(b)
+  expect(b.industry).toBeCloseTo(2 * local)
+  b.maintenancePaid = 0.8
+  for (let i = 0; i < 20; i++) reviewCapacity(b)
+  expect(b.industry).toBeCloseTo(1.5 * local)
+  b.maintenancePaid = 1
+  expect(reviewCapacity(b)).toBe(false)
+})

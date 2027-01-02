@@ -2,6 +2,7 @@
 
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
+- [国と都市の増加による計算時間](earth-nation-cost.md)
 - [地球25か国の外交・文化・艦隊と通商の検証](earth-followup.md)
 - [地球25か国で増えた処理の内訳](earth-breakdown.md)
 - [地球25か国と10地域の負荷比較](earth-comparison.md)
