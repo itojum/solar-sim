@@ -1,4 +1,4 @@
-import { openCultures, syncCultures } from './cultureLedger'
+import { syncCultures } from './cultureLedger'
 import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
@@ -113,7 +113,7 @@ function initialize(
   calibrateOpening(w, rehearsal, cold ? step : undefined)
   for (const b of Object.values(w.bases)) closeOccupations(b)
   closeIncomeAccounts(w)
-  if (w.scenario === 'countries') openCultures(w)
+  // Benchmark only: identical 25 countries without initializing the optional culture ledgers.
   return w
 }
 function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
