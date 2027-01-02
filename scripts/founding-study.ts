@@ -2,7 +2,7 @@ import { step } from '../src/sim/index'
 import { headquartersLimit } from '../src/sim/companyDivision'
 import { START_DAY } from '../src/sim/core'
 import { availableCash } from '../src/sim/branchCash'
-import { entryYield, founder, sustainedSales } from '../src/sim/entry'
+import { entryYield, founder, foundingReserve, sustainedSales } from '../src/sim/entry'
 import { investable } from '../src/sim/investmentCash'
 import { upgradeResearchSave } from '../src/sim/researchSave'
 import { layOutWorld } from '../src/sim/shapes'
@@ -39,7 +39,7 @@ function obstacle(w: World, b: Base, name: string, minimum: number, full: boolea
   if (!(cost > 0)) return '簿価なし'
   const reserves = p.lots.length > 1 ? l.employer!.reserves : x.reserves
   const payroll = (p.lots.length > 1 ? l.employer!.payroll : x.payroll) ?? 0
-  if (reserves < cost + 6 * payroll) return '給与6期分の余力不足'
+  if (reserves < cost + foundingReserve * payroll) return '給与の余力不足'
   if (investable(x) < cost || (p.lots.length > 1 && availableCash(x, l, p) < cost))
     return '出資できる現金不足'
   if (!(entryYield(b, name, w.day) > 1 / 60)) return '60期で回収不可'

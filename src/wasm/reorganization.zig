@@ -98,11 +98,13 @@ const Candidate = extern struct {
     revenues: [3]f64,
     profits: [3]f64,
 };
+// Same as foundingReserve in entry.ts.
+const founding_reserve = 2;
 fn yield(x: Candidate, minimum: f64) f64 {
     if (x.locked != 0 or x.streak < 24 or x.book <= 0 or !(x.revenue > 0) or x.units <= 2 or x.units != x.tracked or x.sales < minimum or x.profit_years < 2 or x.sales_years < 2) return 0;
     const capital = x.book * 0.3;
-    if (x.free < capital or x.reserves < capital + 6 * x.payroll or x.profit * 60 <= capital) return 0;
-    if (x.multiple != 0 and (x.liquid < capital or x.operator_cash < capital + 6 * x.operator_pay)) return 0;
+    if (x.free < capital or x.reserves < capital + founding_reserve * x.payroll or x.profit * 60 <= capital) return 0;
+    if (x.multiple != 0 and (x.liquid < capital or x.operator_cash < capital + founding_reserve * x.operator_pay)) return 0;
     const m = number(x.sales_years, 3) orelse return 0;
     const n = number(x.profit_years, 3) orelse return 0;
     for (x.revenues[0..m]) |avg| if (avg < minimum) return 0;
