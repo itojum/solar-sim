@@ -1,56 +1,14 @@
+import { names, lines, firstPlant, firstFactory, kiln, factoryItems } from './workplaceCatalog'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
 import { services } from './services'
-import { basicItems, basicName } from './basicCatalog'
+import { basicName } from './basicCatalog'
 import { installed } from './industry'
 import { normal, products, siteRestriction } from './products'
 import type { Base, Faction } from './types'
 
-// Product indices are persistent save-file IDs. Every product from 5 up has
-// one kind of plant, and every plant makes one product.
-export const firstPlant = 5
-export const firstFactory = 15
-const names = [
-  '酸素プラント',
-  '窒素プラント',
-  '炭素鉱山',
-  'ケイ石鉱山',
-  '銅鉱山',
-  'チタン鉱山',
-  '希土類鉱山',
-  'リン鉱山',
-  'ウラン鉱山',
-  '炭化水素採取場',
-  '製鋼所',
-  'アルミ合金工場',
-  'ガラス工場',
-  '樹脂工場',
-  '化学薬品工場',
-  '肥料工場',
-  '半導体工場',
-  '蓄電池工場',
-  '太陽電池工場',
-  '電子部品工場',
-  '精密機械工場',
-  'ロボット工場',
-  '生命維持装置工場',
-  '医薬品工場',
-  '紡績工場',
-  '縫製工場',
-  '食品工場',
-  '家庭用品工場',
-  '建材工場',
-  '推進器工場',
-  '船体部材工場',
-  '航法装置工場',
-  '兵器工場',
-  '弾薬工場',
-  '核燃料工場',
-]
-export const kiln = '建材工場'
+export { firstPlant, firstFactory, kiln, factoryItems }
 const oxygen = names[0]
-const lines: Record<string, readonly number[]> = {}
-for (let k = 0; k < names.length; k++) lines[names[k]] = [k + firstPlant]
 
 export function factoryFor(i: number): string | undefined {
   return names[i - firstPlant]
@@ -61,9 +19,6 @@ export function mineProduct(i: number) {
 /** The one kind of facility that makes product i at this site. */
 export function facilityName(b: Base, i: number): string | undefined {
   return i < firstPlant ? basicName(b, i) : names[i - firstPlant]
-}
-export function factoryItems(name: string): readonly number[] {
-  return lines[name] ?? basicItems(name)
 }
 
 // Plant cost follows the six-tenths rule of process engineering: a line with
@@ -84,12 +39,44 @@ export function plantSize(name: string) {
   }
   return sizes[name] ?? 1
 }
+// Replacement orders, project reviews and processing inquiries inspect
+// the same factories. Preserve their installed order and the independent
+// sum of occupied land, rebuilding them on any membership/order change.
+type Layout = {
+  names: string[]
+  lots: number
+  installed: Uint8Array
+}
+const layouts = new WeakMap<Base, Layout>()
+export function factoryLayout(b: Base) {
+  const names = b.factories ?? []
+  const prior = layouts.get(b)
+  if (prior && names.length === prior.names.length) {
+    let j = 0
+    while (j < names.length && names[j] === prior.names[j]) j++
+    if (j === names.length) return prior
+  }
+  const installed = new Uint8Array(40)
+  let lots = 0
+  for (const name of names) {
+    // Each factory has one product. Jobs without a product have no line.
+    const i = factoryItems(name)[0] ?? -1
+    if (i >= 5) installed[i] = 1
+    if (i >= firstFactory) lots += plantSize(name)
+  }
+  const result = { names: names.slice(), lots, installed }
+  layouts.set(b, result)
+  return result
+}
+
 // Mines and gas plants stand on the deposit, outside the factory district.
 const onSite = (name: string) => (lines[name]?.[0] ?? 0) < firstFactory
-export function landUsed(b: Base, planned: { name: string }[] = []) {
-  let used = 0
-  for (const name of b.factories ?? [])
-    if (!onSite(name)) used += plantSize(name)
+export function landUsed(
+  b: Base,
+  planned: { name: string }[] = [],
+  occupied = factoryLayout(b).lots,
+) {
+  let used = occupied
   for (const { name } of planned) if (!onSite(name)) used += plantSize(name)
   return used
 }

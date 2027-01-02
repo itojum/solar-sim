@@ -6,6 +6,8 @@
 
 ## 2027-01-02
 
+- [一時データの再利用による計算削減](ported-savings.md)
+- [Zig・Wasm版の削除](wasm-removal.md)
 - [200年時点の負荷削減と見送った間引き](late-game-cadence.md)
 - [レコードの内部レイアウトを揃えて決算を軽減](record-layouts.md)
 - [観察レンズと詳細・統計の整理](observation-lenses.md)
@@ -62,7 +64,7 @@
 - [被災都市の商社再参入](relief-desk.md)
 - [人手不足と賃金](scarcity-pay.md)
 - [入植時の施肥と養分回収（#395）](settler-nutrients.md)
-- [段階5　実Workerへの統合](zig-wasm-integration.md)
+- [段階5　実Workerへの統合（削除済み）](zig-wasm-integration.md)
 
 ## 2026-12-28
 

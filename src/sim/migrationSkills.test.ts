@@ -1,13 +1,9 @@
 import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import { createWorld, relationKey } from './index'
 import { census } from './demography'
 import { migrate } from './migration'
 
-it('reallocates specialists and opens an academy with the incoming qualifications in one migration pass', ({
-  onTestFinished,
-}) => {
+it('reallocates specialists and opens an academy with the incoming qualifications in one migration pass', () => {
   const w = createWorld(2026)
   const a = w.bases.b0,
     b = w.bases.b1
@@ -35,9 +31,6 @@ it('reallocates specialists and opens an academy with the incoming qualification
   expect(b.academy!.engineers).toBeGreaterThan(0)
   expect(b.academy!.researchers).toBe(0)
   expect(shops[0].specialists).toBeLessThan(academy.engineers)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   migrate(copy)
   for (const base of [a, b]) {
     const actual = copy.bases[base.id]
@@ -47,5 +40,4 @@ it('reallocates specialists and opens an academy with the incoming qualification
   const immigrants = copy.factions[b.ownerId].knowledge!.immigrants!
   expect(immigrants).toEqual(w.factions[b.ownerId].knowledge!.immigrants)
   expect(immigrants[a.ownerId]).toBe(w.day + 720)
-  expect(e.world!.counts[84]).toBe(1)
 })

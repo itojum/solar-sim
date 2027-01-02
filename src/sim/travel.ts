@@ -568,33 +568,31 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
   const origin = ports[turn % ports.length]
   let best: Base | undefined,
     bestScore = -Infinity
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
+    // Interplanetary emigration uses passenger lines. Surface moves clear
+    // monthly without a vessel. Neither requires a destination quote here.
     if (
       b === origin ||
-      !admits(w, f.id, b, trip) ||
-      usableCapacity(b, w.factions[b.ownerId]) -
-        b.population -
-        (b.visitors ?? 0) <
-        2 ||
-      b.stock.food + pantry(b) <= 0 ||
-      b.stock.water <= 0 ||
-      // Emigrants to other worlds book with a passenger line.
-      (trip === 'migration' && b.bodyId !== origin.bodyId)
+      (trip === 'migration' && b.bodyId !== origin.bodyId) ||
+      (b.bodyId === origin.bodyId &&
+        !b.ring &&
+        !origin.ring &&
+        b.kind !== 'station' &&
+        origin.kind !== 'station') ||
+      !admits(w, f.id, b, trip)
     )
       continue
-    // Same-body surface migration is cleared monthly without a vessel.
+    const capacity = usableCapacity(b, w.factions[b.ownerId])
     if (
-      b.bodyId === origin.bodyId &&
-      !b.ring &&
-      !origin.ring &&
-      b.kind !== 'station' &&
-      origin.kind !== 'station'
+      capacity - b.population - (b.visitors ?? 0) < 2 ||
+      b.stock.food + pantry(b) <= 0 ||
+      b.stock.water <= 0
     )
       continue
+    const id = b.id
     const trust =
       f.id === b.ownerId ? 100 : w.relations[relationKey(f.id, b.ownerId)]
-    const room = 1 - b.population / usableCapacity(b, w.factions[b.ownerId])
+    const room = 1 - b.population / capacity
     const preference = (turn * 37 + Number(id.slice(1)) * 53 + w.seed) % 97
     const nearby = isLocal(origin.bodyId, b.bodyId)
     const score =

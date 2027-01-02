@@ -2,7 +2,7 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/testing/verification.md を参照。
-run-name: Bench ${{ inputs.aa && 'A/A' || '' }} ${{ inputs.wasm && 'wasm' || inputs.resident && 'resident' || inputs.closed && 'closed' || inputs.market_replay && 'market_replay' || inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.save_file || format('{0}年、シード {1}', inputs.years, inputs.seeds) }}）
+run-name: Bench ${{ inputs.aa && 'A/A' || '' }} ${{ inputs.mode }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.save_file || format('{0}年、シード {1}', inputs.years, inputs.seeds) }}）
 
 on:
   workflow_dispatch:
@@ -42,22 +42,6 @@ on:
         description: 経済モデル変更時のみ月別指標・最終世界の差を報告に留める（worker、sync）
         default: false
         type: boolean
-      wasm:
-        description: 変更後のみZig/Wasmで実行する（200年用）
-        default: false
-        type: boolean
-      resident:
-        description: 段階2のWasmと生産台帳の常駐版を比較（200年用）
-        default: false
-        type: boolean
-      closed:
-        description: 段階2.6の独立市場（実行するrefとbase・branchを揃え、200年を指定）
-        default: false
-        type: boolean
-      market_replay:
-        description: 段階3・4の市場再生を20年・200年時点で比較（closedと同じ指定方法）
-        default: false
-        type: boolean
       years:
         description: 年数（10は交互に4往復、50と200は同時に1回、50はTS Worker予備比較）
         default: '10'
@@ -79,7 +63,7 @@ jobs:
     steps:
       - name: 診断は同一refのTS月次Worker単体に限定
         env:
-          VALID: ${{ inputs.years != '50' && !inputs.save_run && !inputs.save_file && !inputs.scans && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.wasm && !inputs.resident && !inputs.market_replay && !inputs.closed && !inputs.allow_changes }}
+          VALID: ${{ inputs.years != '50' && !inputs.save_run && !inputs.save_file && !inputs.scans && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.allow_changes }}
           SEEDS: ${{ inputs.seeds }}
         run: |
           if [[ "$VALID" != true || ! "$SEEDS" =~ ^[0-9]+(,[0-9]+){0,3}$ ]]; then exit 1; fi
@@ -138,9 +122,8 @@ jobs:
           SCANS: ${{ inputs.scans }}
           BASE_SHA: ${{ steps.base.outputs.commit }}
           HEAD_SHA: ${{ steps.head.outputs.commit }}
-          ZIG: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
-          if [[ "$YEARS" = 50 && ( "$MODE" != worker || "$ZIG" = true || -n "$SAVE_RUN$SAVE_FILE" || "$SCANS" = true || "$ALLOW_CHANGES" = true ) ]]; then
+          if [[ "$YEARS" = 50 && ( "$MODE" != worker || -n "$SAVE_RUN$SAVE_FILE" || "$SCANS" = true || "$ALLOW_CHANGES" = true ) ]]; then
             echo "::error::50年予備比較は新規開始・経済一致必須のTS Worker専用です"
             exit 1
           fi
@@ -150,36 +133,32 @@ jobs:
               exit 1
             fi
           fi
-          if [[ ( -n "$SAVE_RUN" || "$SCANS" = true ) && ( "$ZIG" = true || ( -z "$SAVE_RUN" && "$YEARS" = 200 ) ) ]]; then
+          if [[ ( -n "$SAVE_RUN" || "$SCANS" = true ) && -z "$SAVE_RUN" && "$YEARS" = 200 ]]; then
             echo "::error::セーブ再開と走査診断はTSの短期比較専用です"
             exit 1
           fi
           if [[ ! "$MODE" =~ ^(worker|worker-copy|memory|sync|parallel)$ ]]; then exit 1; fi
-          if [[ "$ZIG" = true && ( "$MODE" != worker || "$YEARS" != 200 ) ]]; then
-            echo "::error::Wasm実験はTS比較の選択を既定のままにして200年を指定してください"
-            exit 1
-          fi
           if [[ ( "$MODE" = parallel || "$MODE" = memory ) && "$BASE_SHA" != "$HEAD_SHA" ]]; then
             echo "::error::parallel・memoryでは同一コミットを指定してください"
             exit 1
           fi
-          if [[ "$ALLOW_CHANGES" = true && ( "$ZIG" = true || ( "$MODE" != worker && "$MODE" != sync ) ) ]]; then
+          if [[ "$ALLOW_CHANGES" = true && "$MODE" != worker && "$MODE" != sync ]]; then
             echo "::error::経済変化の許容はworkerとsync専用です"
             exit 1
           fi
-          if [[ "$ZIG" != true && "$MODE" != sync ]]; then echo "brief=true" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$MODE" != sync ]]; then echo "brief=true" >> "$GITHUB_OUTPUT"; fi
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
           files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
-            src/sim 'src/worker/monthly*.ts' src/data src/orbit src/wasm scripts/zig.mjs 'tsconfig*.json' package.json package-lock.json .nvmrc \
+            src/sim 'src/worker/monthly*.ts' src/data src/orbit src/wasm 'tsconfig*.json' package.json package-lock.json .nvmrc \
             ':(exclude)*.test.*' ':(exclude)*.md')
           if [[ "$AA" = true ]]; then
-            if [[ "$BASE_SHA" != "$HEAD_SHA" || "$MODE" != worker || "$ZIG" = true || "$ALLOW_CHANGES" = true ]]; then
+            if [[ "$BASE_SHA" != "$HEAD_SHA" || "$MODE" != worker || "$ALLOW_CHANGES" = true ]]; then
               echo "::error::A/Aは同一SHA、worker、経済一致必須です"
               exit 1
             fi
             echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif [[ -z "$files" && "$ZIG" != true && "$MODE" != parallel && "$MODE" != memory ]]; then
+          elif [[ -z "$files" && "$MODE" != parallel && "$MODE" != memory ]]; then
             echo "計算コードと設定に差がないため、計測を省略しました。" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -203,13 +182,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v7
-        if: ${{ !inputs.closed && !inputs.market_replay }}
         with:
           ref: ${{ needs.changes.outputs.base }}
           path: bench/base
           persist-credentials: false
       - uses: actions/checkout@v7
-        if: ${{ !inputs.closed && !inputs.market_replay }}
         with:
           ref: ${{ needs.changes.outputs.head }}
           path: bench/head
@@ -219,34 +196,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - if: inputs.wasm || inputs.resident
-        run: npm --prefix bench/head run wasm
-      - name: 独立市場またはセーブからの再生を比較する
-        if: inputs.closed || inputs.market_replay
-        shell: bash
-        env:
-          SEED: ${{ matrix.seeds }}
-          REPLAY: ${{ inputs.market_replay }}
-          VALID: ${{ inputs.closed != inputs.market_replay && inputs.years == '200' && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.resident && !inputs.wasm }}
-        run: |
-          if [ "$VALID" != true ]; then echo "Use the same ref for both sides, 200 years, one experiment only"; exit 1; fi
-          if [ "$REPLAY" = true ]; then
-            npm run wasm
-            npm run wasm:market-replay
-            export REPLAY_FAILURE_DIR="$RUNNER_TEMP/replay-failure"
-            mkdir -p "$REPLAY_FAILURE_DIR"
-            node --single-threaded scripts/market-replay.mjs --profile "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            npm run wasm:closed
-            node --single-threaded scripts/closed.mjs --seed "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: failure() && inputs.market_replay
-        with:
-          name: replay-failure-${{ matrix.seeds }}
-          path: ${{ runner.temp }}/replay-failure/*.json.gz
-          retention-days: 1
-          if-no-files-found: ignore
       - uses: actions/download-artifact@v4
         if: inputs.save_run != ''
         with:
@@ -255,7 +204,6 @@ jobs:
           name: bench-save
           path: bench-input
       - name: 計算時間を比べる
-        if: ${{ !inputs.closed && !inputs.market_replay }}
         shell: bash
         env:
           SAVE_FILE: ${{ inputs.save_file }}
@@ -267,8 +215,6 @@ jobs:
           MODE: ${{ inputs.mode }}
           BRIEF: ${{ needs.changes.outputs.brief }}
           ALLOW_CHANGES: ${{ inputs.allow_changes }}
-          RESIDENT: ${{ inputs.resident }}
-          WASM: ${{ inputs.wasm }}
           YEARS: ${{ inputs.years }}
         run: |
           options=(--rounds 4)
@@ -287,11 +233,9 @@ jobs:
               report=bench-report.md
             fi
           fi
-          if [[ "$RESIDENT" != true && "$WASM" != true ]]; then options+=(--mode "$MODE" --pairs bench-pairs.json); fi
+          options+=(--mode "$MODE" --pairs bench-pairs.json)
           if [[ "$AA" = true ]]; then options+=(--aa); fi
           if [ "$ALLOW_CHANGES" = true ]; then options+=(--allow-changes); fi
-          if [ "$RESIDENT" = true ]; then options+=(--resident); fi
-          if [ "$WASM" = true ]; then options+=(--wasm); fi
           {
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo
@@ -299,7 +243,7 @@ jobs:
               "${start[@]}" "${options[@]}"
           } | tee "$report"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && !inputs.wasm && !inputs.resident && !inputs.closed && !inputs.market_replay }}
+        if: ${{ !cancelled() }}
         with:
           name: bench-pairs-${{ matrix.seeds }}
           path: bench-pairs.json
@@ -333,7 +277,7 @@ jobs:
 
   summary:
     needs: [changes, bench]
-    if: ${{ !cancelled() && needs.changes.outputs.brief != 'true' && !inputs.closed && !inputs.save_run && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.changes.outputs.brief != 'true' && !inputs.save_run && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -350,11 +294,8 @@ jobs:
       - name: 全シードの計測結果をまとめる
         env:
           SEEDS: ${{ inputs.seeds }}
-          REPLAY: ${{ inputs.market_replay }}
         run: |
-          args=("$SEEDS")
-          if [ "$REPLAY" = true ]; then args+=(--market-replay); fi
-          node scripts/bench-summary.mjs "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/bench-summary.mjs "$SEEDS" >> "$GITHUB_STEP_SUMMARY"
       - name: 全シードの詳細を1ファイルで保存する
         if: ${{ !cancelled() && hashFiles('bench-report.md') != '' }}
         id: report

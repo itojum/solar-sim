@@ -1,7 +1,5 @@
-import { surveyHulls, suppliers, orderHull, ferryQuote } from './shipSupplyWasm'
-import { engine as wasm } from '../wasm/engine'
 import { recoveredMetal } from './orbitalService'
-import { baseIndex } from './baseIndex'
+import { baseIndex, regionKey } from './baseIndex'
 import { addShip, shipGroups, shipIds } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
@@ -31,7 +29,7 @@ import { marketPrices } from './market'
 import { products } from './products'
 import { canLoad, costForLeg, load } from './shipCosts'
 import { separation } from './strategy'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 import type { Base, Goods, Ship, World } from './types'
 
 type Size = { mass: number; volume: number }
@@ -164,9 +162,7 @@ function allowed(w: World, from: Base, to: Base) {
   return (
     ready(from) &&
     ready(to) &&
-    shipParts.every((i) =>
-      Number.isFinite(tariff(w, from.ownerId, to.ownerId, i)),
-    )
+    tariffAllowed(w, from.ownerId, to.ownerId, shipParts)
   )
 }
 
@@ -180,9 +176,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
   const vessel = onboard(buyer, h.engine)
   const route = transfer(w, from.bodyId, to.bodyId, vessel)
   if (!route) return false
-  const quote = wasm?.world
-    ? ferryQuote(wasm.world, w, from, to, h, route, stress)
-    : ferryTS(w, from, to, h, route, stress)
+  const quote = ferryQuote(w, from, to, h, route, stress)
   if (!quote) return false
   const { cost, priceCr, assetCr, usage, dvLeft } = quote
   const id = 's' + w.serial++
@@ -231,7 +225,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
   return ship
 }
 
-function ferryTS(
+function ferryQuote(
   w: World,
   from: Base,
   to: Base,
@@ -359,8 +353,6 @@ function startBuild(
   gain?: number,
 ) {
   if (!allowed(w, b, target) || !quoteYard(w, b)) return false
-  if (wasm?.world)
-    return orderHull(wasm.world, w, b, target, size, stress, minDV, gain)
   if ((b.shipOrders?.length ?? 0) >= yardCapacity(b, w.day)) {
     turnAway(b)
     return false
@@ -456,19 +448,7 @@ export function requestFreighter(
     route && transfer({ day: route.arrive + 1 }, route.to, route.from, f)
   if (route && !back) return false
   const sites = baseIndex(w).all
-  const decision = wasm?.world
-    ? surveyHulls(
-        wasm.world,
-        w,
-        port,
-        size,
-        sites,
-        route,
-        back ?? undefined,
-        incoming,
-        ahead,
-      )
-    : surveyTS(w, port, size, sites, route, back ?? undefined, incoming, ahead)
+  const decision = survey(w, port, size, sites, route, back ?? undefined, incoming, ahead)
   if (typeof decision === 'boolean') return decision
   const { stress, minimumDV, count, limit, obsolete } = decision
   // Keep serviceable short-haul vessels until a replacement has actually
@@ -484,9 +464,7 @@ export function requestFreighter(
   }
   if (startBuild(w, port, port, size, stress, minimumDV, gain))
     return committed()
-  const { closed, bids } = wasm?.world
-    ? suppliers(wasm.world, w, port, size, minimumDV, sites, allowed)
-    : suppliersTS(w, port, size, minimumDV, sites)
+  const { closed, bids } = suppliers(w, port, size, minimumDV, sites)
   for (const { b, h } of bids) {
     if (h && b.parked) {
       const delivery = ferry(w, b, port, h, stress)
@@ -507,16 +485,12 @@ export function requestFreighter(
     port.yardActivity?.quoted === w.day &&
     port.yardActivity.prospect?.day !== w.day
   ) {
-    if (wasm?.world)
-      orderHull(wasm.world, w, port, port, size, stress, minimumDV, gain, true)
-    else {
-      const hull = design(w, port, size)?.hull
-      if (hull && canEarn(w, port, hull, stress, minimumDV, gain)) {
-        port.yardActivity.prospect = {
-          day: w.day,
-          asset: hull.assetCr,
-          months: Math.ceil(baseDays(hull.hullMass) / 30),
-        }
+    const hull = design(w, port, size)?.hull
+    if (hull && canEarn(w, port, hull, stress, minimumDV, gain)) {
+      port.yardActivity.prospect = {
+        day: w.day,
+        asset: hull.assetCr,
+        months: Math.ceil(baseDays(hull.hullMass) / 30),
       }
     }
   }
@@ -540,7 +514,7 @@ export function requestFreighter(
   )
 }
 
-function surveyTS(
+function survey(
   w: World,
   port: Base,
   size: Size,
@@ -562,7 +536,9 @@ function surveyTS(
   let count = 0,
     due = 0
   let obsolete: ParkedHull | undefined
-  for (const h of port.parked ?? []) {
+  const parked = port.parked
+  if (parked) for (let k = 0; k < parked.length; k++) {
+    const h = parked[k]
     count++
     const wear = h.usage?.wear ?? 0
     if (
@@ -585,9 +561,8 @@ function surveyTS(
       : groups
         ? (groups.hulls.get(port.id) ?? [])
         : shipIds(w)
-    for (const id of ids) {
-      if (due >= hails) break
-      const s = fleet?.[id]
+    for (let k = 0; k < ids.length && due < hails; k++) {
+      const s = fleet?.[ids[k]]
       if (!s) continue
       if (s.delivery && s.targetId === port.id) due++
       else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
@@ -600,62 +575,74 @@ function surveyTS(
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
   const limit = moorings(port)
   if (count > limit || (count === limit && !obsolete)) return false
-  for (const site of sites)
-    for (const o of site.shipOrders ?? [])
+  if (!ahead) for (let k = 0; k < sites.length; k++) {
+    const site = sites[k]
+    const queue = site.shipOrders
+    if (!queue) continue
+    for (let j = 0; j < queue.length; j++) {
+      const o = queue[j]
       if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
         return hold(port, w.day, busyReason(site))
+    }
+  }
   return { stress, minimumDV, count, limit, obsolete }
 }
 
-function suppliersTS(
+// The base index is replaced on settlements and ownership changes.
+// Only distance and nationality determine rank. Never cache which ports
+// are open, permitted to sell, or have a free hull or a vacant slip.
+const supplierRanks = new WeakMap<readonly Base[], Map<string, Base[]>>()
+function supplierOrder(sites: readonly Base[], port: Base) {
+  let markets = supplierRanks.get(sites)
+  if (!markets) supplierRanks.set(sites, (markets = new Map()))
+  const key = regionKey(port.ownerId, port.bodyId)
+  let ranked = markets.get(key)
+  if (!ranked) {
+    ranked = sites.map((b) => ({
+      b,
+      rank: separation(port.bodyId, b.bodyId) + Number(port.ownerId !== b.ownerId) * 2,
+    })).sort((a, b) => a.rank - b.rank).map(({ b }) => b)
+    markets.set(key, ranked)
+  }
+  return ranked
+}
+
+function suppliers(
   w: World,
   port: Base,
   size: Size,
   minimumDV: number,
   sites: readonly Base[],
 ) {
-  const alternatives: { b: Base; rank: number }[] = []
-  let closed: Base | undefined
-  for (const b of sites) {
+  // A closed domestic yard receives the first unserved order in
+  // registration order, independently of the three ranked suppliers.
+  const closed = baseIndex(w).byOwner.get(port.ownerId)?.find(
+    b => b !== port && ready(b) && b.businesses?.造船所?.state === '閉鎖',
+  )
+  const bids: { b: Base; h?: ParkedHull }[] = []
+  const ranked = supplierOrder(sites, port)
+  for (let j = 0; j < ranked.length; j++) {
+    const b = ranked[j]
     if (b === port || !ready(b)) continue
-    if (
-      !closed &&
-      b.ownerId === port.ownerId &&
-      b.businesses?.造船所?.state === '閉鎖'
-    )
-      closed = b
-    if (
-      !(
-        (b.parked?.length ?? 0) > 1 ||
-        (yardPotential(b) > 0 &&
-          b.facilities[5].level > (b.shipOrders?.length ?? 0))
-      ) ||
-      !allowed(w, b, port)
-    )
-      continue
-    alternatives.push({
-      b,
-      rank:
-        separation(port.bodyId, b.bodyId) +
-        Number(port.ownerId !== b.ownerId) * 2,
-    })
+    if (!(
+      (b.parked?.length ?? 0) > 1 ||
+      (yardPotential(b) > 0 &&
+        b.facilities[5].level > (b.shipOrders?.length ?? 0))
+    )) continue
+    if (!allowed(w, b, port)) continue
+    let h: ParkedHull | undefined
+    if (b.parked && b.parked.length > 1)
+      for (const old of b.parked)
+        if (
+          (!h || (old.usage?.wear ?? 0) < (h.usage?.wear ?? 0)) &&
+          available(b, old) &&
+          engineLimit(old.engine ?? 1) >= minimumDV &&
+          loadRatio(size, old) <= 1 + 1e-10
+        )
+          h = old
+    bids.push({ b, h })
+    if (bids.length === 3) break
   }
-  alternatives.sort((a, b) => a.rank - b.rank)
-  // Limit Lambert evaluations when many mature colonies request tonnage.
-  const bids = alternatives.slice(0, 3).map(({ b }) => {
-    const h =
-      b.parked && b.parked.length > 1
-        ? b.parked
-            .filter(
-              (old) =>
-                available(b, old) &&
-                engineLimit(old.engine ?? 1) >= minimumDV &&
-                loadRatio(size, old) <= 1 + 1e-10,
-            )
-            .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
-        : undefined
-    return { b, h }
-  })
   return { closed, bids }
 }
 
@@ -666,42 +653,11 @@ export function advanceYards(w: World, yards = Object.values(w.bases)) {
     const slots = yardCapacity(b),
       open = yardCapacity(b, w.day)
     // Consume the schedule backwards, so removal never renumbers a job
-    // still awaiting its turn. Delivery can call another Wasm rule.
-    let first = queue.length
-    let plan: Float64Array | undefined
+    // still awaiting its turn.
     for (let i = queue.length - 1; i >= 0; i--) {
       const o = queue[i]
-      if (wasm?.world && i < first) {
-        first = Math.max(0, i + 1 - 341)
-        const rows: number[] = []
-        for (let j = first; j <= i; j++) {
-          const job = queue[j],
-            u = job.hull.usage
-          rows.push(
-            w.day,
-            +(job.hull.ownerId === b.ownerId && b.status !== 'abandoned'),
-            job.started,
-            j,
-            slots,
-            open,
-            job.stoppedSince ?? -1,
-            job.progress,
-            job.days,
-            u?.wear ?? 0,
-            u?.days ?? 0,
-            u?.dv ?? 0,
-          )
-        }
-        plan = wasm.world.run(26, rows, (i + 1 - first) * 4).slice()
-      }
-      const pos = 4 * (i - first)
       let action = 0
-      if (plan) {
-        action = plan[pos]
-        if (plan[pos + 1] < 0) delete o.stoppedSince
-        else o.stoppedSince = plan[pos + 1]
-        o.progress = plan[pos + 2]
-      } else if (o.hull.ownerId !== b.ownerId || b.status === 'abandoned') {
+      if (o.hull.ownerId !== b.ownerId || b.status === 'abandoned') {
         action = 1
       } else if (o.started < w.day) {
         if (i >= slots) {
@@ -726,9 +682,7 @@ export function advanceYards(w: World, yards = Object.values(w.bases)) {
       if (o.service) {
         if (o.targetEngine) o.hull.engine = o.targetEngine
         const usage = o.hull.usage!
-        usage.wear = plan
-          ? plan[pos + 3]
-          : restoredWear(usage.wear, usage.days, usage.dv)
+        usage.wear = restoredWear(usage.wear, usage.days, usage.dv)
         usage.maintenanceCr += o.priceCr
         yardWork(b, o.priceCr)
         berth(w, b, o.hull)
@@ -763,21 +717,6 @@ export function beginOverhaul(
     b.shipOrders?.some((o) => o.service)
   )
     return false
-  if (wasm?.world)
-    return (
-      surveyHulls(
-        wasm.world,
-        w,
-        b,
-        size,
-        [],
-        undefined,
-        undefined,
-        undefined,
-        false,
-        { minimumDV: minDV, stress },
-      ) === true
-    )
   const f = w.factions[b.ownerId]
   for (const h of b.parked) {
     const u = h.usage

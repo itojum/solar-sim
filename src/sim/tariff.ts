@@ -6,12 +6,10 @@ import {
   expireSafeguards,
   reviewDelay,
 } from './safeguard'
-import { engine } from '../wasm/engine'
-import { quarter, hearings } from './policyMonth'
 import { assessDuties, nationalCapacity } from './dutyPolicy'
 import { relationKey, record, START_DAY } from './core'
 import type { World, Faction } from './types'
-export const policies = [
+const policies = [
   '自由貿易',
   '輸出主導',
   '産業保護',
@@ -81,13 +79,14 @@ type Schedule = {
   trust: number
   rates: number[]
 }
-type Importer = { sellers: Map<string, Schedule>; ordinary: number[] }
-let auction: {
+type Importer = { sellers: Map<string, Schedule>; ordinary: number[][] }
+type Auction = {
   world: World
   importers: Map<string, Importer>
   // An auction asks for many items of the same pair in a row.
   last?: { seller: string; buyer: string; row: Schedule }
-} | undefined
+}
+let auction: Auction | undefined
 export function withTariffBook(w: World, run: () => void) {
   const previous = auction
   auction = { world: w, importers: new Map() }
@@ -98,33 +97,74 @@ export function withTariffBook(w: World, run: () => void) {
   }
 }
 
+function controlTier(trust: number) {
+  return trust < 15 ? 0 : trust < 45 ? 1 : 2
+}
+
+function schedule(book: Auction, seller: string, buyer: string) {
+  const last = book.last
+  if (last && last.seller === seller && last.buyer === buyer) return last.row
+  const { world: w, importers } = book
+  let importer = importers.get(buyer)
+  if (!importer) {
+    importer = { sellers: new Map(), ordinary: [] }
+    importers.set(buyer, importer)
+  }
+  let row = importer.sellers.get(seller)
+  if (!row) {
+    const key = relationKey(seller, buyer)
+    const status = regime(w, seller, buyer, key)
+    const trust = w.relations[key] ?? 0
+    // Ordinary sellers share both duty and admissibility only within
+    // the same export-control tier. Preferential rates remain bilateral.
+    const tier = controlTier(trust)
+    const rates = status === '通常通商' ? (importer.ordinary[tier] ??= []) : []
+    row = { key, status, trust, rates }
+    importer.sellers.set(seller, row)
+  }
+  book.last = { seller, buyer, row }
+  return row
+}
+
+// Agreements and scheduled routes need only the legal status of the
+// goods. Duty adjustments, concessions and safeguards cannot ban a sale.
+function restriction(status: string, trust: number, item: number) {
+  if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
+    return 0
+  if (status === '全面禁輸') return Infinity
+  const tier = controlTier(trust)
+  if (tier < 2 && (item >= 37 || item === 13)) return Infinity
+  if (tier === 0 && isStrategic(item)) return Infinity
+  if (status === '経済制裁') return 0.65
+}
+
+export function tariffAllowed(
+  w: World, seller: string, buyer: string, items: number | readonly number[],
+) {
+  if (seller === buyer) return true
+  let status: string, trust: number
+  if (auction?.world === w) {
+    const row = schedule(auction, seller, buyer)
+    status = row.status
+    trust = row.trust
+  } else {
+    const key = relationKey(seller, buyer)
+    status = regime(w, seller, buyer, key)
+    trust = w.relations[key] ?? 0
+  }
+  if (typeof items === 'number') return restriction(status, trust, items) !== Infinity
+  for (const item of items)
+    if (restriction(status, trust, item) === Infinity) return false
+  return true
+}
+
 export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
   if (auction?.world === w) {
-    const last = auction.last
-    if (last && last.seller === seller && last.buyer === buyer)
-      return itemRate(w, buyer, item, last.row.key, last.row.status, last.row.trust, last.row.rates)
-    let book = auction.importers.get(buyer)
-    if (!book) {
-      book = { sellers: new Map(), ordinary: [] }
-      auction.importers.set(buyer, book)
-    }
-    let row = book.sellers.get(seller)
-    if (!row) {
-      const key = relationKey(seller, buyer)
-      const status = regime(w, seller, buyer, key)
-      // Non-preferential imports face the same national duty. Check
-      // bilateral restrictions before reading even a populated rate.
-      row = {
-        key,
-        status,
-        trust: w.relations[key] ?? 0,
-        rates: status === '通常通商' ? book.ordinary : [],
-      }
-      book.sellers.set(seller, row)
-    }
-    auction.last = { seller, buyer, row }
-    return itemRate(w, buyer, item, row.key, row.status, row.trust, row.rates)
+    const row = schedule(auction, seller, buyer)
+    return (row.rates[item] ??= itemRate(
+      w, buyer, item, row.key, row.status, row.trust,
+    ))
   }
   const key = relationKey(seller, buyer)
   return itemRate(w, buyer, item, key, regime(w, seller, buyer, key))
@@ -137,23 +177,14 @@ function itemRate(
   key: string,
   status: string,
   trust = w.relations[key] ?? 0,
-  rates?: number[],
 ) {
-  if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
-    return 0
-  if (status === '全面禁輸') return Infinity
-  if (trust < 45 && (item >= 37 || item === 13)) return Infinity
-  if (trust < 15 && isStrategic(item)) return Infinity
-  if (status === '経済制裁') return 0.65
-  const cached = rates?.[item]
-  if (cached !== undefined) return cached
+  const fixed = restriction(status, trust, item)
+  if (fixed !== undefined) return fixed
   const f = w.factions[buyer]
   // The ordinary and emergency components use the same customs partner.
   const partner = tariffPartner(w, f)
   const base = ordinaryRate(f, item, partner) * concession(w, key, buyer, item, status)
-  const rate = Math.min(ceiling, base + (emergencyRate(w, f, item, partner)?.rate ?? 0))
-  if (rates) rates[item] = rate
-  return rate
+  return Math.min(ceiling, base + (emergencyRate(w, f, item, partner)?.rate ?? 0))
 }
 export function treatyInfo(
   w: World,
@@ -253,9 +284,7 @@ function ordinaryRate(f: Faction, item: number, partner?: Faction) {
 // outweigh a nation's usual preferences. Treaty status follows diplomacy.
 export function reviewPolicies(w: World) {
   if ((w.day - START_DAY) % 90 !== 0) return
-  const live = engine?.world
   const members = Object.values(w.factions).filter((f) => !f.mergedInto)
-  if (live) return quarter(live, w, members, policies, baseRates, ceiling)
   const capacity = nationalCapacity(w)
   for (const f of members) {
     f.policy ??= stance(f)
@@ -272,7 +301,6 @@ export function reviewPolicies(w: World) {
 // Quarterly evidence, but national calendars for decisions and real-time
 // expiration. A brief local shortage is not a permanent change of mandate.
 export function tradeCalendar(w: World) {
-  if (engine?.world) return hearings(engine.world, w, policies)
   const elapsed = (w.day - START_DAY) % 90
   const review = elapsed >= 1 && elapsed <= 29
   for (const id in w.factions) {

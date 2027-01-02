@@ -4,6 +4,7 @@ import type { Base, World } from './types'
 // Replacing the table on load gives the restored world its own index.
 type Index = {
   all: Base[]
+  byId: Map<string, Base>
   byOwner: Map<string, Base[]>
   byBody: Map<string, Base[]>
   byRegion: Map<string, Base[]>
@@ -26,11 +27,15 @@ export function invalidateBases(w: World) {
 export function baseIndex(w: World): Index {
   const cached = indexes.get(w.bases)
   if (cached) return cached
-  const all = Object.values(w.bases)
+  const all: Base[] = []
+  const byId = new Map<string, Base>()
   const byOwner = new Map<string, Base[]>()
   const byBody = new Map<string, Base[]>()
   const byRegion = new Map<string, Base[]>()
-  for (const b of all) {
+  for (const id of Object.keys(w.bases)) {
+    const b = w.bases[id]
+    all.push(b)
+    byId.set(id, b)
     const key = regionKey(b.ownerId, b.bodyId)
     const region = byRegion.get(key)
     if (region) region.push(b)
@@ -42,7 +47,7 @@ export function baseIndex(w: World): Index {
     if (sites) sites.push(b)
     else byBody.set(b.bodyId, [b])
   }
-  const index = { all, byOwner, byBody, byRegion }
+  const index = { all, byId, byOwner, byBody, byRegion }
   indexes.set(w.bases, index)
   return index
 }

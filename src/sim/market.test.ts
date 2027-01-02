@@ -28,8 +28,14 @@ function setup() {
     cargo.water,
     cost,
   ))
-  return { w, f, target, route, ship, q }
+  return { w, f, target, route, ship, q, cost }
 }
+
+it('quotes identical freight and margins before attaching the origin mix', () => {
+  const { w, route, q, cost } = setup()
+  const preview = tradeQuote(w, w.bases.b0, route, 'water', 100, cost, false)
+  expect(preview).toEqual({ ...q, origins: undefined })
+})
 
 it('reprices local scarcity and settles only accepted units at the new price', () => {
   const { w, f, target, route, ship, q } = setup()

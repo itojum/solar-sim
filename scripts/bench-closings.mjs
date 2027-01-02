@@ -6,7 +6,10 @@ import { siteProbes, siteProfile, siteReport } from './bench-sites.mjs'
 // Both paths rejoin at ordersByPort after clearMarket returns.
 const commerceDetails = [
   ['commerceOpen', '開市準備・入荷予定'],
-  ['commerceLines', '定期契約・旅客便・転売', '  const renewals = wasm?.world ? routeTerms(w, due) : undefined'],
+  ['commerceLines', '定期契約・旅客便・転売', [
+    '  const renewals = wasm?.world ? routeTerms(w, due) : undefined',
+    '  for (const l of due) {',
+  ]],
   ['commerceGround', '売り手照会・直送準備', '  if (\n    !quays.size &&\n    ports.every((b) => !b.ring && b.bodyId === ports[0].bodyId)'],
   ['groundOpening', '地上の注文・資金枠', '  const state: GroundState = {', 'ground'],
   ['groundLots', '商品別の地上需給・既存契約', "      phase = 'opening'", 'ground'],
@@ -24,16 +27,25 @@ const commerceDetails = [
 // repeated intervals within each closing before computing percentiles.
 const productionDetails = [
   ['opening', '期首・価格・計器'],
-  ['district', '地域台帳・家計注文', '    const d = districts'],
+  ['district', '地域台帳・家計注文', [
+    '    const d = districts',
+    '    const d = sites.length > 1 ? openDistrict(sites, w) : undefined',
+  ]],
   ['employment', '訓練・基準賃金・簡易更新', '    const automation = localTech(b, owner).automation'],
   ['offers', '求人条件・採用枠', '  const offers = prepareOffers(', 'labor'],
   ['matching', '応募配分・給与確定', '  settleOffers(', 'labor'],
   ['funding', '給与補填・運転資金・基礎原価', '      supplementWages(w, b)'],
-  ['aggregation', '地域企業・生産能力', '      if (!engine?.world) regionalLabor(market, sites)'],
-  ['manufacturing', '需要予測・製造', '    const prepared = manufacture('],
+  ['aggregation', '地域企業・生産能力', [
+    '      if (!engine?.world) regionalLabor(market, sites)',
+    '      regionalLabor(market, sites)',
+  ]],
+  ['manufacturing', '需要予測・製造', ['    const prepared = manufacture(', '    manufacture(']],
   ['maintenance', '配分・保守・建設', '    if (d) distributeProduction(d)'],
   ['firms', '工場・造船所・基礎施設の審査', '    if (d) reviewRegionalFirms(w, market, sites, pending)'],
-  ['settlement', '補助金・生産決済', '  monthly?.run()'],
+  ['settlement', '補助金・生産決済', [
+    '  monthly?.run()',
+    "  // Every bill of the month is in, so the ground can change for the next one.",
+  ]],
 ]
 const details = {
   production: productionDetails,
@@ -44,8 +56,14 @@ const detailKeys = Object.values(details).flat().map(([key]) => key)
 // Only the diagnostic TS bundle is instrumented. Use boundaries instead of
 // wrapping the hot per-site loops. Each interval belongs to one phase.
 const phases = [
-  ['production', '生産準備・雇用・製造', 'index', '  productionMonth(w, cycle, false, openProductionMonth(w), loans)'],
-  ['services', 'サービス取引', 'accounts', '  if (engine?.world)\n    networkServices(active, w, reserveMarkets(engine.world, w, active))'],
+  ['production', '生産準備・雇用・製造', 'index', [
+    '  productionMonth(w, cycle, false, openProductionMonth(w), loans)',
+    '  productionMonth(w, false, openProductionMonth(w), loans)',
+  ]],
+  ['services', 'サービス取引', 'accounts', [
+    '  if (engine?.world)\n    networkServices(active, w, reserveMarkets(engine.world, w, active))',
+    '  const books = active.map((b) =>',
+  ]],
   ['households', 'サービス決算・家計', 'accounts', '  if (w.orbitalDepots) closeOrbitOrders(w)'],
   ['institutions', '制度・投入記録', 'index', '  const sites = baseIndex(w).all'],
   ['commerce', '市場・輸送手配', 'index', '      const orders = commerce(w, cycle, loans)'],
@@ -70,9 +88,9 @@ export function closingPlugin() {
       source = siteProbes(source, file)
       function insert(marker, key, after = false, method = 'mark') {
         const choices = Array.isArray(marker) ? marker : [marker]
-        const lines = choices.map(m => '\n' + m + '\n').filter(m => source.includes(m))
-        const [line] = lines
-        if (lines.length !== 1 || source.split(line).length !== 2) throw Error('月次診断の境界を特定できません ' + key)
+        // Prefer the older boundary where a revision contains both.
+        const line = choices.map(m => '\n' + m + '\n').find(m => source.includes(m))
+        if (!line || source.split(line).length !== 2) throw Error('月次診断の境界を特定できません ' + key)
         const call = 'globalThis.__benchClosing?.' + method + '("' + key + '");'
         source = source.replace(line, after ? line + call + '\n' : '\n' + call + line)
       }

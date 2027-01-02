@@ -1,7 +1,6 @@
 import { inject, vi } from 'vitest'
-import { deserialize, serialize, shared } from '../../scripts/world-store.mjs'
+import { deserialize, shared } from '../../scripts/world-store.mjs'
 import type { World } from '../sim/types'
-import { engine } from '../wasm/engine'
 
 // 開始時の世界は、市場と企業の状態を落ち着かせる計算に1回2秒前後かかる。
 // 多くの試験が同じシードの世界を作るため、シードごとに1回だけ作り、以後は複製を渡す。
@@ -26,12 +25,9 @@ vi.mock('../sim/index', async (importOriginal) => {
     return (seed: number, randomNations = false) => {
       const key = kind + seed + (randomNations ? '-random' : '')
       const create = () => make(seed, randomNations)
-      // Wasmで作る世界は末尾の桁が異なりうるため、他のワーカーには渡さない。
       let bytes = worlds.get(key)
       if (!bytes) {
-        bytes = engine
-          ? serialize(create())
-          : shared(inject('worldStore'), key, create)
+        bytes = shared(inject('worldStore'), key, create)
         worlds.set(key, bytes)
       }
       return deserialize(bytes) as World

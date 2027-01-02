@@ -1,7 +1,6 @@
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
-import { engine } from '../wasm/engine'
 import type { Household, Households } from './households'
 import type { Academy } from './labs'
 import { newLoan } from './loanLedger'
@@ -774,7 +773,7 @@ export function layOutWorld(w: World) {
       f.knowledge = Object.assign(layOutKnowledge(f.knowledge), f.knowledge)
     // Binding a loan later would replace its balance field in place and turn
     // it into a dictionary. Nothing else refers to the loans yet.
-    if (f.bank && !engine?.world)
+    if (f.bank)
       f.bank.book = f.bank.book.map((loan) => newLoan(f.bank!, loan))
   }
   // The base table survives, but its indexed objects are about to change.

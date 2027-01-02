@@ -1,8 +1,5 @@
 import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { syncPayroll } from './servicePayWasm'
-import { beginPlots, type PlotBatch } from './plotWasm'
 import { applicantShares, hiringCapacity } from './employerChoice'
 import { trackEntry } from './entry'
 import { settleCash, repayArrears, dischargeWages } from './business'
@@ -17,7 +14,7 @@ import type { Lot, Workshop } from './plots'
 export type Employer = Business & { staffOnDuty: number }
 type Operator = Lot & { employer?: Employer }
 
-export function startEmployer(): Employer {
+function startEmployer(): Employer {
   const employer: Employer = {
     staffOnDuty: 0,
     state: '稼働',
@@ -104,9 +101,6 @@ export function sync(lots: Operator[], x: Business) {
 // A transfer of operating rights in sync() is not a job opening.
 type HireObserver = (lots: Lot[], added: number[]) => void
 const observers = new WeakMap<World, HireObserver>()
-export function employerObserver(w: World) {
-  return observers.get(w)
-}
 export function watchEmployerHires(w: World, observe: HireObserver) {
   observers.set(w, observe)
 }
@@ -155,7 +149,6 @@ function ordinaryPayroll(p: Workshop, x: Business) {
 // Outside lenders also use this entry point before posting their advances.
 export function syncEmployers(p: Workshop, x: Business, w?: World, b?: Base) {
   if (p.item < -1 || p.lots.length < 2) return
-  if (engine?.world && !w && !b) return syncPayroll(engine.world, p, x)
   sync(p.lots, x)
   assign(p.lots, x.workers ?? 0, w, b, x)
   // Only the start of the wage round consumes the previous premium.
@@ -278,8 +271,7 @@ export function payServiceEmployers(
   }
 }
 
-export function closeServicePlots(w: World, shared?: PlotBatch) {
-  const batch = shared ?? beginPlots(w)
+export function closeServicePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (
@@ -300,10 +292,6 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       const p: Workshop = (plots[name] ??= cooperative(-1))
       if (p.last === w.day) continue
       p.last = w.day
-      if (batch) {
-        batch.site(2, p, b, x, undefined, m)
-        continue
-      }
       // The service capacity buffer represents five closings of orders or
       // costs. Transfer rights to one closing, with no inventory to pledge.
       const profit = row ? row.columns.profit[row.id] : x.profit
@@ -333,7 +321,6 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       if (p.streak || p.track) trackEntry(p, w.day)
     }
   }
-  if (!shared) batch?.flush()
 }
 
 // A troubled operator may lose its stake through the regular branch review.
