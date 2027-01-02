@@ -59,8 +59,7 @@ export function cityBirthFactor(b: Base) {
   if (
     b.unmanned ||
     b.blockade ||
-    (b.cycles?.oxygenCoverage ?? 1) < 0.95 ||
-    b.capacity - b.population - (b.visitors ?? 0) < 1
+    (b.cycles?.oxygenCoverage ?? 1) < 0.95
   )
     return 0
   const stores = clamp(lifeReserves(b) / 0.2, 1)
@@ -87,7 +86,6 @@ function ready(b: Base, service: Service, issues?: string[]) {
     if (!issues) return cityBirthFactor(b) > 0
     if (b.blockade) issues.push('封鎖の解除')
     if ((b.cycles?.oxygenCoverage ?? 1) < 0.95) issues.push('酸素需要の95%以上を確保')
-    if (b.capacity - b.population - (b.visitors ?? 0) < 1) issues.push('居住区の空き')
     if (cityBirthFactor(b) === 0 && !issues.length) issues.push('生活物資の供給再開')
     return !issues.length
   }
