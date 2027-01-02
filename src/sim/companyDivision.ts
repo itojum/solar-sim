@@ -4,7 +4,11 @@ import { registerIdentity } from './companyNames'
 import { valuesOf } from './companyValues'
 import { managementFee } from './entry'
 import { shareOf } from './plots'
-import type { World } from './types'
+import type { World, Base } from './types'
+
+export function headquartersLimit(b: Base) {
+  return b.population >= 10_000_000 ? 4 : b.population >= 1_000_000 ? 3 : 2
+}
 
 // Transfer a whole operating unit after settlement. No new capacity, sales,
 // deposits or hires are booked. Non-transferable claims veto the transaction.
@@ -49,7 +53,8 @@ export function divideCompany(
     if (
       !b ||
       b.ownerId !== f.country ||
-      !allowed(w, f, b)
+      !allowed(w, f, b) ||
+      (counts[b.id] ?? 0) >= headquartersLimit(b)
     )
       continue
     const p = b.plots?.[r.name],

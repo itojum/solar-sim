@@ -66,10 +66,6 @@ export function managementFee(capital: number, sales: number, workers = 0) {
   const layers = Math.min(8, Math.log2(workers / 100_000))
   return basic + turnover * (0.0005 * layers)
 }
-// Payroll periods a cooperative must still hold in cash after the investment.
-// Service employers normally carry one or two; asking for more kept growing
-// facilities from separating until they were already among the largest employers.
-export const foundingReserve = 2
 export function entryYield(b: Base, name: string, day: number) {
   const p = b.plots?.[name],
     x = b.businesses?.[name],
@@ -89,8 +85,8 @@ export function entryYield(b: Base, name: string, day: number) {
   if (!l || l.units !== (t.units ?? 10)) return 0
   const cost = p.book * 0.3
   if (p.lots.length > 1 && (availableCash(x, l, p) < cost ||
-      l.employer!.reserves < cost + foundingReserve * (l.employer!.payroll ?? 0))) return 0
-  if (investable(x) < cost || x.reserves < cost + foundingReserve * (x.payroll ?? 0)) return 0
+      l.employer!.reserves < cost + 6 * (l.employer!.payroll ?? 0))) return 0
+  if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
   const fraction = 2 / l.units
   const normal = Math.min(l.result, Math.min(...t.years) / 12)
   const workers = l.employer?.workers ?? (x.workers ?? 0) * l.units / 10

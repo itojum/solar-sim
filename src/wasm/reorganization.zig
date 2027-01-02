@@ -70,6 +70,9 @@ fn fee(capital: f64, sales: f64, workers: f64) f64 {
     const basic = @min(capital * 0.001, turnover * 0.01);
     return if (workers <= 100000) basic else basic + turnover * (0.0005 * @min(8, @log2(workers / 100000)));
 }
+fn offices(population: f64) f64 {
+    return if (population >= 1e7) 4 else if (population >= 1e6) 3 else 2;
+}
 const Country = extern struct { gdp: f64, represented: f64, merged: f64 };
 const Port = extern struct { country: f64, population: f64, count: f64, plots: f64, choice: f64 };
 const Candidate = extern struct {
@@ -95,13 +98,11 @@ const Candidate = extern struct {
     revenues: [3]f64,
     profits: [3]f64,
 };
-// Same as foundingReserve in entry.ts.
-const founding_reserve = 2;
 fn yield(x: Candidate, minimum: f64) f64 {
     if (x.locked != 0 or x.streak < 24 or x.book <= 0 or !(x.revenue > 0) or x.units <= 2 or x.units != x.tracked or x.sales < minimum or x.profit_years < 2 or x.sales_years < 2) return 0;
     const capital = x.book * 0.3;
-    if (x.free < capital or x.reserves < capital + founding_reserve * x.payroll or x.profit * 60 <= capital) return 0;
-    if (x.multiple != 0 and (x.liquid < capital or x.operator_cash < capital + founding_reserve * x.operator_pay)) return 0;
+    if (x.free < capital or x.reserves < capital + 6 * x.payroll or x.profit * 60 <= capital) return 0;
+    if (x.multiple != 0 and (x.liquid < capital or x.operator_cash < capital + 6 * x.operator_pay)) return 0;
     const m = number(x.sales_years, 3) orelse return 0;
     const n = number(x.profit_years, 3) orelse return 0;
     for (x.revenues[0..m]) |avg| if (avg < minimum) return 0;
@@ -126,6 +127,7 @@ pub fn entry(data: []f64) bool {
         const country = &countries[number(p.country, n - 1) orelse return false];
         const candidates = take(Candidate, &rest, number(p.plots, rest.len) orelse return false) orelse return false;
         p.choice = -1;
+        if (p.count >= offices(p.population)) continue;
         const local = country.gdp * 30 / 365.2425;
         const minimum = if (country.represented == 0 and local > 0) @min(market * 0.002, local * 0.001) else @min(market * @as(f64, if (p.count != 0) 0.006 else 0.003), if (local > 0) local * @as(f64, if (p.count != 0) 0.02 else 0.01) else std.math.inf(f64));
         var best: f64 = 1.0 / 60.0;
@@ -161,7 +163,7 @@ pub fn division(data: []f64) bool {
             if (u.locked != 0 or u.cost <= 0 or u.cost > f.invested or u.cost / 2 > free or u.sales <= 0 or u.sales >= f.sales or u.workers <= 0 or u.workers >= f.workers) continue;
             const j = number(u.site, n - 1) orelse return false;
             const site = sites[j];
-            if (site.occupied != 0) continue;
+            if (site.occupied != 0 or site.count >= offices(site.population)) continue;
             const fees = fee(1.5 * u.cost, u.sales, u.workers);
             if ((u.result - fees) * 60 <= 1.5 * u.cost) continue;
             const saving = f.fees - fees - fee(f.capital, f.sales - u.sales, f.workers - u.workers);
