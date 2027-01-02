@@ -95,3 +95,13 @@ it('shares the same sampled route with map rendering at fractional dates and aft
     dist(routePosition(r, mid), routePosition(r, mid + 0.0001)),
   ).toBeLessThan(0.00001)
 })
+
+it('accepts the rounding of saved routes only from the discontinued Zig solver', () => {
+  const stored = JSON.parse(JSON.stringify(transfer()))
+  stored.dv *= 1 + 1e-12
+  expect(isRouteSafe(stored)).toBe(false)
+  stored.cruise.solver = 'zig'
+  expect(isRouteSafe(stored)).toBe(true)
+  stored.dv *= 1 + 1e-6
+  expect(isRouteSafe(stored)).toBe(false)
+})

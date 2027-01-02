@@ -1,8 +1,6 @@
 import * as branchFacts from './branchFacts'
-import { engine } from '../wasm/engine'
-import { goodsJobs, settleBooks } from './goodsPayWasm'
 import { Action, basicAction, decisionReason, nextRate } from './firmDecisions'
-import { regionalBranches, firmDecisions } from './firmBranches'
+import { firmDecisions } from './firmBranches'
 import { farmTrial } from './farmTrial'
 import { invalidateWorkplaces } from './workplaces'
 import { chargeHomes, materialBills, settleInvoices } from './invoices'
@@ -115,59 +113,12 @@ export function reviewBasics(
   }
 }
 
-function basicJobs(b: Base) {
-  const bills = []
-  for (const [item, facility] of b.facilities.entries()) {
-    if (!facility?.level || item === 5) continue
-    const name = facility.type,
-      x = b.businesses?.[name]
-    if (!x || x.state === '閉鎖') continue
-    const trial = item === 3 && !x.rate ? (farmTrial(b) ?? 0) : 0
-    bills.push({
-      b,
-      name,
-      x,
-      basic: { item, infrastructure: !basicItems(name).length, trial },
-    })
-  }
-  return bills
-}
-
 // A regional close posts the same firms to their local registers after
 // factory proceeds and basic services have both been settled.
 const settled = new WeakSet<Base>()
-export function finishGoods(
-  pending: Array<() => void>,
-  markets: Base[],
-  singles: Base[],
-) {
-  const live = engine!.world!
-  const orders = []
-  for (const finish of pending) {
-    const job = goodsJobs.get(finish)
-    if (job) orders.push(job)
-  }
-  const regions = markets.filter((b) => regionalBranches(b))
-  for (const market of regions) orders.push(...basicJobs(market))
-  settleBooks(live, orders)
-  for (const b of regions) settled.add(b)
-  try {
-    for (const finish of pending) if (!goodsJobs.has(finish)) finish()
-  } finally {
-    for (const b of regions) settled.delete(b)
-  }
-  settleBooks(live, singles.flatMap(basicJobs))
-}
 
 export function settleBasics(b: Base, f: Faction, updateSite = true) {
   if (settled.delete(b)) return
-  if (engine?.world) {
-    const jobs = basicJobs(b)
-    const rates = jobs.map((j) => j.x.rate)
-    settleBooks(engine.world, jobs)
-    if (updateSite && jobs.some((j, i) => j.x.rate !== rates[i])) refresh(b, f)
-    return
-  }
   const plans = firmDecisions(b)
   let changed = false
   for (let j = 0; j < b.facilities.length; j++) {

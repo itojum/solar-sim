@@ -1,5 +1,3 @@
-import { engine } from '../wasm/engine'
-import { bodyIndex } from '../wasm/navigation'
 import {
   kmPerSec,
   sqrtMu,
@@ -13,10 +11,11 @@ import { boost, cruise, thrustLimit, type Drive } from './drive'
 import type { Route } from './index'
 import { Memo } from './cache'
 
-// Thermal margin for interplanetary routes. Keep in sync with wasm/transfer.zig.
+// Thermal margin for interplanetary routes.
 export const solarExclusionAU = 0.3
 export type Knot = { t: number; p: Vec3; v: Vec3 }
 export type Cruise = {
+  // Routes saved by the discontinued Zig engine.
   solver?: 'zig'
   level: number
   samples: Knot[]
@@ -244,34 +243,6 @@ export function cruisePosition(c: Cruise, elapsed: number): Vec3 {
   )
 }
 
-// Live selection and independent re-integration share the same trajectory
-// layout. Copy each vector before the next request reuses the scratch space.
-export function liveCruise(
-  from: string, to: string, day: number, level: number,
-  // A fixed duration requests verification. Otherwise compare the available
-  // ballistic quote against the electric tug's launch windows.
-  request: number | {engine: number; maxDv: number; lift: number; navigation: number; fast: Route | null},
-): Route | null {
-  const input = [bodyIndex(from), bodyIndex(to), day]
-  if (typeof request === 'number') input.push(request, level)
-  else {
-    const { engine, maxDv, lift, navigation, fast } = request
-    input.push(engine, level, maxDv, lift, navigation, fast?.depart ?? -1, fast?.arrive ?? -1, fast?.dv ?? -1)
-  }
-  const row = engine!.world!.run(18, input, 7 + 65 * 7)
-  const count = row[3]
-  if (!count) return typeof request === 'number' ? null : request.fast
-  if (!Number.isInteger(count) || count < 2 || count > 65) throw Error('航路の標本数が不正です')
-  const samples: Knot[] = []
-  const vec = (i: number): Vec3 => [row[i],row[i+1],row[i+2]]
-  for (let k = 7; k < 7 + count * 7; k += 7) samples.push({ t: row[k], p: vec(k+1), v: vec(k+4) })
-  return {
-    from, to, depart: row[0], arrive: row[1], dv: row[2],
-    r1: [...samples[0].p], v1: [...samples[0].v],
-    cruise: { solver: 'zig', level, samples, closest: row[4], peakPower: row[5], fuel: row[6] },
-  }
-}
-
 const references = new Memo<Route | null>(128)
 export function verifyCruise(r: Route) {
   const c = r.cruise
@@ -286,19 +257,18 @@ export function verifyCruise(r: Route) {
   // Every quote on this booking repeats the same integration. Keep a private
   // copy, never handed to a ship, so an altered route cannot match itself.
   const days = r.arrive - r.depart
-  const zig = c.solver === 'zig' && !!engine?.world
   if (!Number.isFinite(days) || !Number.isFinite(r.depart) || !Number.isInteger(c.level) || c.level < 2 || c.level > 5) return false
-  const key = [zig, r.from, r.to, r.depart, days, c.level].join('/')
+  const key = [false, r.from, r.to, r.depart, days, c.level].join('/')
   let check = references.get(key)
   if (check === undefined)
     check = references.set(
       key,
-      zig ? liveCruise(r.from, r.to, r.depart, c.level, days) : solveCruise(r.from, r.to, r.depart, days, c.level),
+      solveCruise(r.from, r.to, r.depart, days, c.level),
     )
-  // TS can also load a Zig flight. Cross-runtime trig and log are not
-  // bit-identical. Keep exact scalar checks within each original solver.
+  // Older saves may hold flights solved by the discontinued Zig engine.
+  // Its trig and log are not bit-identical. Keep exact checks for the rest.
   const matches = (a: number, b: number) => a === b ||
-    (c.solver === 'zig' && !zig && Math.abs(a-b) <= 1e-9 * Math.max(1, Math.abs(a)))
+    (c.solver === 'zig' && Math.abs(a-b) <= 1e-9 * Math.max(1, Math.abs(a)))
   if (
     !check ||
     !matches(check.dv, r.dv) ||

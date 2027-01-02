@@ -1,5 +1,4 @@
 import * as branchFacts from './branchFacts'
-import { beginPlots, type PlotBatch } from './plotWasm'
 import { trackEntry } from './entry'
 import { contractors } from './contractWork'
 import { allocate, cooperative, type Workshop } from './plots'
@@ -8,8 +7,7 @@ import type { World } from './types'
 // Negative item numbers are non-stock rights. Never send these quantities
 // to a goods account, cargo manifest or bill of materials.
 const activities = ['商社', '造船所', 'オフィス', ...contractors] as const
-export function closeActivityPlots(w: World, shared?: PlotBatch) {
-  const batch = shared ?? beginPlots(w)
+export function closeActivityPlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (
@@ -34,13 +32,8 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       if (!existing) {
         for (const loan of w.factions[b.ownerId].bank?.book ?? []) {
           if (loan.base !== id || loan.name !== name || !(loan.balance > 0)) continue
-          if (batch) batch.loan(p, loan.balance)
-          else p.pledged += loan.balance
+          p.pledged += loan.balance
         }
-      }
-      if (batch) {
-        batch.site(3, p, b, x)
-        continue
       }
       const book =
         x.capitalBase ||
@@ -59,5 +52,4 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       if (p.streak || p.track) trackEntry(p, w.day)
     }
   }
-  if (!shared) batch?.flush()
 }

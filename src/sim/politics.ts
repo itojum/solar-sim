@@ -1,5 +1,3 @@
-import { closeGenerations } from './generationsWasm'
-import { engine } from '../wasm/engine'
 import { agreePeace } from './postwar'
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { baseIndex, invalidateBases } from './baseIndex'
@@ -123,46 +121,24 @@ export function diplomacy(w: World, f: Faction, homes: Base[]) {
   )
   const choices = frontier.length ? frontier : targets
   let target: Base
-  if (engine?.world) {
-    const out = engine.world.run(
-      23,
-      [
-        w.rngState,
-        w.day - START_DAY,
-        +!!competing,
-        +shortage,
-        f.values.military,
-        f.values.trade,
-        w.relations[key],
-        w.treaties?.[key]?.restraint ?? 0,
-        choices.length,
-      ],
-      3,
-    )
-    w.rngState = out[0]
-    w.relations[key] = out[1]
-    if (out[2] < 0) return
-    target = competing ?? choices[out[2]]
-  } else {
-    const grievance =
-      (competing ? 12 : 0) +
-      (shortage ? 9 : 0) +
-      f.values.military * 0.055 -
-      f.values.trade * 0.047
-    const before = w.relations[key]
-    const restraint = before >= -15 ? (w.treaties?.[key]?.restraint ?? 0) : 0
-    const after = (w.relations[key] = clamp(
-      before +
-        roll(w) * 16 -
-        8 -
-        grievance +
-        Math.max(0, grievance) * restraint,
-      100,
-      -100,
-    ))
-    if (after > -57 || w.day < START_DAY + YEAR * 12) return
-    target = competing ?? pick(w, choices)
-  }
+  const grievance =
+    (competing ? 12 : 0) +
+    (shortage ? 9 : 0) +
+    f.values.military * 0.055 -
+    f.values.trade * 0.047
+  const before = w.relations[key]
+  const restraint = before >= -15 ? (w.treaties?.[key]?.restraint ?? 0) : 0
+  const after = (w.relations[key] = clamp(
+    before +
+      roll(w) * 16 -
+      8 -
+      grievance +
+      Math.max(0, grievance) * restraint,
+    100,
+    -100,
+  ))
+  if (after > -57 || w.day < START_DAY + YEAR * 12) return
+  target = competing ?? pick(w, choices)
   const cause =
     other.parentId === f.id || f.parentId === other.id
       ? '独立を巡る対立'
@@ -260,40 +236,6 @@ function returnHome(w: World, ship: Ship) {
 // Consecutive, independent sieges share a single random stream. Rebuild
 // the remaining rows after peace, or before reusing a target or a hull.
 const warWidth = 18
-function planConflicts(w: World, start: number) {
-  const ships = new Set<string>(), targets = new Set<string>()
-  const defence = new Map<string, number>()
-  const rows = [w.day, YEAR, w.rngState, 0]
-  for (let i = start; i >= 0; i--) {
-    const war = w.wars[i], ship = w.ships[war.shipId]
-    if (ships.has(war.shipId)) break
-    ships.add(war.shipId)
-    if (ship.route) {
-      const pos = rows.length
-      for (let k = 0; k < warWidth; k++) rows.push(0)
-      rows[pos] = 1
-      rows[pos + 1] = ship.route.depart
-      rows[pos + 8] = war.supply
-      continue
-    }
-    const target = w.bases[war.targetId]
-    if (targets.has(target.id)) break
-    targets.add(target.id)
-    const d = w.factions[war.defender], origin = homePort(w, ship)
-    if (!defence.has(d.id)) defence.set(d.id, power(w, d))
-    rows.push(
-      0, 0, 0, defence.get(d.id)!, +!!target.institutions?.ready,
-      w.factions[war.attacker].tech.weapons, origin.stock.fuel,
-      origin.reserves.fuel, war.supply, ship.strength, target.population,
-      +(!target.unmanned && target.status !== 'abandoned' && target.population > 0),
-      +(target.kind === 'city'), target.unrest, target.damage, war.siege,
-      +(target.kind === 'colony'), +(target.id === d.capitalId),
-    )
-  }
-  const plan = engine!.world!.ledger(111, rows.length, data => data.set(rows))
-  w.rngState = plan[2]
-  return plan.subarray(4, 4 + warWidth * plan[3])
-}
 
 export function conflicts(w: World) {
   for (const ship of Object.values(w.ships))
@@ -304,10 +246,6 @@ export function conflicts(w: World) {
     const war = w.wars[i],
       ship = w.ships[war.shipId]
     const target = w.bases[war.targetId]
-    if (engine?.world && (!plan || cursor === plan.length)) {
-      plan = planConflicts(w, i)
-      cursor = 0
-    }
     const row = plan?.subarray(cursor, cursor + warWidth)
     cursor += warWidth
     if (ship.route) {
@@ -407,7 +345,6 @@ export function conflicts(w: World) {
 }
 
 export function generations(w: World) {
-  if (engine?.world) return closeGenerations(engine.world, w)
   for (let i = w.activePeople.length - 1; i >= 0; i--) {
     const p = w.people[w.activePeople[i]]
     if (w.day - p.born >= p.lifespan) {

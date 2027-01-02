@@ -157,7 +157,7 @@ export function found(...site: Parameters<typeof outline>) {
   }
   return b
 }
-export function populationConditions(b: Base, f: Faction) {
+function populationConditions(b: Base, f: Faction) {
   const city = b.kind === 'city',
     station = b.kind === 'station'
   // Deaths continue even where a family cannot safely raise a child.

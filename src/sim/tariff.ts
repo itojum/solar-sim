@@ -6,8 +6,6 @@ import {
   expireSafeguards,
   reviewDelay,
 } from './safeguard'
-import { engine } from '../wasm/engine'
-import { quarter, hearings } from './policyMonth'
 import { assessDuties, nationalCapacity } from './dutyPolicy'
 import { relationKey, record, START_DAY } from './core'
 import type { World, Faction } from './types'
@@ -244,9 +242,7 @@ function ordinaryRate(f: Faction, item: number, partner?: Faction) {
 // outweigh a nation's usual preferences. Treaty status follows diplomacy.
 export function reviewPolicies(w: World) {
   if ((w.day - START_DAY) % 90 !== 0) return
-  const live = engine?.world
   const members = Object.values(w.factions).filter((f) => !f.mergedInto)
-  if (live) return quarter(live, w, members, policies, baseRates, ceiling)
   const capacity = nationalCapacity(w)
   for (const f of members) {
     f.policy ??= stance(f)
@@ -263,7 +259,6 @@ export function reviewPolicies(w: World) {
 // Quarterly evidence, but national calendars for decisions and real-time
 // expiration. A brief local shortage is not a permanent change of mandate.
 export function tradeCalendar(w: World) {
-  if (engine?.world) return hearings(engine.world, w, policies)
   const elapsed = (w.day - START_DAY) % 90
   const review = elapsed >= 1 && elapsed <= 29
   for (const id in w.factions) {

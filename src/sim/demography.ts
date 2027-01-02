@@ -1,13 +1,9 @@
-import { localMemory, observeLocal, type AutonomyStudy } from './autonomyStudy'
-import { environments } from '../data/environments'
-import { healthTech } from './healthTech'
+import { observeLocal, type AutonomyStudy } from './autonomyStudy'
 import { layOutDemography } from './shapes'
 import { efficiencyGrade } from '../data/efficiency'
 import { clamp, YEAR } from './core'
 import type { Base, Faction } from './types'
-import { engine } from '../wasm/engine'
-import { careers } from './pension'
-import { ageMonth, mortality, baseHazard, initializeAges } from './mortality'
+import { ageMonth, mortality } from './mortality'
 import { serviceAccess } from './services'
 import { localTech } from './localTech'
 // 0–19, 20–39, 40–64, 65+. Migration moves cohorts, not synthetic residents.
@@ -136,74 +132,6 @@ function perAdult(b: Base, d: Demography, wealth: number, space: number) {
     Math.max(0.014 * shock, 0.021 * loss)
   )
 }
-export function populationRow(
-  b: Base,
-  f: Faction,
-  space: number,
-  drugAvailability: number,
-  safety: number,
-  attrition: number,
-) {
-  const d = census(b)
-  const t = localTech(b, f),
-    health = healthTech(b, f),
-    h = b.households
-  return [
-    ...(d.ages ?? initializeAges(d)),
-    ...baseHazard,
-    b.population,
-    d.adult,
-    d.elder,
-    +(b.kind === 'city'),
-    +(b.kind === 'station'),
-    +(b.kind === 'colony'),
-    +!!b.blockade,
-    b.academy?.education ?? 0.52,
-    efficiencyGrade(t.automation),
-    t.medicine,
-    t.energy,
-    t.life,
-    f.bonuses['指導者'] || 0,
-    serviceAccess(b, '医療'),
-    serviceAccess(b, '介護'),
-    serviceAccess(b, '保育'),
-    drugAvailability,
-    health.sanitation,
-    health.treatment,
-    health.longevity,
-    health.adaptation,
-    b.utilization ?? 0.75,
-    h?.hardship ?? 0,
-    b.basicCoverage ?? 1,
-    b.damage,
-    environments[b.bodyId]?.radiation ?? 2,
-    b.ring?.service ?? 0,
-    attrition,
-    b.labor?.unemployment ?? 0,
-    b.unrest,
-    space,
-    safety,
-    h?.means ?? 3.5,
-    h?.means != null ? (d.usualMeans ?? 0) : 0,
-    h?.support ?? 0.5,
-    d.prosperity ?? -1,
-    d.strain ?? -1,
-  ]
-}
-export function postPopulation(b: Base, out: Float64Array) {
-  const d = b.demography!
-  const hazards = (d.hazards ??= Array<number>(21))
-  for (let i = 0; i < 21; i++) hazards[i] = out[i]
-  d.standardMortality = out[21]
-  d.lifeExpectancy = out[22]
-  d.healthyLife = out[23]
-  d.transition = out[24]
-  d.stress = out[25]
-  d.dailyBirth = out[26]
-  d.dailyDeath = out[27]
-  d.dailyWar = out[28]
-  b.growth = out[29]
-}
 export function planPopulation(
   b: Base,
   f: Faction,
@@ -217,17 +145,6 @@ export function planPopulation(
     return
   }
   const d = census(b)
-  if (engine?.world) {
-    postPopulation(
-      b,
-      engine.world.run(
-        38,
-        populationRow(b, f, space, drugAvailability, safety, attrition),
-        30,
-      ),
-    )
-    return
-  }
   d.transition = development(b, f)
   const burden = clamp(
     1.5 * (b.labor?.unemployment ?? 0) +
@@ -253,7 +170,6 @@ export function planPopulation(
   b.growth = d.dailyBirth - d.dailyDeath - d.dailyWar
 }
 export function demographicMonth(b: Base) {
-  if (engine?.world) return closeDemography([b])
   const d = b.demography
   if (!d || !b.population || b.unmanned) return
   const row = [d.births, d.deaths, d.war, d.crisis, d.incoming, d.outgoing]
@@ -279,121 +195,7 @@ export function demographicMonth(b: Base) {
 // Each settlement owns its cohorts. No settlement consumes a neighbour's
 // result between the closing of migration and the next policy review.
 export function closeDemography(sites: Base[], study?: AutonomyStudy) {
-  const live = engine?.world
-  if (!live) {
-    if (study) for (const b of sites) observeLocal(study, b)
-    for (const b of sites) demographicMonth(b)
-    return
-  }
-  const rows = [0]
-  const memories = []
-  if (study)
-    for (const b of sites) {
-      const site = localMemory(study, b)
-      if (!site) continue
-      memories.push(site)
-      rows.push(
-        b.population,
-        b.demography?.incoming ?? 0,
-        b.demography?.births ?? 0,
-        b.basicCoverage ?? 1,
-        +!!b.blockade,
-        site.interrupted,
-        site.blockade,
-        site.arrivals,
-        site.adjustment,
-        site.largestChangeAfterMove,
-        site.reviews,
-      )
-    }
-  rows[0] = memories.length
-  const batch = []
-  for (const b of sites) {
-    const d = b.demography
-    if (!d || !b.population || b.unmanned) continue
-    const l = b.labor,
-      h = b.households
-    const old = d.recent.length >= 12 ? d.recent[0] : undefined
-    const ages = d.ages ?? initializeAges(d)
-    const k = rows.length
-    rows.push(
-      ...ages,
-      ...(d.hazards ?? baseHazard),
-      ...careers(d),
-      d.young,
-      d.adult,
-      d.mature,
-      d.elder,
-      b.population,
-      +(b.kind === 'station'),
-      l?.employed ?? -1,
-    )
-    for (let i = 0; i < 6; i++) rows.push(d.trend[i] ?? 0)
-    rows.push(d.births, d.deaths, d.war, d.crisis, d.incoming, d.outgoing)
-    for (let i = 0; i < 6; i++) rows.push(old?.[i] ?? 0)
-    rows.push(
-      h?.means ?? 3.5,
-      d.usualMeans ?? -1,
-      h?.support ?? 0.5,
-      d.transition,
-      d.prosperity ?? -1,
-      d.stress,
-      d.strain ?? d.stress,
-      l?.force ? (l.vacancyRate ?? 0) : 0,
-      l?.force ? l.unemployment : 0,
-      d.laborPressure ?? 0,
-      d.healthyLife ?? 65,
-      d.seniorParticipation ?? 0,
-    )
-    const origins = b.labor
-      ? (d.pensionOrigins ??= { [b.ownerId]: 1 })
-      : undefined
-    const keys =
-      origins && origins[b.ownerId] !== 1 ? Object.keys(origins) : undefined
-    if (keys && origins![b.ownerId] === undefined) keys.push(b.ownerId)
-    rows.push(keys?.length ?? 0, keys?.indexOf(b.ownerId) ?? 0)
-    const origin = rows.length
-    if (keys) for (const id of keys) rows.push(origins![id] ?? 0)
-    batch.push({ b, d, k, keys, origin })
-  }
-  if (rows.length === 1) return
-  const out = live.ledger(37, rows.length, (data) => data.set(rows))
-  for (const [i, site] of memories.entries()) {
-    const k = 1 + 11 * i
-    site.interrupted = out[k + 5]
-    site.blockade = out[k + 6]
-    site.arrivals = out[k + 7]
-    site.adjustment = out[k + 8]
-    site.largestChangeAfterMove = out[k + 9]
-    site.reviews = out[k + 10]
-  }
-  for (const { b, d, k, keys, origin } of batch) {
-    for (let i = 0; i < 21; i++) {
-      d.ages![i] = out[k + i]
-      d.workYears![i] = out[k + 21 + i]
-    }
-    if (keys && out[k + 42] > 0 && d.pensionOrigins![b.ownerId] !== 1) {
-      const weights = d.pensionOrigins!
-      for (const [i, id] of keys.entries()) {
-        const value = out[origin + i]
-        if (value) weights[id] = value
-        else delete weights[id]
-      }
-    }
-    d.young = out[k + 43]
-    d.adult = out[k + 44]
-    d.mature = out[k + 45]
-    d.elder = out[k + 46]
-    for (let i = 0; i < 6; i++) d.trend[i] = out[k + 47 + i]
-    if (d.recent.length >= 12) d.recent.shift()
-    d.recent.push([d.births, d.deaths, d.war, d.crisis, d.incoming, d.outgoing])
-    const means = b.households?.means
-    if (means != null && Number.isFinite(means) && means >= 0)
-      d.usualMeans = out[k + 53]
-    d.prosperity = out[k + 54]
-    d.strain = out[k + 55]
-    d.laborPressure = out[k + 56]
-    d.seniorParticipation = out[k + 57]
-    d.births = d.deaths = d.war = d.crisis = d.incoming = d.outgoing = 0
-  }
+  if (study) for (const b of sites) observeLocal(study, b)
+  for (const b of sites) demographicMonth(b)
+  return
 }

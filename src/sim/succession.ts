@@ -115,7 +115,7 @@ function sell(w: World, target: Company, buyers: Company[], blocked: Set<string>
   }
   return false
 }
-export function transferCompany(
+function transferCompany(
   w: World,
   target: Company,
   buyer: Company,

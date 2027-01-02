@@ -1,6 +1,5 @@
 // Exercise the production bundle with the browser's actual Worker and IndexedDB.
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
@@ -13,8 +12,6 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
 try {
   const context = await browser.newContext()
   const page = await context.newPage()
-  const logs = []
-  page.on('console', (message) => logs.push(message.text()))
   page.on('pageerror', (error) => console.error(error))
   await page.addInitScript(() => {
     window.Worker = class extends Worker {
@@ -34,9 +31,8 @@ try {
   const url = server.resolvedUrls.local[0]
   const send = (message) =>
     page.evaluate((m) => window.sim.postMessage(m), message)
-  const ready = async (zig) => {
-    logs.length = 0
-    await page.goto(url + (zig ? '?engine=' + zig : ''))
+  const ready = async (query = '') => {
+    await page.goto(url + query)
     await page.waitForFunction(() => window.frameState?.speed === 1)
     await send({ type: 'speed', speed: 0 })
     await page.waitForFunction(() => window.frameState.speed === 0)
@@ -109,29 +105,12 @@ try {
           window.sim.postMessage({ type: 'speed', speed: 5 })
         }),
     )
-  let requests = 0
-  page.on('request', (req) => {
-    if (req.url().endsWith('.wasm')) requests++
-  })
-  const ts = await ready(false)
+  const initial = await ready()
   await send({ type: 'save', slot: 2 })
   await page.waitForFunction(() => window.saved)
-  assert.equal(await load(2), ts.day)
-  ts.run = await advance()
-  assert.equal(requests, 0)
-  const response = page.waitForResponse((r) => r.url().endsWith('.wasm'))
-  const zig = await ready('zig')
-  assert.equal(zig.day, ts.day)
-  assert.equal(requests, 1)
-  assert.deepEqual(
-    await (await response).body(),
-    await readFile('src/wasm/economy.wasm'),
-  )
-  const enabled = logs.find((line) => line.startsWith('Zig/Wasm zig '))
-  assert.ok(enabled, logs.join('\n'))
-  assert.equal(await load(2), ts.day)
-  zig.run = await advance()
-  const day = zig.run.day
+  assert.equal(await load(2), initial.day)
+  initial.run = await advance()
+  const day = initial.run.day
   await send({
     type: 'command',
     command: { kind: 'insight', target: 'f0', tech: 'life' },
@@ -139,32 +118,19 @@ try {
   await page.waitForFunction(() => window.applied)
   const saved = await checkpoint()
   assert.equal(saved.commands.at(-1).kind, 'insight')
+  await page.evaluate(() => { window.saved = undefined })
   await send({ type: 'save', slot: 1 })
   await page.waitForFunction(() => window.saved)
-  await ready('zig')
-  assert.ok(logs.some((line) => line.startsWith('Zig/Wasm zig ')))
-  assert.equal(await load(), day)
-  assert.deepEqual(await checkpoint(), saved)
-  await ready(false)
-  assert.equal(await load(), day)
-  assert.deepEqual(await checkpoint(), saved)
+  // Bookmarks with the discontinued engine option still open the same game.
+  for (const query of ['', '?engine=zig-live']) {
+    await ready(query)
+    assert.equal(await load(), day)
+    assert.deepEqual(await checkpoint(), saved)
+  }
   const resumed = await advance()
   assert.ok(resumed.day >= day + 30)
   assert.deepEqual((await checkpoint()).commands, saved.commands)
-  await ready('zig-live')
-  assert.ok(logs.some((line) => line.startsWith('Zig/Wasm zig-live ')))
-  assert.equal(await load(), day)
-  assert.deepEqual(await checkpoint(), saved)
-  await advance()
-  await page.route('**/*.wasm', (route) => route.abort())
-  await ready('zig')
-  assert.ok(
-    logs.some((line) => line.includes('Wasm初期化失敗')),
-    logs.join('\n'),
-  )
-  assert.equal(await load(), day)
-  assert.deepEqual(await checkpoint(), saved)
-  console.log(browser.version(), { ts, zig, enabled, restoredDay: day })
+  console.log(browser.version(), { initial, restoredDay: day })
 } finally {
   await server.close()
   await browser.close()

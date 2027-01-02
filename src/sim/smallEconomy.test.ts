@@ -1,6 +1,4 @@
 import { expect, it } from 'vitest'
-import { setEngine } from '../wasm/engine'
-import { testEngine } from '../test/wasm'
 import { coldWorld, START_DAY } from './index'
 import { settleEmployment } from './labor'
 import { layOutBase } from './shapes'
@@ -42,7 +40,7 @@ it('staggers normal matching and reopens on changes, shocks and missing history'
   }
 })
 
-it('renews actual payroll and fractional exits in TS and Wasm without writing off debts', ({ onTestFinished }) => {
+it('renews actual payroll and fractional exits without writing off debts', () => {
   const b = coldWorld(0).bases.b0
   b.kind = 'colony'
   b.status = 'stable'
@@ -56,10 +54,7 @@ it('renews actual payroll and fractional exits in TS and Wasm without writing of
   x.exitRemainder = 0.99
   const prior = x.workers!
   const copy = structuredClone(b)
-  const live = testEngine()
-  onTestFinished(() => setEngine(undefined))
   for (const site of [b, copy]) {
-    setEngine(site === b ? undefined : live)
     const labor = site.labor!
     settleEmployment(site, 1, undefined, START_DAY + 30)
     expect(site.labor).toBe(labor)

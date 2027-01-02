@@ -1,5 +1,3 @@
-import { engine as wasm } from '../wasm/engine'
-import { bodyIndex } from '../wasm/navigation'
 import {
   position,
   velocity,
@@ -243,27 +241,8 @@ export function plan(
   maxDv: number,
 ): Route | null {
   if (!(maxDv > 0)) return null
-  // The same leg is quoted for several cargoes on the same day.
-  const live = wasm?.world
-  const key = (live ? 'zig/' : '') + from + '/' + to + '/' + day + '/' + maxDv
+  const key = ('') + from + '/' + to + '/' + day + '/' + maxDv
   let best = plans.get(key)
-  if (best === undefined && live) {
-    const r = live.run(8, [bodyIndex(from), bodyIndex(to), day, maxDv], 9)
-    best = plans.set(
-      key,
-      r[0] < 0
-        ? null
-        : {
-            from,
-            to,
-            depart: r[0],
-            arrive: r[1],
-            dv: r[2],
-            r1: [r[3], r[4], r[5]],
-            v1: [r[6], r[7], r[8]],
-          },
-    )
-  }
   if (best === undefined) best = plans.set(key, search(from, to, day, maxDv))
   // A caller may adjust a ship's route without modifying cached offers.
   return best ? { ...best, r1: [...best.r1], v1: [...best.v1] } : null

@@ -1,5 +1,3 @@
-import { setEngine } from '../wasm/engine'
-import { testEngine } from '../test/wasm'
 import { expect, it, vi } from 'vitest'
 import { compareReplay, firstDifference, type Replay } from '../test/replay'
 
@@ -141,57 +139,3 @@ it('distinguishes a changed item, an absent field and a different iteration orde
   expect(firstDifference(Array(1), [undefined])).toBeDefined()
   expect(firstDifference({ a: 1, b: 2 }, { b: 2, a: 1 })).toBeDefined()
 })
-
-// Use independent Wasm memories even when the two worlds are interleaved.
-function wasmReplay(live = true) {
-  const zig = testEngine(undefined, live)
-  function withZig<T>(operation: () => T) {
-    setEngine(zig)
-    try {
-      return operation()
-    } finally {
-      setEngine(undefined)
-    }
-  }
-  let runs = 0
-  const replay: Pick<typeof sim, 'createWorld' | 'step' | 'intervene'> = {
-    createWorld: (seed) => withZig(() => sim.createWorld(seed)),
-    step(w) {
-      const before = zig.production.runs
-      const processed = zig.production.processed
-      withZig(() => sim.step(w))
-      const closing = (w.day - sim.START_DAY) % 30 === 0
-      expect(zig.production.runs - before).toBe(closing ? 1 : 0)
-      if (closing) {
-        expect(zig.production.processed - processed).toBeGreaterThan(1)
-        runs++
-      }
-    },
-    intervene: (w, command) => withZig(() => sim.intervene(w, command)),
-  }
-  return { replay, count: () => runs }
-}
-
-it('replays 360 days in two Wasm instances with one production call per closing and none on other days', () => {
-  const a = wasmReplay()
-  const b = wasmReplay()
-  expect(compareReplay(input, a.replay, b.replay, 10)).toBeUndefined()
-  expect(a.count()).toBe(12)
-  expect(b.count()).toBe(12)
-}, 180_000)
-
-it('locates the first TS difference after grouping pre-production financing', () => {
-  // Isolate the phase 2 change in financing order from the live route solver.
-  const { replay } = wasmReplay(false)
-  const diff = compareReplay(input, sim, replay, 10)
-  // All regions now obtain pre-production financing before the first
-  // settlement. Allow only the observed first rounding difference here.
-  if (diff) {
-    expect(diff.elapsed).toBe(240)
-    expect(diff.path).toEqual(['factions', 'f0', 'bank', 'loans'])
-    expect(diff.rngState.reference).toBe(diff.rngState.candidate)
-    expect(
-      Math.abs(Number(diff.reference) - Number(diff.candidate)),
-    ).toBeLessThanOrEqual(2 ** -28) // One ULP at the observed 24.9 million.
-  }
-}, 180_000)

@@ -1,4 +1,3 @@
-import { engine as wasm } from '../wasm/engine'
 import { layOutKnowledge } from './shapes'
 import { axes, type Axis } from '../data/values'
 import type { Base, Faction, Tech, Values, World } from './types'
@@ -212,24 +211,7 @@ export function selectProject(w: World, f: Faction, homes: Base[]) {
   const hesitation = 0.23 + (50 - f.values.science) * 0.003
   let best: Tech | undefined,
     max = -1
-  if (wasm?.world) {
-    const eligible: Tech[] = []
-    const rows = [f.values.science, designStep]
-    for (const t of techs) {
-      const n = nextNode(f, t)
-      if (!n || missing(f, t).length) continue
-      eligible.push(t)
-      rows.push(
-        weights[t].weight,
-        n.step,
-        k.partial[n.id] ?? 0,
-        studyCost(k, n),
-        n.era,
-      )
-    }
-    best = eligible[wasm.world.run(28, rows, 1)[0]]
-  } else
-    for (const t of techs) {
+  for (const t of techs) {
       const n = nextNode(f, t)
       if (!n || missing(f, t).length) continue
       const value =
@@ -348,29 +330,12 @@ function maintain(w: World, f: Faction, head: number) {
   if (!head || !f.budget || f.budget.researchLimit == null) return
   const funding = (Math.max(0, f.budget.researchLimit) * 30) / 365.2425 / head
   const depth = techs.reduce((n, t) => n + k.count[t] - 1, 0) / totalStudies
-  if (wasm?.world) {
-    const out = wasm.world.run(
-      29,
-      [
-        head,
-        f.budget.researchLimit,
-        depth,
-        k.peakFunding ?? 0,
-        k.shortfall ?? 0,
-      ],
-      3,
-    )
-    k.peakFunding = out[0]
-    k.upkeep = out[1]
-    k.shortfall = out[2]
-  } else {
-    k.peakFunding = Math.max(funding, (k.peakFunding ?? 0) * 0.999)
-    k.upkeep =
-      (Math.max(depth * 0.0016, k.peakFunding * 0.32) * head * 365.2425) / 30
-    const shortage =
-      k.upkeep > 0 ? Math.max(0, 1 - f.budget.researchLimit / k.upkeep) : 0
-    k.shortfall = Math.max(0, (k.shortfall ?? 0) + (shortage || -2))
-  }
+  k.peakFunding = Math.max(funding, (k.peakFunding ?? 0) * 0.999)
+  k.upkeep =
+    (Math.max(depth * 0.0016, k.peakFunding * 0.32) * head * 365.2425) / 30
+  const shortage =
+    k.upkeep > 0 ? Math.max(0, 1 - f.budget.researchLimit / k.upkeep) : 0
+  k.shortfall = Math.max(0, (k.shortfall ?? 0) + (shortage || -2))
   if (k.shortfall < 180 || !depth) return
   // Remove a leaf first so no remaining design loses a prerequisite.
   let t: Tech | undefined
@@ -412,48 +377,6 @@ function maintain(w: World, f: Faction, head: number) {
 }
 export function researchCapacity(f: Faction, homes: Base[]) {
   const k = initKnowledge(f)
-  const live = wasm?.world
-  if (live) {
-    const tier = (f.project && nextNode(f, f.project)?.era) || 2
-    const rows = [tier, f.bonuses['発明家'] ?? 0, 0, 0, 0, 0, 0]
-    const flush = () => {
-      const out = live.run(27, rows, 10)
-      rows.length = 2
-      rows.push(...out.subarray(0, 5))
-      return out
-    }
-    for (const b of homes) {
-      const a = b.academy
-      if (
-        !a ||
-        b.status === 'abandoned' ||
-        b.status === 'evacuating' ||
-        !b.population
-      )
-        continue
-      if (rows.length + 6 > 4096) flush()
-      if (!b.stock.energy) rows.push(a.force, 0, 0, 0, 0, 0)
-      else
-        rows.push(
-          a.force,
-          a.power,
-          b.institutions?.ai ?? 0,
-          a.faculty * a.uptime,
-          a.spent,
-          a.education,
-        )
-    }
-    const out = flush()
-    k.capacity = out[7]
-    k.support = out[8]
-    k.rate = out[9]
-    return {
-      head: out[0],
-      effective: out[1],
-      education: out[5],
-      potential: out[6],
-    }
-  }
   let faculty = 0,
     spent = 0,
     effective = 0,
@@ -553,80 +476,18 @@ export function research(w: World, f: Faction, homes: Base[]) {
     n = nextNode(f, t)!
   if (!effective) return
   let carried: number | undefined
-  const live = wasm?.world
-  if (live) {
-    const channels = [
-      '',
-      '宗属交流',
-      '技術者移民',
-      '共同研究協定',
-      '共同防衛研究',
-      '通商',
-    ]
-    const ids: string[] = []
-    const rows = [
-      education,
-      potential,
-      k.capacity,
-      k.support ?? 1,
-      f.research,
-      k.rate,
-      studyCost(k, n),
-      0,
-      -1,
-      0,
-    ]
-    const flush = () => {
-      const out = live.run(30, rows, 5)
-      if (out[1] >= 0)
-        k.aid = {
-          node: n.id,
-          source: ids[out[1]],
-          channel: channels[out[2]],
-          bonus: out[0],
-        }
-      ids.length = 0
-      rows.length = 7
-      rows.push(out[0], -1, out[2])
-      return out
-    }
-    if (head && k.rate)
-      for (const id in w.factions) {
-        const other = w.factions[id]
-        if (other === f || other.mergedInto) continue
-        const known =
-          other.knowledge?.count[n.field] ?? completed(other.tech[n.field])
-        if (known <= k.count[n.field]) continue
-        if (rows.length + 7 > 4096) flush()
-        const key = relationKey(id, f.id)
-        ids.push(id)
-        rows.push(
-          w.relations[key] ?? 0,
-          +w.wars.some((x) => relationKey(x.attacker, x.defender) === key),
-          +(f.overlordId === id || other.overlordId === f.id),
-          +((k.immigrants?.[id] ?? 0) >= w.day),
-          +(n.track === '軍事'),
-          w.treaties?.[key]?.level ?? 0,
-          f.bilateral?.[id] ?? 0,
-        )
-      }
-    const out = flush()
-    f.research = out[3]
-    carried = out[4]
-  } else {
-    if (head && effective && k.rate)
-      k.aid = findAid(
-        w,
-        f,
-        n,
-        Math.min(
-          1,
-          (0.1 + education * 0.7 + Math.max(0, potential - k.capacity) * 0.55) *
-            (k.support ?? 1),
-        ),
-      )
-    f.research += researchSpeed(k) / studyCost(k, n)
-  }
+  if (head && effective && k.rate)
+    k.aid = findAid(
+      w,
+      f,
+      n,
+      Math.min(
+        1,
+        (0.1 + education * 0.7 + Math.max(0, potential - k.capacity) * 0.55) *
+          (k.support ?? 1),
+      ),
+    )
+  f.research += researchSpeed(k) / studyCost(k, n)
   k.partial[n.id] = f.research
   if (f.research >= 1) {
     const extra = carried ?? (f.research - 1) * studyCost(k, n)

@@ -1,6 +1,4 @@
 import { GroundIndex } from './groundIndex'
-import { engine } from '../wasm/engine'
-import { agreementReview, portOrders } from './linesWasm'
 import { baseIndex } from './baseIndex'
 import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
@@ -279,41 +277,15 @@ export function dueAgreements(w: World, items = 0) {
   if (!w.agreements) return local
   const index = entries(w, w.agreements)
   let book = groundBooks.get(index)
-  if (items && !engine?.world && !book) {
+  if (items && !book) {
     book = new GroundIndex(items)
     groundBooks.set(index, book)
   }
-  const ground = items && !engine?.world ? book : undefined
+  const ground = items ? book : undefined
   ground?.begin()
-  // Keep the surviving routes in insertion order. A later agreement for a
-  // retired route will be appended, just as it is in the serialized ledger.
-  const review =
-    engine?.world && index.length ? agreementReview(w, index) : undefined
-  let offset = 13
   let kept = 0
   for (const entry of index) {
     const { key, agreement: a, from, to } = entry
-    if (review) {
-      const status = review[offset],
-        due = review[offset + 1]
-      offset += 14
-      if (status === 1) {
-        book?.retire(entry)
-        delete w.agreements[key]
-        continue
-      }
-      index[kept++] = entry
-      if (status === 2) end(w, key, a, '所有国変更・通商停止')
-      else if (status === 3) end(w, key, a, '連続見送りで打ち切り')
-      else if (status === 5) end(w, key, a, '満期・需要または納入実績不足')
-      else if (status === 4 || status === 6) {
-        a.state = '保留'
-        if (status === 6) a.reprice = true
-        a.reason = status === 4 ? '初回の荷受け待ち' : '満期・価格再交渉'
-      }
-      if (due) local.push(a)
-      continue
-    }
     if (
       a.state === '終了' &&
       !a.inTransit &&
@@ -378,32 +350,13 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
   }
   if (!w.agreements) return
   const index = entries(w, w.agreements)
-  const plan = engine?.world ? portOrders(w, index) : undefined
   let offset = 1
   for (const { key, agreement: a, from, to } of index) {
     if (a.state === '終了') continue
     const line = w.lines?.[key]
     let demand: number | undefined
-    const k = offset
     offset += 13
-    if (plan) {
-      const status = plan[k + 11]
-      if (status !== 0) {
-        a.next = plan[k]
-        a.misses = plan[k + 1]
-        if (status === 4) {
-          end(w, key, a, '連続見送りで打ち切り')
-          continue
-        }
-        a.state = '保留'
-        a.reason =
-          status === 1
-            ? '封鎖中'
-            : status === 2
-              ? '在庫・価格・輸送条件を再確認'
-              : '発注需要なし'
-      }
-    } else if (a.next <= w.day) {
+    if (a.next <= w.day) {
       a.misses++
       a.state = '保留'
       if (from.blockade || to.blockade) a.reason = '封鎖中'
@@ -423,12 +376,6 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
       if (added === undefined) continue
       if (added) locked.set(a.buyer, used + added)
     } else if (a.deposit) cancelDeposit(w, a)
-    if (plan) {
-      const quantity = plan[k + 12]
-      if (quantity >= 0)
-        (from.supplyOrders ??= numericRow(40))[a.item] += quantity
-      continue
-    }
     if (a.misses > 1 || from.blockade || to.blockade || a.reprice) continue
     demand ??= lineDemand(to, a.item)
     if (!demand) continue

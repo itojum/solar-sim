@@ -177,7 +177,7 @@ function next(b: Base, f: Faction, x: Works): Project | undefined {
     return 'swarm'
 }
 
-export const projectScale: Record<Project, number> = {
+const projectScale: Record<Project, number> = {
   dome: 1,
   local: 2,
   global: 5,

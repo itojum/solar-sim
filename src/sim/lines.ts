@@ -1,5 +1,3 @@
-import { engine } from '../wasm/engine'
-import { lineReview } from './linesWasm'
 import { rations } from './materialId'
 import { reviewSlots } from './freightSlots'
 import { priority } from './companyContracts'
@@ -133,7 +131,6 @@ export function reviewLines(w: World) {
   const slots = w.slots
   const active = slots && slots.orders > slots.loaded + slots.cancelled
   const booked = active ? new Set<SupplyLine>() : undefined
-  if (engine?.world) return lineReview(w, booked)
   for (const key in w.lines) {
     const l = w.lines[key],
       a = w.bases[l.from],

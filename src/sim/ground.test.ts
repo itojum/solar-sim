@@ -826,73 +826,7 @@ it('quotes unmet maintenance fuel for a ruined city without booking a sale', () 
   expect(w.ground!.flows[foreign.id].reliefMargin).toBeUndefined()
 })
 
-it('clears real ground lots in Wasm with the same quotes, bookings and arrival balances', async () => {
-  const {testEngine} = await import('../test/wasm')
-  const {setEngine} = await import('../wasm/engine')
-  const {w} = setup()
-  function run(world: World) {
-    clear(world)
-    const loads = structuredClone(world.ground!.transit)
-    for(let i=0;i<30;i++) {
-      world.day++
-      groundArrivals(world)
-    }
-    return {loads,ground: world.ground, buyers: [world.bases.b19,world.bases.b1], seller:world.bases.b0}
-  }
-  const expected = run(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  try {
-    const result = run(structuredClone(w))
-    expect(e.world!.counts[64]).toBe(0) // The first ranking is already part of the quote.
-    expect(e.world!.counts[62]).toBe(0)
-    for (const rule of [238, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
-    expect(result).toEqual(expected)
-  } finally {
-    setEngine(undefined)
-  }
-})
-
-it('prices two contracts together and consumes the shared seller in order', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, source, local, foreign } = setup()
-  placeOrder(w, source, local, item, 80, 75)
-  placeOrder(w, source, foreign, item, 70, 80)
-  w.day += 30
-  const ref = structuredClone(w)
-  clear(ref)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
-  // Grow after approval and before dispatch. The second buyer must still
-  // see the first buyer's payment and the remaining seller stock.
-  const { GroundSales } = await import('./groundSales')
-  const commit = GroundSales.prototype.commit
-  const grow = vi.spyOn(GroundSales.prototype, 'commit').mockImplementationOnce(
-    function (this: InstanceType<typeof GroundSales>, supply, posting) {
-      e.world!.utilities.memory.grow(1)
-      commit.call(this, supply, posting)
-    },
-  )
-  onTestFinished(() => grow.mockRestore())
-  clear(w)
-  expect(grow).toHaveBeenCalled()
-  expect(e.world!.counts[256]).toBe(1) // Precedence and both prices together.
-  expect(e.world!.counts[64]).toBe(0)
-  expect(w.agreements).toEqual(ref.agreements)
-  expect(w.ground).toEqual(ref.ground)
-  expect(w.unposted).toEqual(ref.unposted)
-  expect(source.plant!.stock[item]).toBeCloseTo(0)
-})
-
-it('pools regional orders before credit allocation and redistributes uncovered inputs in batches', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('pools regional orders before credit allocation and redistributes uncovered inputs in batches', async () => {
   const { w, source, local, foreign } = setup()
   // Equal prices allow pooling. The warehouse covers part of the machine's
   // inputs, and an inbound manifest covers another part.
@@ -918,21 +852,12 @@ it('pools regional orders before credit allocation and redistributes uncovered i
     return { ground: world.ground, left: [...left.values()] }
   }
   const reference = run(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   const result = run(w)
   expect(result).toEqual(reference)
   expect(result.ground!.flows[local.id].curtailed[16]).toBeCloseTo(20)
-  expect(e.world!.counts[49]).toBe(0)
-  for (const rule of [21, 48, 50]) expect(e.world!.counts[rule]).toBe(1)
 })
 
-it('keeps the negative item budget when a contract spends another product’s cash share', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('keeps the negative item budget when a contract spends another product’s cash share', async () => {
   const { w, source, local, foreign } = setup()
   foreign.blockade = 'test'
   local.merchants = 5000
@@ -946,20 +871,13 @@ it('keeps the negative item budget when a contract spends another product’s ca
   const expected = structuredClone(w)
   clear(expected)
   expect(expected.bases[local.id].plant!.stock[item]).toBeCloseTo(20)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   clear(w)
   expect(local.plant!.stock[item]).toBeCloseTo(20)
   expect(w.ground).toEqual(expected.ground)
   expect(w.unposted).toEqual(expected.unposted)
 })
 
-it('rechecks a rejected fixed price after an earlier delivery changes the buyer grade', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('rechecks a rejected fixed price after an earlier delivery changes the buyer grade', async () => {
   const { w, source, local, foreign } = setup()
   local.plant!.stock[item] = 100
   local.plant!.price[item] = 60
@@ -975,11 +893,7 @@ it('rechecks a rejected fixed price after an earlier delivery changes the buyer 
   w.day += 30
   const reference = structuredClone(w)
   clear(reference)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   clear(w)
-  expect(e.world!.counts[158]).toBeGreaterThan(0)
   expect(second.delivered).toBe(80)
   expect(w.agreements).toEqual(reference.agreements)
   expect(w.ground).toEqual(reference.ground)
@@ -1009,11 +923,7 @@ function ownedSteel(source: World['bases'][string]) {
   p.made[item] = 0
 }
 
-it('posts successive ground sales with both owners, customs, merchant cash and stock in Wasm', async ({
-  onTestFinished,
-}) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('posts successive ground sales with both owners, customs, merchant cash and stock', async () => {
   const { w, source, local, foreign } = setup()
   ownedSteel(source)
   placeOrder(w, source, local, item, 50, 75)
@@ -1029,18 +939,12 @@ it('posts successive ground sales with both owners, customs, merchant cash and s
     }
   }
   const reference = run(structuredClone(w))
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   expect(run(w)).toEqual(reference)
-  expect(e.world!.counts[158]).toBe(1)
   expect(w.unposted).toHaveLength(2)
   expect(source.plots!.製鋼所.accounts!.co0.delivered).toBeCloseTo(30)
 })
 
-it('settles an import from firm reserves and a bank in the same Wasm invoice', async ({ onTestFinished }) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('settles an import from firm reserves and a bank in the same invoice', async () => {
   const { openBank } = await import('./credit')
   const { w, source, local, foreign } = setup()
   foreign.blockade = 'test'
@@ -1053,21 +957,15 @@ it('settles an import from firm reserves and a bank in the same Wasm invoice', a
   w.day += 30
   const expected = structuredClone(w)
   clear(expected)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   clear(w)
   expect(bank.loans).toBeGreaterThan(0)
-  expect(e.world!.counts[42]).toBe(0)
   expect(bank).toEqual(expected.factions[local.ownerId].bank)
   expect(local.merchants).toBe(expected.bases[local.id].merchants)
   expect(local.businesses).toEqual(expected.bases[local.id].businesses)
   expect(w.ground).toEqual(expected.ground)
 })
 
-it('uses the cash left by a previous contract when the bank terms do not change', async ({ onTestFinished }) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('uses the cash left by a previous contract when the bank terms do not change', async () => {
   const { openBank } = await import('./credit')
   const { w, source, local, foreign } = setup()
   local.plant!.stock[item] = 100
@@ -1080,9 +978,6 @@ it('uses the cash left by a previous contract when the bank terms do not change'
   w.day += 30
   const expected = structuredClone(w)
   clear(expected)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   clear(w)
   const delivered = foreign.plant!.stock[item]
   expect(delivered).toBeGreaterThan(20)
@@ -1092,9 +987,7 @@ it('uses the cash left by a previous contract when the bank terms do not change'
   expect(w.ground).toEqual(expected.ground)
 })
 
-it('quotes two sellers against the same import loan without repeating the second invoice', async ({ onTestFinished }) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('quotes two sellers against the same import loan without repeating the second invoice', async () => {
   const { openBank } = await import('./credit')
   const { w, source, local, foreign } = setup()
   local.plant!.stock[item] = source.plant!.stock[item] = 35
@@ -1112,9 +1005,6 @@ it('quotes two sellers against the same import loan without repeating the second
   w.day += 30
   const expected = structuredClone(w)
   clear(expected)
-  const e = testEngine()
-  setEngine(e)
-  onTestFinished(() => setEngine(undefined))
   clear(w)
   expect(foreign.plant!.stock[item]).toBeCloseTo(220)
   expect(bank.loans).toBeGreaterThan(0)
@@ -1122,7 +1012,6 @@ it('quotes two sellers against the same import loan without repeating the second
   expect(foreign.merchants).toBe(expected.bases[foreign.id].merchants)
   expect(w.agreements).toEqual(expected.agreements)
   expect(w.ground).toEqual(expected.ground)
-  expect(e.world!.counts[158]).toBe(1)
 })
 
 it('reuses only the spherical distance for unchanged endpoint coordinates', () => {
@@ -1149,8 +1038,6 @@ it('reuses only the spherical distance for unchanged endpoint coordinates', () =
 })
 
 it('keeps fallback order after selecting the best quote from four sellers', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
   const { w, source, foreign, local } = setup()
   source.plant!.stock[item] = 15
   source.plant!.target[item] = 15
@@ -1169,15 +1056,12 @@ it('keeps fallback order after selecting the best quote from four sellers', asyn
   clear(w)
   expect(local.plant!.stock[item]).toBeCloseTo(80)
   expect(w.ground!.flows[local.id].alternate[item]).toBeGreaterThan(0)
-  setEngine(testEngine())
-  try {
+  
     clear(reference)
     expect(w.ground).toEqual(reference.ground)
     expect(w.unposted).toEqual(reference.unposted)
     expect(w.agreements).toEqual(reference.agreements)
-  } finally {
-    setEngine(undefined)
-  }
+  
 })
 
 it('reuses a price ladder after the buyers, grades and market size change', () => {
@@ -1245,10 +1129,7 @@ it('rejects a fixed price at the freight floor but accepts the exact domestic bi
   }
 })
 
-it('prefers an affiliated steel supplier only for close industrial bids on both engines', async ({ onTestFinished }) => {
-  const { setEngine } = await import('../wasm/engine')
-  const { testEngine } = await import('../test/wasm')
-  onTestFinished(() => setEngine(undefined))
+it('prefers an affiliated steel supplier only for close industrial bids on both engines', async () => {
   const { w, source, local, foreign } = setup()
   const p = local.plant!
   p.stock[item] = 100
@@ -1270,20 +1151,17 @@ it('prefers an affiliated steel supplier only for close industrial bids on both 
       lots: [{ owner: f.id, units: 10, result: 1, made: 0, sales: 0 }],
     } as import('./plots').Workshop }
   }
-  for (const engine of [undefined, testEngine()]) {
-    setEngine(engine)
-    const linked = structuredClone(w)
-    const left = structuredClone(w)
-    left.companies!.child.group = null
-    const costly = structuredClone(w)
-    costly.bases[local.id].plant!.price[item] = 65
-    for (const scenario of [linked, left, costly]) clear(scenario)
-    expect(linked.bases[local.id].plant!.stock[item]).toBeCloseTo(30)
-    expect(linked.bases[source.id].plant!.stock[item]).toBe(100)
-    expect(left.bases[local.id].plant!.stock[item]).toBe(100)
-    expect(costly.ground!.flows[local.id].exports[item]).toBe(0)
-    expect(costly.ground!.flows[source.id].exports[item]).toBeCloseTo(70)
-  }
+  const linked = structuredClone(w)
+  const left = structuredClone(w)
+  left.companies!.child.group = null
+  const costly = structuredClone(w)
+  costly.bases[local.id].plant!.price[item] = 65
+  for (const scenario of [linked, left, costly]) clear(scenario)
+  expect(linked.bases[local.id].plant!.stock[item]).toBeCloseTo(30)
+  expect(linked.bases[source.id].plant!.stock[item]).toBe(100)
+  expect(left.bases[local.id].plant!.stock[item]).toBe(100)
+  expect(costly.ground!.flows[local.id].exports[item]).toBe(0)
+  expect(costly.ground!.flows[source.id].exports[item]).toBeCloseTo(70)
 })
 
 it('skips checking resale stock when cost plus minimum freight meets the highest bid', () => {

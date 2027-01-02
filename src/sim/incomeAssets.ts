@@ -1,5 +1,3 @@
-import { engine } from '../wasm/engine'
-import { incomeLedger } from './incomeWasm'
 import { baseIndex } from './baseIndex'
 import { workplaces } from './workplaces'
 import { START_DAY } from './core'
@@ -51,7 +49,7 @@ function classify(row: IncomeRecord, mean: number) {
   row.residents = row.purchasing = 0
 }
 
-export function recordOf(g: Household) {
+function recordOf(g: Household) {
   return (g.incomeRecord ??= {
     residents: 0,
     purchasing: 0,
@@ -67,7 +65,6 @@ export function recordOf(g: Household) {
 // Read each existing claim once. A reporting row grants neither extra cash
 // nor an additional claim on the issuer. Investment principal is not income.
 export function closeIncomeAccounts(w: World) {
-  if (engine?.world) return incomeLedger(w, engine.world)
   const quarter = (w.day - START_DAY) % 90 === 0
   for (const b of baseIndex(w).all) {
     const h = b.households
@@ -145,7 +142,7 @@ function participant(
   if (row) stake(row, amount)
 }
 
-export function readClaims(
+function readClaims(
   w: World,
   stake: (row: IncomeRecord, amount: number) => void,
   mortgage: (h: Households, amount: number) => void,

@@ -33,7 +33,7 @@ type Ticket = {
   office: number
 }
 type Book = { tickets: Ticket[]; office: number }
-export const blankClientFlow = (): ClientFlow => ({
+const blankClientFlow = (): ClientFlow => ({
   budget: 0,
   bought: 0,
   sales: 0,

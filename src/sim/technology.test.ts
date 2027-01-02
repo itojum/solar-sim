@@ -89,23 +89,13 @@ it('preserves partial research when loading a previous generation save', () => {
   expect(f.research).toBeCloseTo(0.5)
   expect(w.bases.b0.equipment).toBeDefined()
 })
-it.for([false, true])(
-  'speeds up only the subject under study, and only with a partner who knows it (Zig %s)',
-  async (zig, { onTestFinished }) => {
+it(
+  'speeds up only the subject under study, and only with a partner who knows it',
+  () => {
     const w = createWorld(2026),
       f = w.factions.f0,
       g = w.factions.f1,
       b = w.bases.b0
-    if (zig) {
-      const { testEngine } = await import('../test/wasm')
-      const { setEngine } = await import('../wasm/engine')
-      const e = testEngine()
-      setEngine(e)
-      onTestFinished(() => {
-        setEngine(undefined)
-        expect(e.world!.counts[30]).toBeGreaterThan(0)
-      })
-    }
     const k = initKnowledge(f)
     f.project = 'life'
     f.research = 0

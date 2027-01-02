@@ -1,5 +1,3 @@
-import { closeFiscal } from './budgetWasm'
-import { engine } from '../wasm/engine'
 import { settlePeace } from './postwar'
 import { housingOutput } from './housing'
 import { publicAssignments } from './occupations'
@@ -123,7 +121,6 @@ export function closeBudget(
   updatePrices = true,
   assessed?: TaxAssessment,
 ) {
-  if (engine?.world) return closeFiscal(engine.world, w, updatePrices)
   const paid = releaseWarrants(w)
   const taxes = assessed?.payments ?? taxByOwner(w)
   const claims = claimBooks(w)

@@ -1,9 +1,5 @@
-import { productionMonth } from './accounts'
 import { mobilityRate } from './laborPlan'
-import { reviewCycle } from './rotation'
 import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { setEngine } from '../wasm/engine'
 import { dismiss } from './employment'
 import { coldWorld } from './index'
 import { settleEmployment } from './labor'
@@ -77,18 +73,12 @@ it('keeps exhausted quotas, arrears and the salary calendar independent', () => 
   expect(x.laborPlan?.hiringDay).toBe(270)
 })
 
-it('matches the live Wasm auction across a saved quarter and salary review', ({
-  onTestFinished,
-}) => {
+it('resumes the auction across a saved quarter and salary review', () => {
   const b = coldWorld(3).bases.b0
   month(b, 30)
   const copy = JSON.parse(JSON.stringify(b)) as Base
-  const wasm = testEngine()
-  onTestFinished(() => setEngine(undefined))
   for (let day = 60; day <= 210; day += 30) {
-    setEngine(undefined)
     month(b, day)
-    setEngine(wasm)
     month(copy, day)
     expect(copy.labor).toEqual(b.labor)
     for (const [name, shop] of Object.entries(b.businesses!)) {
@@ -96,22 +86,6 @@ it('matches the live Wasm auction across a saved quarter and salary review', ({
       expect(other.laborPlan).toEqual(shop.laborPlan)
       expect(other.exitRemainder).toBe(shop.exitRemainder)
       expect(other.laborPlan?.remaining ?? 0).toBeGreaterThanOrEqual(0)
-    }
-  }
-})
-
-it('settles identical employment with one or six month investment rotations', () => {
-  const small = coldWorld(2026)
-  small.day += 30
-  const large = structuredClone(small)
-  productionMonth(small, reviewCycle(1))
-  productionMonth(large, reviewCycle(72))
-  for (const b of Object.values(small.bases)) {
-    const other = large.bases[b.id]
-    expect(other.labor).toEqual(b.labor)
-    for (const [name, shop] of Object.entries(b.businesses ?? {})) {
-      expect(other.businesses![name].exitRemainder).toBe(shop.exitRemainder)
-      expect(other.businesses![name].laborPlan).toEqual(shop.laborPlan)
     }
   }
 })

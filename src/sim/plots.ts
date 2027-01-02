@@ -1,6 +1,5 @@
 import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
-import { beginPlots, type PlotBatch } from './plotWasm'
 import { workingWeight } from './operatorMode'
 import { newLot, cooperative } from './plotRecords'
 export { cooperative } from './plotRecords'
@@ -160,8 +159,7 @@ function allocateOutput(
     left -= n
   }
 }
-export function closePlots(w: World, shared?: PlotBatch) {
-  const batch = shared ?? beginPlots(w)
+export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     for (const key in b.plots) {
@@ -184,10 +182,6 @@ export function closePlots(w: World, shared?: PlotBatch) {
       const p = (plots[name] ??= cooperative(item))
       if (p.last === w.day) continue
       p.last = w.day
-      if (batch) {
-        batch.site(1, p, b, x, item)
-        continue
-      }
       const profit = row ? row.columns.profit[row.id] : x.profit
       const sales = (row ? branchFacts.revenueAt(row) : x.revenue) ?? 0
       p.book = x.capitalBase ?? firmCapacity
@@ -207,15 +201,10 @@ export function closePlots(w: World, shared?: PlotBatch) {
     for (const loan of w.factions[id].bank?.book ?? []) {
       const p = w.bases[loan.base]?.plots?.[loan.name]
       if (p && loan.balance > 0) {
-        if (batch) {
-          batch.loan(p, loan.balance, !!loan.bridge)
-          continue
-        }
         p.pledged += loan.balance
         if (loan.bridge && p.item >= 0)
           p.sharedBridge = (p.sharedBridge ?? 0) + loan.balance
       }
     }
   }
-  if (!shared) batch?.flush()
 }

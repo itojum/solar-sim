@@ -100,7 +100,7 @@ export function divideCompany(
   if (!choice) return
   return splitCompany(w, f, counts, occupied, choice)
 }
-export function splitCompany(
+function splitCompany(
   w: World,
   f: Company,
   counts: Record<string, number>,

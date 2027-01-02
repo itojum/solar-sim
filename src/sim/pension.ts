@@ -105,7 +105,7 @@ export function pensionClaim(b: Base) {
   return b.population * accrued * 0.01 * (b.labor?.reference ?? 0.15)
 }
 
-export type Claims = {
+type Claims = {
   total: number
   abroad: number
   recipients: Map<Base, number>

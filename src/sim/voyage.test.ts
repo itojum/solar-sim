@@ -213,29 +213,20 @@ it('keeps transit in manifests, wakes for losses and rebuilds at closing', () =>
   )
 })
 
-it('quotes without drawing and consumes the departure draw once in Zig', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('quotes without drawing and consumes the departure draw once', () => {
   const { w, s } = scenario()
   const initial = w.rngState
   const risk = voyageRisk(w, s)
   const ref = structuredClone(w)
   checkVoyages(ref)
-  const e = testEngine()
-  setEngine(e)
-  try {
-    expect(voyageRisk(w, s)).toBeCloseTo(risk, 12)
-    expect(w.rngState).toBe(initial)
-    checkVoyages(w)
-    expect(w.rngState).toBe(ref.rngState)
-    expect(s.failureDay).toBe(ref.ships[s.id]?.failureDay)
-    const state = w.rngState
-    checkVoyages(w)
-    expect(w.rngState).toBe(state)
-    expect(e.world!.counts[25]).toBeGreaterThanOrEqual(2)
-  } finally {
-    setEngine(undefined)
-  }
+  expect(voyageRisk(w, s)).toBeCloseTo(risk, 12)
+  expect(w.rngState).toBe(initial)
+  checkVoyages(w)
+  expect(w.rngState).toBe(ref.rngState)
+  expect(s.failureDay).toBe(ref.ships[s.id]?.failureDay)
+  const state = w.rngState
+  checkVoyages(w)
+  expect(w.rngState).toBe(state)
 })
 
 it('keeps live colony missions in launch order through additions and deletion', () => {

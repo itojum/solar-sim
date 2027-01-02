@@ -1,11 +1,13 @@
 # 計算エンジンのZig・WebAssembly移行計画
 
+> **終了（2027年1月2日）** この文書で扱うZig・Wasm版は[削除済み](../history/wasm-removal.md)。既定のTS版より遅く、採用しなかった。以下は当時の記録で、コマンド、`?engine=`、Benchの `wasm` などは使えない。コードへのリンクは削除直前の版を指す。
+
 **200年間の計算を速くし、年代が進むほど遅くなる傾向を可能な限り抑える。** [段階0で確定した移行前のmain](#正式目標の判定)を基準に、次の二つを評価する。
 
 - **全期間のCPU時間**は60%以上削減（計算速度2.5倍以上）を正式目標とする。40%以上の削減でZig版を採用できる。採用後も60%に届くまで改善を続ける。
 - **年代による速度低下**は20年ごとの推移と、序盤から終盤にかけての変化で評価する。都市や企業の成長を制限せず、同規模の世界なら経過年数だけで計算が重くならないようにする。
 
-**現在は段階5の再設計中。** 既定はTypeScript（以下TS）。まず [#452](https://github.com/itojum/solar-sim/issues/452) で既存のTS Workerの処理順と呼び出し方を整理する。そこで残った負荷を基に、[#453](https://github.com/itojum/solar-sim/issues/453) で同じインターフェースから状態を保持するZig版を試す。Wasmの既定化と並列化は保留する。
+**終了時は段階5の再設計中だった。** 既定はTypeScript（以下TS）。まず [#452](https://github.com/itojum/solar-sim/issues/452) で既存のTS Workerの処理順と呼び出し方を整理する。そこで残った負荷を基に、[#453](https://github.com/itojum/solar-sim/issues/453) で同じインターフェースから状態を保持するZig版を試す。Wasmの既定化と並列化は保留する。
 
 ## 段階5の進め方
 
@@ -78,8 +80,8 @@
 
 ### 段階2をどう引き継ぐか
 
-- [段階1](https://github.com/itojum/solar-sim/pull/423)のビルド、Workerでの初期化、価格式と自動試験を維持する。[段階2](https://github.com/itojum/solar-sim/pull/424)の[生産計算](../../src/wasm/economy.zig)、月次の処理順と検算も再利用する。
-- 段階2の[TSによる入力準備・結果反映](../../src/wasm/engine.ts)は比較用に残し、ここに新しい計算を追加しない。[取引](../../src/sim/commerce.ts)、[輸送](../../src/sim/haul.ts)、[地上配送](../../src/sim/ground.ts)も在庫を書き換える。生産だけを常駐させると月内の変更を同期し続ける必要がある。
+- [段階1](https://github.com/itojum/solar-sim/pull/423)のビルド、Workerでの初期化、価格式と自動試験を維持する。[段階2](https://github.com/itojum/solar-sim/pull/424)の[生産計算](https://github.com/itojum/solar-sim/blob/314d454/src/wasm/economy.zig)、月次の処理順と検算も再利用する。
+- 段階2の[TSによる入力準備・結果反映](https://github.com/itojum/solar-sim/blob/314d454/src/wasm/engine.ts)は比較用に残し、ここに新しい計算を追加しない。[取引](../../src/sim/commerce.ts)、[輸送](../../src/sim/haul.ts)、[地上配送](../../src/sim/ground.ts)も在庫を書き換える。生産だけを常駐させると月内の変更を同期し続ける必要がある。
 - [段階2.5の200年試験](https://github.com/itojum/solar-sim/actions/runs/52506633353)では、TSとWasmで8列を共有しても段階2比で全体のCPU時間は0.23%増えた。[段階2.6の独立市場](../results/zig-wasm-closed.md)では状態更新をZig内で完結させると月1回で同条件のTS比59.83%減。全件を毎月コピーするとZig側のCPU時間が20.18%増えた。比較対象が異なるため、この差からゲーム全体の削減率は推定しない。
 
 通常速度は設定した日数に達するとそれ以上進まない。最高速の進行速度、通常速度での操作の待ち時間、描画のフレームレートを区別する。表示全体の移植は今回の範囲外とする。

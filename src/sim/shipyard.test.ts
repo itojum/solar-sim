@@ -314,34 +314,3 @@ it('releases a continuously disabled yard after 90 days and allows foreign purch
   tick(1)
   expect(yard.recycling?.count).toBe(1)
 })
-
-it('matches a blockade and subsequent delivery in Zig', async () => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
-  const { w, a } = local()
-  delete a.dockParts
-  expect(requestFreighter(w, a, medium)).toBe(true)
-  const ref = structuredClone(w)
-  function run(w: typeof ref) {
-    const b = w.bases.b0
-    b.blockade = 'f2'
-    w.day++
-    advanceYards(w)
-    delete b.blockade
-    const n = b.shipOrders![0].days
-    for (let i = 0; i < n; i++) {
-      w.day++
-      advanceYards(w)
-    }
-    return [b.shipOrders, b.parked]
-  }
-  const expected = run(ref)
-  const e = testEngine()
-  setEngine(e)
-  try {
-    expect(run(w)).toEqual(expected)
-    expect(e.world!.counts[26]).toBeGreaterThan(1)
-  } finally {
-    setEngine(undefined)
-  }
-})

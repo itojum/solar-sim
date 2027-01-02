@@ -6,16 +6,6 @@ import type { RegionalHiring } from './regionalHiring'
 import { reviewEmployment } from './smallEconomy'
 import { emergencyReasons } from './rotation'
 import { mobilityRate, preparePlan, type LaborReview } from './laborPlan'
-import { engine } from '../wasm/engine'
-import {
-  quoteRow,
-  reservation,
-  retrainMarket,
-  reconcileMarket,
-  marketRows,
-  renewMarket,
-  settleMarket,
-} from './laborWasm'
 import { workplaceSignal } from './companyTrust'
 import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
@@ -428,7 +418,6 @@ export function retrain(b: Base, places = courseSeats(b)) {
   const l = b.labor,
     a = b.academy
   if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
-  if (engine?.world) return retrainMarket(engine.world, b, places)
   let need = 0,
     technical = 0
   for (const { name, shop: x, plot, gear } of operatingSites(b)) {
@@ -518,8 +507,6 @@ export function renewShifts(
   reconcileWorkforce(b, force)
   if (review) retrain(b)
   prepareServices(b)
-  // The undated Wasm renewal does not carry monthly fractional departures.
-  if (engine?.world && !review) return renewMarket(engine.world, b)
   let payroll = 0, openings = 0, missing = 0
   for (const { name, shop: x, plot } of operatingSites(b)) {
     x.hired = x.departures = x.reinvested = 0
@@ -628,15 +615,6 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   // the log productivity gap through to reservation pay, keeping the
   // individual operator premium for the actual job offer below.
   const alternatives = Math.exp((0.5 * logTools) / Math.max(1, occupied))
-  if (engine?.world) {
-    const { hours, reference, premium, manual } = reservation(
-      engine.world, b, automation, trained, occupied, alternatives, essentials, benchmark,
-    )
-    prepareOffers(
-      b, books, automation, force, hours, reference, premium, companies, manual, review,
-    )
-    return
-  }
   const tight = tightness(prev)
   const premium = 0.09 * tight
   const adoption = trained / Math.max(1, occupied)
@@ -784,8 +762,6 @@ function prepareOffers(
   prepareServices(b)
   const list = roster(b)
   const { active, posts, inactive } = list
-  const live = engine?.world
-  const rows = live && marketRows(b, force, hours, scale, reference, premium)
   // A different roster starts with no rows. Even with the same roster,
   // workplaces replaces its array on a rename, reorder or shop replacement.
   const current = workplaces(books)
@@ -871,17 +847,6 @@ function prepareOffers(
               : method(level)
     const operator = operatorPremium(b, name, scope, gear?.levels.automation ?? 1)
     const procedure = service ? procedurePay(b, name) : 1
-    if (rows) {
-      quoteRow(
-        rows, b, name, x, level, prior, promise, skill, improvement,
-        operator, procedure, tools,
-        service || school || name === 'オフィス' || !force || x.state === '閉鎖'
-          ? 0
-          : vacancies(b, name, slot),
-        protectedJobs, companies,
-      )
-      continue
-    }
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
     const plan =
@@ -1080,8 +1045,6 @@ function prepareOffers(
     bid.share = 0
     if (qualification || shareRequired) credentialed.push(bid)
   }
-  if (live && rows)
-    return settleMarket(live, b, rows, active, reference, automation, review?.day)
   bids.length = count
   return { bids, credentialed, retained: kept }
 }
@@ -1327,7 +1290,6 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
   if (!l || !b.businesses) return
   resizeAcademy(b, force)
   const protect = employmentProtected(b)
-  if (engine?.world) return reconcileMarket(engine.world, b, force, protect)
   let employed = 0
   // Most departures remove only a few workers. In that case the first
   // lowest-paid job alone absorbs the change, just as in a stable wage sort.

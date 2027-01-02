@@ -49,12 +49,8 @@ import { Freeze } from './ui/Freeze'
 import { Intervention, Settings as Options, Archive } from './ui/Dialogs'
 import './ui/dashboard.css'
 const Analysis = lazy(() => import('./ui/Analysis'))
-const engineName = new URLSearchParams(location.search).get('engine')
-const worker = new Worker(new URL('./worker/boot.ts', import.meta.url), {
-  name:
-    engineName === 'zig' || engineName === 'zig-live'
-      ? engineName
-      : 'ts-monthly',
+const worker = new Worker(new URL('./worker/run.ts', import.meta.url), {
+  name: 'ts-monthly',
   type: 'module',
 })
 const send = (r: Request) => worker.postMessage(r)

@@ -4,10 +4,12 @@
 const blocks = {
   accounts: [
     ['production', 'b', '    beginContracts(b)', '    active.push(b)'],
-    ['production', 'sites', '    const d = districts', '    if (!districts) for (const b of sites) {', true],
+    ['production', 'sites', ['    const d = districts', '    const d = sites.length > 1 ? openDistrict(sites, w) : undefined'],
+      ['    if (!districts) for (const b of sites) {', '    const region = d && !rehearsal ? regionalHiring(sites, market, w.day) : undefined'], true],
     ['employment', 'b', '      prepareJobs(b, owner, region)'],
     ['finance', 'b', '      supplementWages(w, b)', '      fundProcessing(b)'],
-    ['production', 'sites', '    if (d) {\n      if (!engine?.world) regionalLabor(market, sites)', '    if (prepared) batches.push(prepared)', true],
+    ['production', 'sites', ['    if (d) {\n      if (!engine?.world) regionalLabor(market, sites)', '    if (d) {\n      regionalLabor(market, sites)'],
+      ['    if (prepared) batches.push(prepared)', '    finishArea(sites, market, d)'], true],
     ['production', 'sites', '    if (d) distributeProduction(d)', '    reviewArea(sites, market, d)', true],
     ['firms', 'sites', '    if (d) reviewRegionalFirms(w, market, sites, pending)', '    employers.push(market)'],
     ['firms', 'b', '    reviewServices(b, true, fields)', '    remit(w, b)'],
@@ -20,7 +22,9 @@ const blocks = {
 
 export function siteProbes(source, file) {
   for (const [key, target, start, end = start, before] of blocks[file] ?? []) {
-    const first = '\n' + start + '\n', last = '\n' + end + '\n'
+    // Older revisions still have the Wasm branches. Try their boundary first.
+    const line = marker => [marker].flat().map(m => '\n' + m + '\n').find(m => source.includes(m)) ?? '\n' + [marker].flat()[0] + '\n'
+    const first = line(start), last = line(end)
     const left = source.indexOf(first), right = source.indexOf(last)
     if (left < 0 || right < left || source.lastIndexOf(first) !== left || source.lastIndexOf(last) !== right)
       throw Error('拠点診断の境界を特定できません ' + file + ' ' + start)
