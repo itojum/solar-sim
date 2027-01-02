@@ -354,3 +354,18 @@ it('releases resident views before slot swaps and memory growth', () => {
   expect(a.p.stock[7]).toBe(42)
   expect(b.plant!.stock[7]).toBe(18)
 })
+
+it('defers a cheaper construction method only while the current inputs last', () => {
+  const { b, f, p } = home()
+  b.buildMethod = 1
+  p.price.fill(1)
+  p.price[1] = 10000
+  p.stock.fill(100)
+  const betweenReviews = () =>
+    manufacture(b, f, p, false, 0, undefined, 0, undefined, undefined, false)
+  betweenReviews()
+  expect(b.buildMethod).toBe(1)
+  p.stock[1] = p.made[1] = 0
+  betweenReviews()
+  expect(b.buildMethod).not.toBe(1)
+})

@@ -537,7 +537,7 @@ it('prices replacement robots from the firm row and installs them only at real s
     expect(Reflect.set(account, 'wage', 0)).toBe(false)
     const buy = (s: ReturnType<typeof pair>) => {
       const desk = replacementDesk()
-      desk.order(s.market, 0)
+      desk.order(s.market, 0, Infinity, undefined, undefined, s === plain)
       const amount = desk.budget[26]
       desk.delivered[26] = 1
       desk.settle(s.market)
