@@ -147,6 +147,7 @@ it('shows equal daily rates as equal years whether 12 or 13 closings fell in the
   for (const p of points.slice(1)) expect(p.nominalGrowth).toBeCloseTo(0, 8)
   // Display only. Years in progress and the stored totals stay as booked.
   expect(JSON.stringify(booked)).toBe(before)
+  expect(fullYear(years[0])).toBe(shown[0])
   const open = annualSeries(rows.slice(0, 5))[0]
   expect(fullYear(open)).toBe(open)
   const restored = JSON.parse(before) as Sample[]

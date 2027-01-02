@@ -168,9 +168,17 @@ const scaled = (v: Record<string, number>, k: number) => {
   for (const id in v) out[id] = v[id] * k
   return out
 }
+// Received history keeps its compacted years between updates. Convert each
+// once, and let it go with the record it came from.
+const converted = new WeakMap<Sample, Sample>()
 export function fullYear(s: Sample): Sample {
   const k = yearScale(s)
   if (k === 1) return s
+  let row = converted.get(s)
+  if (!row) converted.set(s, (row = convert(s, k)))
+  return row
+}
+function convert(s: Sample, k: number): Sample {
   const gdp = (v: Sample['gdp']) =>
     v && {
       nation: scaled(v.nation, k),
