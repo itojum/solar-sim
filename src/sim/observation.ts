@@ -1,6 +1,7 @@
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { record } from './core'
 import { packTrade } from './tradeRows'
+import { countryTurn } from './rotation'
 import type { TradePeriod } from './dutyPolicy'
 import type { World, Faction, Base } from './types'
 
@@ -194,7 +195,9 @@ function publish(
 }
 
 // Only closing data is used. No changes to trade, RNG or the fiscal rules.
-export function observeEconomy(w: World) {
+// Results are recorded at every closing. With a longer cycle countries take
+// turns to judge them, and the last warnings stand until the next turn.
+export function observeEconomy(w: World, cycle = 1) {
   for (const f of Object.values(w.factions)) {
     const a = f.accounts,
       b = f.budget
@@ -215,6 +218,7 @@ export function observeEconomy(w: World) {
       service: b.spending > 0 ? b.interest / b.spending : 0,
     })
     if (rows.length > 24) rows.shift()
+    if (countryTurn(f, w.day, cycle) === undefined) continue
     const issues: Entry[] = []
     const trade = f.tradeWindow ?? []
     if (trade.length === 12) {

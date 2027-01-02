@@ -10,7 +10,8 @@ import { sponsorYard } from './investment'
 // Ownership of a blueprint is national; plant and machinery remain at the site,
 // including after independence, occupation and repopulation.
 import type { Base, Business, Faction, Tech, World } from './types'
-import { START_DAY, record, levelName } from './core'
+import { record, levelName } from './core'
+import { countryTurn, decisionMonths } from './rotation'
 import { workRate } from './construction'
 import { layOutEquipment } from './shapes'
 import { farmLaborRatio, type ToolLevel } from './workstations'
@@ -191,10 +192,21 @@ export function installOpeningTools(
   for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
 }
 
+// One year of results, six columns for each turn of the country.
+const span = (6 * 12) / decisionMonths
+
 function remember(x: Equipment, s: Business, b: Base, name: string) {
   const h = ((b.methodHistory ??= {})[name] ??= [])
   if (!h.length) x.head = x.samples = 0
-  x.samples = Math.min(12, x.samples + 1)
+  if (h.length > span) {
+    // Saves from monthly sampling hold up to twelve rows. Keep the latest.
+    const head = x.head % h.length
+    h.push(...h.splice(0, head))
+    h.splice(0, h.length - span)
+    x.head = 0
+  }
+  x.head %= span
+  x.samples = Math.min(span / 6, x.samples + 1)
   let orders = 0
   const p = b.plant
   // Every plant has a single catalogue product. Services have none.
@@ -217,7 +229,7 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   h[x.head + 3] = orders
   h[x.head + 4] = p?.unitCost?.[1] ?? 2.1
   h[x.head + 5] = p?.unitCost?.[2] ?? 0.55
-  x.head = (x.head + 6) % 72
+  x.head = (x.head + 6) % span
   return h
 }
 function quote(
@@ -367,9 +379,12 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   reviewLocal(b, f)
   if (!f.knowledge || !b.plant || b.status === 'abandoned') return
   const gear = (b.equipment ??= {})
-  const period = methodPeriod(b)
-  const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
-  let i = 0
+  // All workplaces of a country record results and ask for quotes in the
+  // same month. Small sites without trouble skip every other turn.
+  const turn = countryTurn(f, w.day)
+  const quoting =
+    turn !== undefined &&
+    (turn + Number(b.id.slice(1))) % (methodPeriod(b) / decisionMonths) === 0
   if (!b.businesses) return
   for (const name in b.businesses) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
@@ -386,6 +401,8 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     }
     if (s.state === '休止' || !s.rate) continue
     const x = (gear[name] ??= fresh(b, f))
+    // Between turns only conversions already under way need attention.
+    if (turn === undefined && !x.trial) continue
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
     if (!x.trial && fullyUpgraded(name, x)) {
@@ -395,10 +412,10 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       x.reason = '全方式の更新完了'
       continue
     }
-    const history = remember(x, s, b, name)
+    const history = turn === undefined ? undefined : remember(x, s, b, name)
     let r = x.trial
     if (!r) {
-      if ((phase + i++) % period) continue
+      if (!quoting || !history) continue
       x.reason = quote(
         b,
         name,

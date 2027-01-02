@@ -1,6 +1,7 @@
+import { countryTurn, decisionMonths } from './rotation'
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
-import { movement, observeEconomy, traceMovement } from './observation'
+import { movement, observeEconomy, traceMovement, type Monitor } from './observation'
 
 it('does not repeatedly announce sustained warning levels, or alter random state', () => {
   const w = createWorld(2026)
@@ -129,4 +130,22 @@ it('keeps warning order, supplier shares and notification history across reloads
     expect(actual.factions[id].monitor).toEqual(reference.factions[id].monitor)
   expect(actual.chronicle).toEqual(reference.chronicle)
   expect(actual.rngState).toBe(reference.rngState)
+})
+
+it('keeps the last warnings until the next turn of the country while recording every closing', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const f = w.factions.f0
+  f.monitor = undefined
+  let turns = 0
+  for (let m = 0; m < 6; m++) {
+    w.day += 30
+    const before = (f.monitor as Monitor | undefined)?.issues
+    observeEconomy(w, decisionMonths)
+    expect((f.monitor as Monitor | undefined)!.rows).toHaveLength(m + 1)
+    if (countryTurn(f, w.day) === undefined) {
+      if (before) expect((f.monitor as Monitor | undefined)!.issues).toBe(before)
+    } else turns++
+  }
+  expect(turns).toBe(2)
 })

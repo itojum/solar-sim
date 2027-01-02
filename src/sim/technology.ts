@@ -2,6 +2,7 @@ import { layOutKnowledge } from './shapes'
 import { axes, type Axis } from '../data/values'
 import type { Base, Faction, Tech, Values, World } from './types'
 import { record, relationKey, techs, techNames } from './core'
+import { countryTurn } from './rotation'
 import {
   designStep,
   stepsPerTier,
@@ -297,20 +298,28 @@ const teaching: Record<string, number> = {
   共同防衛研究: 0.7,
   通商: 0.38,
 }
-function findAid(w: World, f: Faction, n: Node, absorb: number) {
-  const k = f.knowledge!
+function aidFrom(w: World, f: Faction, id: string, n: Node, absorb: number): Aid | undefined {
+  const other = w.factions[id]
+  if (!other || other === f || other.mergedInto) return
+  const known =
+    other.knowledge?.count[n.field] ?? completed(other.tech[n.field])
+  if (known <= f.knowledge!.count[n.field]) return
+  const channel = knowledgeLink(w, f, other, n.track)
+  if (!channel) return
+  return { node: n.id, source: id, channel, bonus: absorb * teaching[channel] }
+}
+
+// Between its turns a country stays with the partner it already has on the
+// same subject. Each month still checks that the partner can help and how much.
+function findAid(w: World, f: Faction, n: Node, absorb: number, partner?: Aid) {
+  if (partner?.node === n.id && countryTurn(f, w.day) === undefined) {
+    const aid = aidFrom(w, f, partner.source, n, absorb)
+    if (aid) return aid
+  }
   let best: Aid | undefined
   for (const id in w.factions) {
-    const other = w.factions[id]
-    if (other === f || other.mergedInto) continue
-    const known =
-      other.knowledge?.count[n.field] ?? completed(other.tech[n.field])
-    if (known <= k.count[n.field]) continue
-    const channel = knowledgeLink(w, f, other, n.track)
-    if (!channel) continue
-    const bonus = absorb * teaching[channel]
-    if (bonus > (best?.bonus ?? 0))
-      best = { node: n.id, source: id, channel, bonus }
+    const aid = aidFrom(w, f, id, n, absorb)
+    if (aid && aid.bonus > (best?.bonus ?? 0)) best = aid
   }
   return best
 }
@@ -427,6 +436,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
   const { head, effective, education, potential } = researchCapacity(f, homes)
   const k = f.knowledge!
   maintain(w, f, head)
+  const partner = k.aid
   k.aid = undefined
   if ((f.researchFreezeUntil ?? 0) > w.day) {
     k.rate = 0
@@ -485,6 +495,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
         (0.1 + education * 0.7 + Math.max(0, potential - k.capacity) * 0.55) *
           (k.support ?? 1),
       ),
+      partner,
     )
   f.research += researchSpeed(k) / studyCost(k, n)
   k.partial[n.id] = f.research

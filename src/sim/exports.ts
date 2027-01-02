@@ -3,6 +3,7 @@ import { shipIds } from './shipIds'
 import { clearRow, numericRow } from './numericRows'
 import { OrderBook, type PortOrders } from './orderBook'
 import { RankWindow, marketLimit } from './shortlist'
+import { goodsTurn } from './rotation'
 import { lastComponent, surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
@@ -102,24 +103,38 @@ function countAfloat(w: World) {
 }
 
 // Run after the market has cleared. Next month's production reads the result.
-export function surveyExports(w: World, book = new OrderBook()) {
+// With a longer cycle only some of the goods are surveyed each month. The
+// others keep their inquiries, which promise neither stock nor money.
+export function surveyExports(w: World, book = new OrderBook(), cycle = 1) {
   const incoming = countAfloat(w)
   const rows: PortOrders[] = []
   for (const b of baseIndex(w).all) {
-    if (b.plant?.prospects) b.plant.prospects = undefined
     if (!open(b)) {
+      if (b.plant?.prospects) b.plant.prospects = undefined
       b.plant?.inquiries?.fill(0, firstFactory)
       b.plant?.netback?.fill(0, firstFactory)
       continue
     }
     rows.push(book.at(b))
-    b.plant.inquiries?.fill(0, 0, firstFactory)
-    b.plant.netback?.fill(0, 0, firstFactory)
+    // A port that may no longer export loses every inquiry at once.
+    const { inquiries, netback, prospects } = b.plant
+    const all = cycle === 1 || !canExport(w, b)
+    if (inquiries || netback)
+      for (let i = 0; i < (all ? lastComponent + 1 : firstFactory); i++)
+        if (all || goodsTurn(i, w.day, cycle)) {
+          if (inquiries?.[i]) inquiries[i] = 0
+          if (netback?.[i]) netback[i] = 0
+        }
+    if (!prospects) continue
+    for (const key in prospects)
+      if (all || goodsTurn(Number(key), w.day, cycle)) delete prospects[key]
+    if (!Object.keys(prospects).length) b.plant.prospects = undefined
   }
   // The survey excludes same-body pairs. A closed last outpost must still
   // cancel prior inquiries. Keep accounting for cargo already in transit.
   if (rows.every(({ port }) => port.bodyId === rows[0].port.bodyId)) {
     for (const { port } of rows) {
+      port.plant.prospects = undefined
       const { inquiries, netback } = port.plant
       if (!inquiries && !netback) continue
       for (let i = firstFactory; i <= lastComponent; i++) {
@@ -131,7 +146,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
   }
   const exporters: Port[] = []
   for (const { port } of rows) if (canExport(w, port)) exporters.push(port)
-  surveyProcessing(w, rows, exporters, incoming, roughFreight, caution)
+  surveyProcessing(w, rows, exporters, incoming, roughFreight, caution, cycle)
   const sources = exporters.filter((port) => !port.ring)
   const range = new RankWindow()
   // Each mineral is settled before the next. Keep the short lists and
@@ -140,6 +155,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
   const miners: Miner[] = []
   const sales: { buyer: Buyer; flow: number; net: number }[] = []
   for (const i of raw) {
+    if (!goodsTurn(i, w.day, cycle)) continue
     let highest = 0, count = 0
     let highestBody = '', other = -Infinity
     buyers.length = 0
@@ -248,7 +264,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
       }
       // Basic facilities are enlarged as public works instead.
       if (room > 0 && i >= firstPlant)
-        growPit(w, from, i, name, room, value / room)
+        growPit(w, from, i, name, room, value / room, cycle)
     }
   }
 }
