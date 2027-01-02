@@ -478,9 +478,6 @@ export function roundTrip(
     }
   }
   let chosen: FreightPlan | null = null
-  function selectPlan() {
-    return
-  }
   let best = Infinity
   // A profitable reverse service deserves a berth. A nearer due date
   // raises its option value; the sale is re-quoted at the actual handoff.
@@ -545,7 +542,6 @@ export function roundTrip(
     if (bunker && direct) consider(quote(h, back, to, undefined, direct.freighter.reserve))
     if (via) consider(quote(h, via.home, via.port, via.hop))
   }
-  selectPlan()
   return chosen
 }
 export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {

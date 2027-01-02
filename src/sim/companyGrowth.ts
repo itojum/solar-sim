@@ -431,7 +431,7 @@ function reinvest(
     name + (borrowed ? 'の設備を現地融資で増設' : 'の設備を増設'),
   )
 }
-function performanceTS(w: World, live: Company[]) {
+function reviewPerformance(w: World, live: Company[]) {
   for (const f of live) {
     const rows = (f.samples ??= [])
     rows.push(sample(w, f))
@@ -460,7 +460,7 @@ function performanceTS(w: World, live: Company[]) {
 }
 
 export function growCompanies(w: World, live: Company[]) {
-  performanceTS(w, live)
+  reviewPerformance(w, live)
   if ((w.day - START_DAY) % 360 === 0) {
     for (const f of live) reviewManagement(w.seed, w.day, f)
     const investors = live.filter(eligible)

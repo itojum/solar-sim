@@ -197,5 +197,4 @@ export function demographicMonth(b: Base) {
 export function closeDemography(sites: Base[], study?: AutonomyStudy) {
   if (study) for (const b of sites) observeLocal(study, b)
   for (const b of sites) demographicMonth(b)
-  return
 }

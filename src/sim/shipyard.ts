@@ -176,7 +176,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
   const vessel = onboard(buyer, h.engine)
   const route = transfer(w, from.bodyId, to.bodyId, vessel)
   if (!route) return false
-  const quote = ferryTS(w, from, to, h, route, stress)
+  const quote = ferryQuote(w, from, to, h, route, stress)
   if (!quote) return false
   const { cost, priceCr, assetCr, usage, dvLeft } = quote
   const id = 's' + w.serial++
@@ -225,7 +225,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
   return ship
 }
 
-function ferryTS(
+function ferryQuote(
   w: World,
   from: Base,
   to: Base,
@@ -448,7 +448,7 @@ export function requestFreighter(
     route && transfer({ day: route.arrive + 1 }, route.to, route.from, f)
   if (route && !back) return false
   const sites = baseIndex(w).all
-  const decision = surveyTS(w, port, size, sites, route, back ?? undefined, incoming, ahead)
+  const decision = survey(w, port, size, sites, route, back ?? undefined, incoming, ahead)
   if (typeof decision === 'boolean') return decision
   const { stress, minimumDV, count, limit, obsolete } = decision
   // Keep serviceable short-haul vessels until a replacement has actually
@@ -464,7 +464,7 @@ export function requestFreighter(
   }
   if (startBuild(w, port, port, size, stress, minimumDV, gain))
     return committed()
-  const { closed, bids } = suppliersTS(w, port, size, minimumDV, sites)
+  const { closed, bids } = suppliers(w, port, size, minimumDV, sites)
   for (const { b, h } of bids) {
     if (h && b.parked) {
       const delivery = ferry(w, b, port, h, stress)
@@ -514,7 +514,7 @@ export function requestFreighter(
   )
 }
 
-function surveyTS(
+function survey(
   w: World,
   port: Base,
   size: Size,
@@ -607,7 +607,7 @@ function supplierOrder(sites: readonly Base[], port: Base) {
   return ranked
 }
 
-function suppliersTS(
+function suppliers(
   w: World,
   port: Base,
   size: Size,

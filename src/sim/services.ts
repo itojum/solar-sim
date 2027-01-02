@@ -436,7 +436,7 @@ function clearNetwork(
   w?: World,
   beforeClosing?: () => void,
 ) {
-  allocateTS(bases, w)
+  shareNetwork(bases, w)
   if (w) {
     remoteClients(w, bases, '情報通信')
     remoteClients(w, bases, '金融・保険')
@@ -444,7 +444,7 @@ function clearNetwork(
     clearOffices(w, bases, supplies, beforeClosing)
   }
 }
-function allocateTS(bases: Base[], w?: World) {
+function shareNetwork(bases: Base[], w?: World) {
   const suppliers = new Map<string, Base[]>()
   for (const b of bases) {
     allocate(b)

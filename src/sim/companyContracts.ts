@@ -35,19 +35,17 @@ function recordAward(
   key: string,
   f: Company,
   minimum: number,
-  until = w.day + 360,
-  awards = (f.awards ?? 0) + 1,
 ) {
   const l = w.lines![key]
   ;(w.priority ??= {})[buyer] = {
     key,
     company: f.id,
-    until,
+    until: w.day + 360,
     start: w.day,
     minimum,
     sent: 0,
   }
-  f.awards = awards
+  f.awards = (f.awards ?? 0) + 1
   note(w, f, w.bases[l.from], w.bases[l.to].name + '向けの優先輸送契約を獲得')
 }
 

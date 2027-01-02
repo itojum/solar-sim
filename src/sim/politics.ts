@@ -233,83 +233,61 @@ function returnHome(w: World, ship: Ship) {
   ship.route = route
   ship.dvLeft = dvLimit(f) - route.dv
 }
-// Consecutive, independent sieges share a single random stream. Rebuild
-// the remaining rows after peace, or before reusing a target or a hull.
-const warWidth = 18
 
 export function conflicts(w: World) {
   for (const ship of Object.values(w.ships))
     if (ship.returning && !ship.route) returnHome(w, ship)
-  let plan: Float64Array | undefined
-  let cursor = 0
   for (let i = w.wars.length - 1; i >= 0; i--) {
     const war = w.wars[i],
       ship = w.ships[war.shipId]
     const target = w.bases[war.targetId]
-    const row = plan?.subarray(cursor, cursor + warWidth)
-    cursor += warWidth
     if (ship.route) {
-      if (row) war.supply = row[1]
-      else if (ship.route.depart <= w.day) war.supply = Math.max(8, war.supply - 0.8)
+      if (ship.route.depart <= w.day) war.supply = Math.max(8, war.supply - 0.8)
       continue
     }
     const a = w.factions[war.attacker],
       d = w.factions[war.defender]
     const inhabited =
       !target.unmanned && target.status !== 'abandoned' && target.population > 0
-    let capture: boolean
-    if (row) {
-      war.supply = row[1]
-      ship.strength = row[2]
-      target.unrest = row[3]
-      target.damage = row[4]
-      war.siege = row[5]
-      if (row[0] !== 2) continue
-      capture = !!row[6]
-    } else {
-      const origin = homePort(w, ship)
-      const defence =
-        power(w, d) *
-        (0.3 + 0.3 * roll(w)) *
-        (target.institutions?.ready ? 1.15 : 1)
-      war.supply = Math.max(
-        0,
-        war.supply -
-          (a.tech.weapons >= 4 ? 0.8 : 1) *
-            (origin.stock.fuel > origin.reserves.fuel * 0.25 ? 4 : 10),
-      )
-      ship.strength = Math.max(
-        0,
-        ship.strength - defence * (0.017 + roll(w) * 0.034),
-      )
-      if (inhabited) target.unrest = clamp(target.unrest + 1.5)
-      // A single spaceport blockade cannot disable every inland district at once.
-      const exposed =
-        target.kind === 'city'
-          ? Math.max(0.12, 1 / Math.sqrt(1 + target.population / 1e7))
-          : 1
-      target.damage = clamp(
-        target.damage + 0.04 * exposed * (target.institutions?.ready ? 0.8 : 1),
-        1,
-      )
-      war.siege += clamp((7 * ship.strength) / Math.max(defence, 1), 24)
-      if (war.siege < 100 && war.supply > 0 && ship.strength > 1) continue
-      capture =
-        war.siege >= 100 &&
-        target.kind === 'colony' &&
-        target.id !== d.capitalId
-    }
-    // Copy the outcome before return logistics can reuse the ledger.
-    const won = row ? !!row[7] : war.siege >= 100
-    const vassal = row ? !!row[8] : won && target.id === d.capitalId
-    const survives = row ? !!row[9] : ship.strength > 1
-    const truce = row ? row[10] : w.day + YEAR * 4
-    plan = undefined
+    const origin = homePort(w, ship)
+    const defence =
+      power(w, d) *
+      (0.3 + 0.3 * roll(w)) *
+      (target.institutions?.ready ? 1.15 : 1)
+    war.supply = Math.max(
+      0,
+      war.supply -
+        (a.tech.weapons >= 4 ? 0.8 : 1) *
+          (origin.stock.fuel > origin.reserves.fuel * 0.25 ? 4 : 10),
+    )
+    ship.strength = Math.max(
+      0,
+      ship.strength - defence * (0.017 + roll(w) * 0.034),
+    )
+    if (inhabited) target.unrest = clamp(target.unrest + 1.5)
+    // A single spaceport blockade cannot disable every inland district at once.
+    const exposed =
+      target.kind === 'city'
+        ? Math.max(0.12, 1 / Math.sqrt(1 + target.population / 1e7))
+        : 1
+    target.damage = clamp(
+      target.damage + 0.04 * exposed * (target.institutions?.ready ? 0.8 : 1),
+      1,
+    )
+    war.siege += clamp((7 * ship.strength) / Math.max(defence, 1), 24)
+    if (war.siege < 100 && war.supply > 0 && ship.strength > 1) continue
+    const capture =
+      war.siege >= 100 &&
+      target.kind === 'colony' &&
+      target.id !== d.capitalId
+    const won = war.siege >= 100
+    const vassal = won && target.id === d.capitalId
+    const survives = ship.strength > 1
     if (capture) {
       target.ownerId = a.id
       invalidateBases(w)
-      target.identity = row ? row[11] : inhabited ? 24 : 0
-      if (!row) target.unrest = inhabited ? 42 : 0
+      target.identity = inhabited ? 24 : 0
+      target.unrest = inhabited ? 42 : 0
       record(
         w,
         'capture',
@@ -334,7 +312,7 @@ export function conflicts(w: World) {
     )
     target.blockade = undefined
     refresh(target, w.factions[target.ownerId])
-    a.truce = d.truce = truce
+    a.truce = d.truce = w.day + YEAR * 4
     w.relations[relationKey(a.id, d.id)] = -12
     if (survives) returnHome(w, ship)
     else delete w.ships[ship.id]

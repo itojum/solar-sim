@@ -1,4 +1,4 @@
-import { factoryItems, method } from './workplaceCatalog'
+import { factoryItems } from './workplaceCatalog'
 import { rolesFor } from './occupationCatalog'
 import type { Base, Business } from './types'
 
@@ -8,7 +8,6 @@ type Workplace = {
   shop: Business
   items: readonly number[]
   roles: ReturnType<typeof rolesFor>
-  method: ReturnType<typeof method>
   gear: import('./methods').Equipment | undefined
   plot: import('./plots').Workshop | undefined
 }
@@ -20,7 +19,6 @@ function workplaceRow(name: string, shop: Business, b?: Base): Workplace {
     shop,
     items: factoryItems(name),
     roles: rolesFor(name),
-    method: method(name),
     gear: b?.equipment?.[name],
     plot: b?.plots?.[name],
   }

@@ -82,16 +82,16 @@ export function intervene(w: World, cmd: Command) {
         }
         {
           const n = Math.max(
-                0,
-                Math.floor(
-                  Math.min(
-                    b.population * 0.15,
-                    usableCapacity(b, w.factions[b.ownerId]) -
-                      b.population -
-                      (b.visitors ?? 0),
-                  ),
-                ),
-              )
+            0,
+            Math.floor(
+              Math.min(
+                b.population * 0.15,
+                usableCapacity(b, w.factions[b.ownerId]) -
+                  b.population -
+                  (b.visitors ?? 0),
+              ),
+            ),
+          )
           b.population += n
           result = n
             ? n.toLocaleString('ja-JP') + '人が流入'

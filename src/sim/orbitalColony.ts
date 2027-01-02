@@ -79,23 +79,6 @@ function announce(w: World, p: Base, text: string) {
   )
 }
 
-type RunPlan = {
-  fee: number
-  margin: number
-  surplus: number
-  idle: number
-  jobs: number
-  wage: number
-  supply: boolean
-  expand: boolean
-  target: number
-  add: boolean
-  hardware: number
-  water: number
-  food: number
-  retire: boolean
-}
-
 function available(w: World, d: OrbitalDepot, p: Base) {
   return (
     !!(d.project ?? w.factions[d.ownerId]?.budget) &&
@@ -233,7 +216,7 @@ function canFund(w: World, p: Base, cost: number, run: number) {
   if (budget.reserves >= cost + 12 * run) return { funding: undefined }
 }
 
-function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
+function operate(w: World, d: OrbitalDepot) {
   const p = w.bases[d.builderId],
     a = d.colony!,
     budget = d.project ?? w.factions[d.ownerId]?.budget
@@ -244,16 +227,14 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
   const active = available(w, d, p)
   const buyer = active ? customer(p) : undefined
   const link = p.orbitalLink
-  const delta = !plan && link ? Math.max(0, link.gridFuel - a.metered) : 0
+  const delta = link ? Math.max(0, link.gridFuel - a.metered) : 0
   if (link) a.metered = link.gridFuel
   const recovery =
-    !plan && w.day - a.since <= 60 * 30 ? (a.construction ?? 0) / 60 : 0
-  const run = !plan && active ? monthly(p, old) : 0
-  const fee = plan
-    ? plan.fee
-    : buyer
-      ? Math.min(buyer.reserves * 0.1, tariff(p, delta, run, recovery))
-      : 0
+    w.day - a.since <= 60 * 30 ? (a.construction ?? 0) / 60 : 0
+  const run = active ? monthly(p, old) : 0
+  const fee = buyer
+    ? Math.min(buyer.reserves * 0.1, tariff(p, delta, run, recovery))
+    : 0
   let serviceFee = 0
   if (buyer && fee > 0) {
     serviceFee = payOrbitService(w, d, fee, buyer)
@@ -262,62 +243,50 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
     a.sales += fee
   }
 
-  let supply: boolean
-  if (plan) {
-    a.lastMargin = plan.margin
-    a.trialNet = 0
-    a.surplus = plan.surplus
-    a.idle = plan.idle
-    supply = plan.supply
-  } else {
-    a.lastMargin = active
-      ? fee - serviceFee + (a.trialNet ?? 0) - run - recovery
-      : 0
-    a.trialNet = 0
-    a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
-    const viable =
-      active &&
-      (!d.project ||
-        people ||
-        d.flight ||
-        d.project.reserves >= monthly(p, complement)) &&
-      buyer &&
-      !h?.arrears &&
-      forecast(p) > monthly(p, complement)
-    supply = !!viable && !d.flight
-    if (!viable || (old && a.lastMargin < 0) || (old && people < old)) a.idle++
-    else a.idle = 0
-  }
+  a.lastMargin = active
+    ? fee - serviceFee + (a.trialNet ?? 0) - run - recovery
+    : 0
+  a.trialNet = 0
+  a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
+  const viable =
+    active &&
+    (!d.project ||
+      people ||
+      d.flight ||
+      d.project.reserves >= monthly(p, complement)) &&
+    buyer &&
+    !h?.arrears &&
+    forecast(p) > monthly(p, complement)
+  const supply = !!viable && !d.flight
+  if (!viable || (old && a.lastMargin < 0) || (old && people < old)) a.idle++
+  else a.idle = 0
   if (h && a.idle >= 2)
-    h.offer.jobs = plan?.jobs ?? Math.max(0, people - complement)
+    h.offer.jobs = Math.max(0, people - complement)
   if (h && !a.idle) {
     h.offer.jobs = people
-    h.offer.wage = (plan?.wage ?? wages(p)) + h.offer.rent
+    h.offer.wage = wages(p) + h.offer.rent
   }
-  if ((plan?.retire ?? (!people && a.idle >= 6)) && retireOrbit(w, p)) {
+  if (!people && a.idle >= 6 && retireOrbit(w, p)) {
     if (link) connectOrbit(p, 0, 0)
     announce(w, p, '操業を終了し在庫を回収')
     return
   }
   if (supply && budget && !a.idle) {
-    const expand = plan
-      ? plan.expand
-      : !people ||
-        (a.surplus > monthly(p, people) * 3 && people < maxModules * complement)
-    const target = plan
-      ? plan.target
-      : expand
-        ? Math.min(maxModules * complement, people + complement)
-        : people
-    const add = plan?.add ?? target > a.modules * complement
+    const expand =
+      !people ||
+      (a.surplus > monthly(p, people) * 3 && people < maxModules * complement)
+    const target = expand
+      ? Math.min(maxModules * complement, people + complement)
+      : people
+    const add = target > a.modules * complement
     // Buy one panel and control package per new module in addition to the ring.
-    const hardware = plan?.hardware ?? (add ? 5 : 0)
+    const hardware = add ? 5 : 0
     if (expand && d.stock.metal >= hardware) {
       d.stock.metal -= hardware
       if (
         staffOrbit(w, p, {
           jobs: target,
-          wage: (plan?.wage ?? wages(p)) + 0.05,
+          wage: wages(p) + 0.05,
           rent: 0.05,
         })
       ) {
@@ -326,8 +295,8 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
       } else d.stock.metal += hardware
     }
     // Consolidate up to four periods of provisions on one local flight.
-    const water = plan?.water ?? 0.24 * target,
-      food = plan?.food ?? 0.12 * target
+    const water = 0.24 * target,
+      food = 0.12 * target
     const cargo = {
       ...empty(),
       metal: Math.max(0, 20 - d.stock.metal),

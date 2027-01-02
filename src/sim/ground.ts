@@ -221,7 +221,6 @@ export type Depot = {
   requestBuffer?: Request
   supplyBuffer?: Supply
   share: number
-  allocated?: number[]
   bids: number[]
   available: boolean
   closed: boolean
@@ -250,7 +249,7 @@ export type Request = LotRow & {
   end: number
   next: number
 }
-export type Quote = PriceRow & {
+type Quote = PriceRow & {
   grade?: number
   agreement?: Agreement
   supply: Supply
@@ -318,7 +317,7 @@ function processingValue(b: Port) {
 
 // Basic life support, the medical store and strategic goods retain their
 // existing safety rules. Other industrial inputs compete with exports.
-export function freeStock(b: Port, i: number, sheet?: PortOrders) {
+function freeStock(b: Port, i: number, sheet?: PortOrders) {
   if ((i >= 6 && i <= 25 && i !== 13) || (i >= 33 && i <= 36) || i === 1)
     return Math.max(0, stock(b, i))
   return Math.max(0, sheet ? sheet.spare(i) : surplus(b, i))
@@ -872,7 +871,7 @@ function prepareLots(nextLot: ReturnType<typeof lotRows>, w: World, trading: Reg
           end: 0,
           next: 0,
         })
-        order.columns.budget[order.id] = depot.allocated?.[i] ?? (share < 1 ? share * left * bid : Infinity)
+        order.columns.budget[order.id] = share < 1 ? share * left * bid : Infinity
         order.columns.left[order.id] = left
         order.quantity = order.start = order.end = order.next = 0
         order.resale = depot.resale?.get(i)
@@ -1294,7 +1293,6 @@ export function groundMarket(
     amount: number,
     arrive: number,
     terms?: Agreement,
-    invoice?: Float64Array,
   ) {
     const { days, freight, columns, id } = q
     const price = columns.price[id], unit = columns.unit[id]
@@ -1302,9 +1300,9 @@ export function groundMarket(
       buyer = order.depot,
       to = buyer.b
     const p = from.plant
-    const shipping = invoice?.[10] ?? amount * freight
-    const cost = invoice?.[11] ?? (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
-    const upstream = invoice?.[12] ?? (p.embeddedFreight?.[i] ?? 0) * amount
+    const shipping = amount * freight
+    const cost = (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
+    const upstream = (p.embeddedFreight?.[i] ?? 0) * amount
     const origins = days > 30 ? departureMix(from, i) : undefined
     move(from, i, -amount)
     shipResale(w, from, i, amount)
@@ -1386,8 +1384,8 @@ export function groundMarket(
         upstream,
         cost,
         quality: p.quality?.[i] ?? 1,
-        goods: invoice?.[13] ?? p.price[i] * amount,
-        invoice: invoice?.[3] ?? amount * unit,
+        goods: p.price[i] * amount,
+        invoice: amount * unit,
       }
       if (terms) {
         terms.delivered -= amount

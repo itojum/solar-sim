@@ -217,7 +217,7 @@ function withdraw(
   note(w, f, b, r.name + 'から撤退し組合へ返還')
 }
 
-function settleBranchesTS(w: World, f: Company) {
+function settleBranches(w: World, f: Company) {
   for (let i = f.branches.length - 1; i >= 0; i--) {
     const r = f.branches[i],
       b = w.bases[r.base],
@@ -320,7 +320,7 @@ function settle(w: World, f: Company, sales: number) {
     f.fees += fee
     f.lastIncome -= fee
   }
-  settleBranchesTS(w, f)
+  settleBranches(w, f)
   if (!f.branches.length) liquidateOrbitalShares(w, f)
   else shareProfit(w, f, payable ? fee : 0)
   // Return excess cash to the founding cooperative, not to the treasury.

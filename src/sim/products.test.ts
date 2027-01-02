@@ -124,7 +124,7 @@ it('records each physical input once, keeps legacy balances and reconciles gross
   p.inputs[0] = 5
   p.made[0] = 14
   p.warrant = { owner: f.id, arms: 0, works: 1e12 }
-  // Both engines receive the same upstream freight. The charge to a
+  // Both copies receive the same upstream freight. The charge to a
   // downstream line must reflect the actual mix after production.
   p.embeddedFreight![2] = 0.01
   const [site, owner] = structuredClone([b, f] as const)

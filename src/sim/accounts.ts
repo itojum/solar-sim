@@ -852,14 +852,14 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   const journal = openJournal(w, index.byBody.size, line)
   for (const id in w.factions) {
     const f = w.factions[id]
-    if (!f.mergedInto) f.accounts = journal ? journal.add(journal.nations, id) : blank()
-    else if (journal && f.accounts) journal.add(journal.nations, id, f.accounts)
+    if (!f.mergedInto) f.accounts = journal.add(journal.nations, id)
+    else if (f.accounts) journal.add(journal.nations, id, f.accounts)
   }
   const trade = beginTradePeriod(w)
   for (const b of index.all) {
     let body = w.bodyAccounts[b.bodyId]
     if (!body) {
-      body = w.bodyAccounts[b.bodyId] = journal ? journal.add(journal.bodies, b.bodyId) : blank()
+      body = w.bodyAccounts[b.bodyId] = journal.add(journal.bodies, b.bodyId)
     }
     const a = (b.accounts = blank()),
       p = b.plant
@@ -909,7 +909,7 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       a.real += infra.publicUnits * prices.infrastructure * annual
     }
     a.gdp = a.gross - a.intermediate
-    const { nations, bodies, sums } = journal!
+    const { nations, bodies, sums } = journal
     const nation = nations[b.ownerId], region = bodies[b.bodyId]
     sums.exports[nation] += a.exports
     sums.imports[nation] += a.imports
@@ -923,11 +923,10 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
       aggregate.gdp += a.gdp
     }
   }
-  let relief = true
   // Reconciliation initializes the sector and audit rows. It reads no
   // receipt totals, so sales and margins can now share the same pass.
   reconcile(w, prices, indices, taxes)
-  relief = postJournal(w, prices, indices, trade, journal!)
+  const relief = postJournal(w, prices, indices, trade, journal)
   linkYear(w)
   postCpi(w, indices)
   if (trade) finishTradePeriod(w, trade, relief)

@@ -110,8 +110,8 @@ export function fundShipment(...args: Parameters<typeof fundShipmentCore>) {
     ['    const from = supply.depot.b,\n      buyer = order.depot,\n      to = buyer.b\n    const p = from.plant\n',
       `    const from = supply.depot.b,\n      buyer = order.depot,\n      to = buyer.b\n    ${T}.sent(from, to, i, amount, amount * price, true)\n    const p = from.plant\n`],
     ['          remaining[i] = order.columns.left[order.id]\n', `          ${T}.close(depot, i, order.columns.left[order.id])\n          remaining[i] = order.columns.left[order.id]\n`],
-    ['order.columns.budget[order.id] = depot.allocated?.[i] ??',
-      `order.columns.budget[order.id] = ${T}.pool ? Infinity : depot.allocated?.[i] ??`],
+    ['order.columns.budget[order.id] = share < 1 ?',
+      `order.columns.budget[order.id] = ${T}.pool ? Infinity : share < 1 ?`],
     ['    }\n  }\n  return remaining\n', `    }\n  }\n  ${T}.end(nodes.values(), b => canImport(w, b) ? approvedRoom(w, b) : 0)\n  return remaining\n`],
     [null, `
 function studyGround(w: World, i: number, q: Quote, supply: Supply, order: Request, manual: boolean, contract: boolean, cap: number) {

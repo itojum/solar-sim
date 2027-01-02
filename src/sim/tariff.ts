@@ -9,7 +9,7 @@ import {
 import { assessDuties, nationalCapacity } from './dutyPolicy'
 import { relationKey, record, START_DAY } from './core'
 import type { World, Faction } from './types'
-export const policies = [
+const policies = [
   '自由貿易',
   '輸出主導',
   '産業保護',

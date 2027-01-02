@@ -120,13 +120,6 @@ function transferCompany(
   target: Company,
   buyer: Company,
   price: number,
-  plan?: {
-    cash: number
-    invested: number
-    purchases: number
-    paid: number
-    distributed: number
-  },
 ) {
   if (retainCompany(w, target, buyer, price)) return true
   const home = w.bases[target.home],
@@ -140,16 +133,15 @@ function transferCompany(
     }
     buyer.branches.push(r)
   }
-  buyer.cash = plan?.cash ?? buyer.cash - price
-  buyer.invested = plan?.invested ?? buyer.invested + price
-  buyer.purchases = plan?.purchases ?? buyer.purchases + 1
+  buyer.cash = buyer.cash - price
+  buyer.invested = buyer.invested + price
+  buyer.purchases = buyer.purchases + 1
   postCash(
     origin,
-    plan?.paid ?? price + target.cash,
+    price + target.cash,
     cooperativeOwner(home.plots?.[target.specialty]),
   )
-  target.distributed =
-    plan?.distributed ?? (target.distributed ?? 0) + price + target.cash
+  target.distributed = (target.distributed ?? 0) + price + target.cash
   target.cash = 0
   target.branches = []
   target.closed = w.day

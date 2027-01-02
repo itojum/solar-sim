@@ -41,13 +41,10 @@ export function plantSize(name: string) {
 }
 // Replacement orders, project reviews and processing inquiries inspect
 // the same factories. Preserve their installed order and the independent
-// sum of occupied land, rebuilding both on any membership/order change.
+// sum of occupied land, rebuilding them on any membership/order change.
 type Layout = {
   names: string[]
-  items: number[]
-  sizes: number[]
   lots: number
-  total: number
   installed: Uint8Array
 }
 const layouts = new WeakMap<Base, Layout>()
@@ -59,20 +56,15 @@ export function factoryLayout(b: Base) {
     while (j < names.length && names[j] === prior.names[j]) j++
     if (j === names.length) return prior
   }
-  const items: number[] = [], sizes: number[] = []
   const installed = new Uint8Array(40)
-  let total = 0, lots = 0
+  let lots = 0
   for (const name of names) {
     // Each factory has one product. Jobs without a product have no line.
     const i = factoryItems(name)[0] ?? -1
-    items.push(i)
     if (i >= 5) installed[i] = 1
-    const size = plantSize(name)
-    sizes.push(size)
-    total += size
-    if (i >= firstFactory) lots += size
+    if (i >= firstFactory) lots += plantSize(name)
   }
-  const result = { names: names.slice(), items, sizes, total, lots, installed }
+  const result = { names: names.slice(), lots, installed }
   layouts.set(b, result)
   return result
 }

@@ -300,9 +300,6 @@ export function openAuction(
   const appeal = clamp(0.65 + 14 * book.rate, 1.25, 0.6) * confidence
   const bank = account(holder(registry, 'bank'))
   let bids = 0
-  const flush = () => {
-    return
-  }
   function bid(a: Claim, cash: number, kind: number) {
     if (kind === 2) a.bid = Math.min(Math.max(0, cash), trend * 0.012 * appeal)
     else if (kind === 0)
@@ -339,7 +336,6 @@ export function openAuction(
       bid(a, cash, 1)
     }
   }
-  flush()
   return { book, investors, interest, confidence, bids }
 }
 

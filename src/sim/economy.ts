@@ -736,7 +736,7 @@ export function upgrade(w: World, b: Base, f: Faction, review = true) {
 }
 
 export { research } from './technology'
-export function availability(b: Base, i: number) {
+function availability(b: Base, i: number) {
   const p = b.plant
   return p && p.target[i] > 0
     ? Math.min(1, p.stock[i] / (0.25 * p.target[i]))

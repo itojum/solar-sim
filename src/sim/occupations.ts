@@ -43,9 +43,6 @@ function emptyBook(): OccupationBook {
     defenseShare: 0,
   }
 }
-export function mainRole(name: string) {
-  return rolesFor(name).primary
-}
 // Technicians complement the existing engineer and automation constraints.
 export function operatorShare(name: string, level: number) {
   return operators(rolesFor(name), level)

@@ -239,7 +239,7 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  // Only the TS production and clearing phases share append-only IDs.
+  // Only the production and clearing phases share append-only IDs.
   // Keep their payment schedules separate and discard IDs before creditMonth.
   const loans: LoanBatch = new Map()
   productionMonth(w, false, openProductionMonth(w), loans)

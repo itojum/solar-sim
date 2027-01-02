@@ -922,8 +922,7 @@ function forecast(
   district?: District,
   reconstruction = 0,
 ) {
-  // The batch retains these exact rows until settlement. The synchronous
-  // path alone shares one scratch catalog across markets.
+  // Every market shares one scratch catalog until settlement.
   const catalog = active
   const desk = replacements
   const p = b.plant!
@@ -1572,13 +1571,9 @@ function settleProducts(
 
 // Also called after a joint run attributes actual production to each site.
 // The recipe table is valid until the next synchronous manufacturing pass.
-export function learnLocalProduction(
-  b: Base,
-  lines = installed(b),
-  catalog = active,
-) {
+export function learnLocalProduction(b: Base, lines = installed(b)) {
   for (const name of b.factories ?? []) {
     const i = factoryItems(name)[0]
-    if (i >= firstFactory) learnCluster(b, name, i, normal[i], catalog, lines)
+    if (i >= firstFactory) learnCluster(b, name, i, normal[i], active, lines)
   }
 }

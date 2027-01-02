@@ -1129,7 +1129,7 @@ it('rejects a fixed price at the freight floor but accepts the exact domestic bi
   }
 })
 
-it('prefers an affiliated steel supplier only for close industrial bids on both engines', async () => {
+it('prefers an affiliated steel supplier only for close industrial bids', async () => {
   const { w, source, local, foreign } = setup()
   const p = local.plant!
   p.stock[item] = 100

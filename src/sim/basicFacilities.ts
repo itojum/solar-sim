@@ -113,12 +113,7 @@ export function reviewBasics(
   }
 }
 
-// A regional close posts the same firms to their local registers after
-// factory proceeds and basic services have both been settled.
-const settled = new WeakSet<Base>()
-
 export function settleBasics(b: Base, f: Faction, updateSite = true) {
-  if (settled.delete(b)) return
   const plans = firmDecisions(b)
   let changed = false
   for (let j = 0; j < b.facilities.length; j++) {
