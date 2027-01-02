@@ -45,7 +45,6 @@ import {
   loadBackhaul,
   type BackhaulBatch,
 } from './commerce'
-import { reviewNow } from './rotation'
 import { tariff } from './tariff'
 import {
   freightExpenses,
@@ -639,27 +638,19 @@ function exportableStock(o: Base, r: Resource) {
   }
 }
 
-// Below this share of its target, a store is topped up without waiting.
-const lowStore = 0.4
-
-export function resupply(w: World, b: Base, interval = 1) {
+export function resupply(w: World, b: Base) {
   if (b.blockade || b.status === 'abandoned') return
-  const waiting = interval > 1 && !reviewNow(b, w.day, interval)
   // Destination stores do not change while ranking suppliers.
   const requested = []
-  let low = false
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
     if (b.unmanned && r === 'food') continue
     const level = filled(b, r)
-    if (level < lowStore) low = true
     if (level < 0.68 && (level < 0.25 || surplusRate(b, r, false) < 0)) {
       const room = r === 'food' ? pantryRoom(b) : b.reserves[r] - b.stock[r]
       requested.push({ r, i, room, deficit: shortage(b, r) })
     }
   }
-  // Long voyages for food cannot wait either.
-  if (waiting && !low && !advanceFoodNeed(b)) return
   // Never make an existing fuel or relief manifest smaller.
   const advance = !requested.length && advanceFoodNeed(b)
   if (advance)

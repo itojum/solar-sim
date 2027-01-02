@@ -81,21 +81,6 @@ export function lockDeposits(
 }
 
 const term = 360
-// A surface order for a smaller share of the buyer's monthly demand stays on
-// the spot market. In 200-year worlds these leftovers were a quarter of the
-// running surface contracts but below 2% of their value.
-const smallestShare = 0.05
-function leftover(a: Agreement, from: Base, to: Base) {
-  return (
-    onSurface(from, to) && !a.inTransit &&
-    (a.quantity * 30) / a.interval < smallestShare * lineDemand(to, a.item)
-  )
-}
-
-function onSurface(from: Base, to: Base) {
-  return from.bodyId === to.bodyId && !from.ring && !to.ring
-}
-
 export function agreement(w: World, from: Base, to: Base, item: number) {
   return agreementForKey(w, lineKey(from, to, item))
 }
@@ -156,7 +141,6 @@ export function placeOrder(
   const ship = shipment === 'spot' ? undefined : shipment
   const demand = lineDemand(to, item)
   if (!demand || !(price > 0 && quantity > 0)) return
-  if (shipment === 'spot' && quantity < smallestShare * demand) return
   const interval = ship ? (w.lines?.[key]?.interval ?? 30) : 30
   const books = (w.agreements ??= {})
   const a = (books[key] ??= {
@@ -322,10 +306,7 @@ export function dueAgreements(w: World, items = 0) {
       if (status === 2) end(w, key, a, '所有国変更・通商停止')
       else if (status === 3) end(w, key, a, '連続見送りで打ち切り')
       else if (status === 5) end(w, key, a, '満期・需要または納入実績不足')
-      else if (status === 6 && leftover(a, from, to)) {
-        end(w, key, a, '満期・少量のため都度取引に変更')
-        continue
-      } else if (status === 4 || status === 6) {
+      else if (status === 4 || status === 6) {
         a.state = '保留'
         if (status === 6) a.reprice = true
         a.reason = status === 4 ? '初回の荷受け待ち' : '満期・価格再交渉'
@@ -374,16 +355,13 @@ export function dueAgreements(w: World, items = 0) {
       ) {
         end(w, key, a, '満期・需要または納入実績不足')
         continue
-      } else if (leftover(a, from, to)) {
-        end(w, key, a, '満期・少量のため都度取引に変更')
-        continue
       } else {
         a.reprice = true
         a.state = '保留'
         a.reason = '満期・価格再交渉'
       }
     }
-    if (onSurface(from, to) && a.next <= w.day) {
+    if (from.bodyId === to.bodyId && !from.ring && !to.ring && a.next <= w.day) {
       if (ground) ground.mark(entry, kept)
       else local.push(a)
     }

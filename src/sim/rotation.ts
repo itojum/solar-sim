@@ -7,8 +7,6 @@ import type { Base } from './types'
 export const reviewMonths = {
   // Civilian emigrant voyages, outside emergencies.
   voyages: 2,
-  // Ships topping up basic stores that are not running low.
-  supplies: 2,
   // The countries that made the goods in store. Shown, never read.
   origins: 3,
 }
