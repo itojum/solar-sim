@@ -81,10 +81,11 @@ export function typicalSales(live: Company[], day: number) {
   sales.sort((a, b) => a - b)
   return sales.length ? sales[(sales.length - 1) >> 1] : Infinity
 }
-// Two tenths of the smallest facility that may found a company. Keeps the
-// median from drifting towards zero as small companies join.
+// A twentieth of the smallest facility that may found a company. Keeps the
+// median from drifting towards zero as small companies join, yet stays below
+// the median while the first companies are still small.
 export const smallestScale = (world: number, country: number) =>
-  0.2 * Math.min(world * 0.003, country > 0 ? country * 0.01 : Infinity)
+  0.05 * Math.min(world * 0.003, country > 0 ? country * 0.01 : Infinity)
 export function foundingShare(l: Lot, scale: number) {
   return l.sales > 0
     ? Math.min(2, wholeRights((scale * l.units) / l.sales))

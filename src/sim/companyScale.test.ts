@@ -35,7 +35,7 @@ function advance(w: ReturnType<typeof opening>['w'], periods: number) {
 const company = (sales: number, day: number, closed?: number) =>
   ({ closed, reports: { day, flows: [[sales]] } }) as unknown as Company
 
-it('sizes a new company by the median existing one, between the old minimum and two plots', () => {
+it('sizes a new company by the median existing one, between a small floor and two plots', () => {
   const live = [900, 10, 40].map((v) => company(v, 360))
   expect(typicalSales(live, 360)).toBe(40)
   // Companies without a report for this closing, and closed ones, do not count.
@@ -47,8 +47,8 @@ it('sizes a new company by the median existing one, between the old minimum and 
   expect(foundingShare(l, 1e9)).toBe(2)
   // The very first company keeps the original two plots.
   expect(foundingShare(l, typicalSales([], 360))).toBe(2)
-  expect(smallestScale(1000, 100)).toBeCloseTo(0.2)
-  expect(smallestScale(1000, 0)).toBeCloseTo(0.6)
+  expect(smallestScale(1000, 100)).toBeCloseTo(0.05)
+  expect(smallestScale(1000, 0)).toBeCloseTo(0.15)
 })
 
 it('keeps exactly ten plots through fractional purchases and withdrawal', () => {
