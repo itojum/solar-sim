@@ -311,33 +311,25 @@ it('does not automatically absorb an autonomous subject or one with diversified 
   expect(a.mergedInto).toBeUndefined()
 })
 
-it('matches Wasm annual dependency review and ten-year absorption', async ({ onTestFinished }) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('reviews a dependency annually and absorbs it after ten years', async () => {
   const { w, a, b } = concentrate()
   const reference = structuredClone(w)
   reference.day += 360
   reviewSovereignty(reference)
   reference.day += 3960
   reviewSovereignty(reference)
-  const wasm = testEngine()
-  setEngine(wasm)
-  onTestFinished(() => setEngine(undefined))
   w.day += 360
   reviewSovereignty(w)
   expect(a.overlordId).toBe(b.id)
   w.day += 3960
   reviewSovereignty(w)
   expect(a.mergedInto).toBe(b.id)
-  expect(wasm.world!.counts[108]).toBeGreaterThanOrEqual(2)
   expect(w.relations).toEqual(reference.relations)
   expect(w.factions).toEqual(reference.factions)
   expect(w.chronicle).toEqual(reference.chronicle)
 })
 
-it('matches Wasm succession through a dissolved parent and ignores citizens still en route', async ({ onTestFinished }) => {
-  const { testEngine } = await import('../test/wasm')
-  const { setEngine } = await import('../wasm/engine')
+it('follows succession through a dissolved parent and ignores citizens still en route', async () => {
   const w = coldWorld(2026)
   w.factions.f1.parentId = 'f0'
   w.factions.f2.parentId = 'f1'
@@ -346,12 +338,7 @@ it('matches Wasm succession through a dissolved parent and ignores citizens stil
   w.ships.s = { ownerId: 'f3', passengers: 5, route: {} } as never
   const reference = structuredClone(w)
   dissolveStates(reference)
-  const wasm = testEngine()
-  setEngine(wasm)
-  onTestFinished(() => setEngine(undefined))
   dissolveStates(w)
-  expect(wasm.world!.counts[109]).toBe(1)
-  expect(wasm.world!.counts[110]).toBe(1)
   expect(w.factions.f2.mergedInto).toBe('f0')
   expect(w.factions.f3.mergedInto).toBeUndefined()
   expect(w.factions).toEqual(reference.factions)

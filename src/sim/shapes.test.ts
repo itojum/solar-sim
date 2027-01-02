@@ -208,3 +208,25 @@ it('leaves figures absent from older resident records undefined', () => {
   expect(site.academy!.uptime).toBeUndefined()
   expect(JSON.stringify(copy) === text).toBe(true)
 })
+
+it('restores the ledgers keyed by names and IDs as hash tables', () => {
+  const v8 = inspectV8()
+  const w = createWorld(3)
+  for (let day = 0; day < 120; day++) step(w)
+  const text = JSON.stringify(w)
+  const copy = JSON.parse(text) as World
+  copy.bases.b0.plots = {}
+  copy.bases.b1.methodHistory = undefined
+  const before = JSON.stringify(copy)
+  const { bases, companies } = copy
+  const shops = copy.bases.b0.businesses
+  layOutWorld(copy)
+  expect(copy.bases).toBe(bases)
+  expect(copy.companies).toBe(companies)
+  expect(copy.bases.b0.businesses).toBe(shops)
+  const ledgers: object[] = [copy.bases, copy.ships, copy.relations]
+  for (const b of Object.values(copy.bases))
+    ledgers.push(b.businesses!, b.equipment!, b.plots!)
+  expect(ledgers.filter((x) => v8.fast(x))).toHaveLength(0)
+  expect(JSON.stringify(copy) === before).toBe(true)
+})

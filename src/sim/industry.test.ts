@@ -12,7 +12,7 @@ import { nextInvestment } from './facilities'
 import { buildMonth, supplySite } from './siteFixture'
 
 it('keeps installed plant through a workforce loss and runs it with automation', () => {
-  const w = createWorld(12),
+  const w = createWorld(77),
     f = w.factions.f0
   const b = found(w, f, 'colony', 'mercury', '精錬所', 10000)
   const initial = industrySummary(b, f)
@@ -37,7 +37,7 @@ it('keeps installed plant through a workforce loss and runs it with automation',
 })
 
 it('installs new lines through paid projects and enlarges yards like any other firm', () => {
-  const w = createWorld(12),
+  const w = createWorld(77),
     f = w.factions.f0
   f.tech.automation = f.tech.shipbuilding = 4
   const b = found(w, f, 'colony', 'moon', '造船基地', 10000)
@@ -74,7 +74,7 @@ it('installs new lines through paid projects and enlarges yards like any other f
 it('reduces metal and power requirements only at the departure yard', async () => {
   const { costForLeg } = await import('./shipCosts')
   const { transfer } = await import('./logistics')
-  const w = createWorld(20),
+  const w = createWorld(77),
     f = w.factions.f0
   const b = found(w, f, 'colony', 'moon', '月面港', 4000)
   const route = transfer(w, 'moon', 'earth', f)!

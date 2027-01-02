@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { START_DAY } from './core'
 import { createWorld, step } from './index'
 import { consumedFrom, traceOrigins } from './origins'
 import type { World } from './types'
@@ -117,7 +118,7 @@ it('reports stock from before the record as unknown', () => {
 })
 
 it('keeps the record through a save, resumes without one and leaves history alone', () => {
-  const w = createWorld(7)
+  const w = createWorld(77)
   for (let d = 0; d < 65; d++) step(w)
   const loaded = JSON.parse(JSON.stringify(w)) as World
   const old = JSON.parse(JSON.stringify(w)) as World
@@ -171,4 +172,84 @@ it('combines lots from different intermediaries at the last border', () => {
     [b.ownerId]: 0.24,
   })
   expect(shipment[a.ownerId]).toBe(0.2)
+})
+
+it('discards the receiving copy on the next closing without changing saved lots', () => {
+  const { w, a, b, c } = trio()
+  const p = a.plant!
+  p.origins!.stock[item] = p.stock[item] = 10
+  p.origins!.mix[item] = { [a.ownerId]: 1 }
+  b.plant!.made[item] = c.plant!.made[item] = 10
+  sale(w, b.id, a.id, 10)
+  sale(w, c.id, a.id, 20)
+  traceOrigins(w)
+  const first = p.origins!.mix[item]
+  expect(first).toEqual({
+    [a.ownerId]: 0.25,
+    [b.ownerId]: 0.25,
+    [c.ownerId]: 0.5,
+  })
+  w.unposted = []
+  p.made[item] = 10
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({
+    [a.ownerId]: 0.625,
+    [b.ownerId]: 0.125,
+    [c.ownerId]: 0.25,
+  })
+  expect(first[a.ownerId]).toBe(0.25)
+})
+
+it('keeps exact rounded prefixes and drops tiny origins even without shipments', () => {
+  const { w, a, b, c } = trio()
+  const p = a.plant!
+  p.origins!.stock[item] = p.stock[item] = 10000
+  const prior = {
+    [a.ownerId]: 0.5,
+    [b.ownerId]: 0.4999,
+    [c.ownerId]: 0.0001,
+  }
+  p.origins!.mix[item] = prior
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({
+    [a.ownerId]: 0.5,
+    [b.ownerId]: 0.4999,
+  })
+  expect(prior[c.ownerId]).toBe(0.0001)
+  const stable = { [a.ownerId]: 0.5, [b.ownerId]: 0.5 }
+  p.origins!.mix[item] = stable
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toBe(stable)
+  p.made[item] = 10000
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({ [a.ownerId]: 0.75, [b.ownerId]: 0.25 })
+  expect(stable[a.ownerId]).toBe(0.5)
+})
+
+it('updates a share of the ports per closing and weighs the month as the whole interval', () => {
+  const { w, a, b } = trio()
+  const serial = Number(b.id.slice(1))
+  const month = () => Math.round((w.day - START_DAY) / 30)
+  while ((month() + serial) % 3 !== 1) w.day += 30
+  a.plant!.origins!.mix[item] = { [a.ownerId]: 1 }
+  b.plant!.origins!.stock[item] = 30
+  b.plant!.origins!.mix[item] = { [b.ownerId]: 1 }
+  const before = b.plant!.origins
+  sale(w, a.id, b.id, 10)
+  for (let i = 0; i < 2; i++) {
+    traceOrigins(w, 3)
+    expect(b.plant!.origins).toBe(before)
+    w.day += 30
+  }
+  traceOrigins(w, 3)
+  // 30 on hand from B and three months of 10 from A.
+  expect(b.plant!.origins!.mix[item]).toEqual({
+    [b.ownerId]: 0.5,
+    [a.ownerId]: 0.5,
+  })
+  // A new port does not wait for its turn.
+  w.day += 30
+  delete b.plant!.origins
+  traceOrigins(w, 3)
+  expect(b.plant!.origins).toBeDefined()
 })

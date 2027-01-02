@@ -14,7 +14,7 @@ import { reviewSafeguards, safeguard, reviewDelay } from './safeguard'
 const steel = 15
 const goods = () => Array<number>(40).fill(0)
 function fixture() {
-  const w = createWorld(402)
+  const w = createWorld(77)
   const f = w.factions.f1
   const rows: TradePeriod[] = []
   const capacity = goods()

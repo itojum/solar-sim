@@ -11,14 +11,11 @@ export function idleFunds(f: Faction) {
 }
 // A fund buys abroad only where its country trades and is on good terms.
 export function welcome(w: World, home: Faction, host: Faction) {
+  const key = relationKey(home.id, host.id)
+  // marketAccess already checks both directions of every foreign war.
   return (
-    (w.relations[relationKey(home.id, host.id)] ?? 0) >= 20 &&
-    marketAccess(w, home.id, host.id) !== '全面禁輸' &&
-    !w.wars.some(
-      (r) =>
-        (r.attacker === home.id && r.defender === host.id) ||
-        (r.defender === home.id && r.attacker === host.id),
-    )
+    (w.relations[key] ?? 0) >= 20 &&
+    marketAccess(w, home.id, host.id, key) !== '全面禁輸'
   )
 }
 // Keep three years of bond auctions liquid. Draw down idle endowment over
@@ -118,6 +115,10 @@ export function forwardDividends(market: Base, city: Base) {
 
 // Split a dividend between the owners and each country's funds.
 export function payOwners(b: Base, x: Business, dividend: number) {
+  if (!x.outside && !x.recoveryShares) {
+    b.dividends = (b.dividends ?? 0) + dividend
+    return
+  }
   const held = outsideCapital(x)
   const outside = dividend * fraction(x, held)
   b.dividends = (b.dividends ?? 0) + dividend - outside
