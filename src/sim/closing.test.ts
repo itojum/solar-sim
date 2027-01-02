@@ -65,6 +65,7 @@ it('tracks new port credit, arrears and replacement loans between markets', () =
 
 it('shares only directional, item-specific duties within a single auction', () => {
   const w = createWorld(2026)
+  w.unionLedger = undefined
   const key = relationKey('f0', 'f1')
   w.relations[key] = 20
   w.factions.f0.policy = '自由貿易'
@@ -113,6 +114,7 @@ it('clears idle capacity and allows the line to resume when prices recover', () 
 
 it('checks bilateral controls before sharing ordinary import duties, in either order', () => {
   const w = createWorld(2026)
+  w.unionLedger = undefined
   const buyer = 'f0'
   const sellers = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
   const trust = [45, 44, 14, -25, -50, 75, 15]

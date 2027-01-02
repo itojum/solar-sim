@@ -14,6 +14,7 @@ it('credits the importing treasury once and adds only the margin on sales to val
   const w = createWorld(77),
     seller = w.bases.b0,
     buyer = w.bases.b1
+  w.unionLedger = undefined
   w.relations[relationKey('f0', 'f1')] = 40
   const rate = tariff(w, 'f0', 'f1', 21)
   expect(rate).toBeGreaterThan(0)
@@ -42,6 +43,7 @@ it('credits the importing treasury once and adds only the margin on sales to val
 it('respects domestic trade, trade agreements, export controls and embargoes', () => {
   const w = createWorld(77),
     k = relationKey('f0', 'f1')
+  w.unionLedger = undefined
   expect(tariff(w, 'f0', 'f0', 38)).toBe(0)
   w.relations[k] = 66
   expect(tariff(w, 'f0', 'f1', 21)).toBeGreaterThan(0)

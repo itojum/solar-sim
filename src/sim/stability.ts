@@ -1,4 +1,4 @@
-import { syncCultures } from './cultureLedger'
+import { restoreBaseCultures, syncCultures } from './cultureLedger'
 import { withdrawal } from './returnStudy'
 import { foodCover } from './spoilage'
 import { localTech } from './localTech'
@@ -212,6 +212,8 @@ export function initStability(_w: World, b: Base) {
 }
 
 export function revive(w: World, b: Base) {
+  // 再入植前からいる住民だけを復元する。到着船の乗員は下船時に加える。
+  restoreBaseCultures(w, b)
   b.basicCoverage = undefined
   b.escapeSeats = undefined
   b.evacuationBoardings = undefined

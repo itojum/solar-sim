@@ -12,6 +12,7 @@ function fixture() {
   const w = createWorld(2026),
     f = w.factions.f1,
     b = w.bases.b1
+  w.unionLedger = undefined
   for (const key in w.relations) w.relations[key] = 40
   for (const base of Object.values(w.bases))
     if (base.ownerId === f.id) {

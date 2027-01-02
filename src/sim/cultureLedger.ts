@@ -165,11 +165,15 @@ function estimate(w: World, owner: string, n: number) {
 
 // Only infer an initial distribution when no record exists. A conquest or
 // secession must never replace an existing population with its new owner's.
+export function restoreBaseCultures(w: World, b: Base) {
+  if (w.scenario === 'countries' && b.population > 0)
+    b.cultures ??= cultureLedger(estimate(w, b.ownerId, b.population))
+}
+
 export function restoreCultures(w: World) {
   if (w.scenario !== 'countries') return
   for (const b of Object.values(w.bases)) {
-    if (b.population > 0)
-      b.cultures ??= cultureLedger(estimate(w, b.ownerId, b.population))
+    restoreBaseCultures(w, b)
     const h = w.orbitalDepots?.[b.id]?.habitat
     if (h) h.cultures ??= cultureLedger(estimate(w, b.ownerId, h.people))
   }
