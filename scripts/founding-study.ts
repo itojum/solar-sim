@@ -1,10 +1,12 @@
 import { step } from '../src/sim/index'
 import { headquartersLimit } from '../src/sim/companyDivision'
 import { START_DAY } from '../src/sim/core'
-import { entryYield, sustainedSales } from '../src/sim/entry'
+import { availableCash } from '../src/sim/branchCash'
+import { entryYield, founder, sustainedSales } from '../src/sim/entry'
+import { investable } from '../src/sim/investmentCash'
 import { upgradeResearchSave } from '../src/sim/researchSave'
 import { layOutWorld } from '../src/sim/shapes'
-import type { World } from '../src/sim/types'
+import type { Base, World } from '../src/sim/types'
 import type { Save } from '../src/worker/types'
 
 // The same sales floor as the annual review in closeCompanies.
@@ -22,6 +24,28 @@ function salesFloor(w: World) {
   }
 }
 
+// The first condition of the annual review that a large facility fails.
+function obstacle(w: World, b: Base, name: string, minimum: number, full: boolean) {
+  const p = b.plots![name],
+    x = b.businesses?.[name]
+  if (!x) return '事業所なし'
+  if (p.streak < 24) return '黒字24期未満'
+  if (p.pledged) return '担保'
+  const l = founder(p)
+  if (!l) return '組合の区画なし・停止'
+  if ((p.track?.years.length ?? 0) < 2) return '実績2年未満'
+  if (!sustainedSales(p, minimum)) return '過去の売上不足'
+  const cost = p.book * 0.3
+  if (!(cost > 0)) return '簿価なし'
+  const reserves = p.lots.length > 1 ? l.employer!.reserves : x.reserves
+  const payroll = (p.lots.length > 1 ? l.employer!.payroll : x.payroll) ?? 0
+  if (reserves < cost + 6 * payroll) return '給与6期分の余力不足'
+  if (investable(x) < cost || (p.lots.length > 1 && availableCash(x, l, p) < cost))
+    return '出資できる現金不足'
+  if (!(entryYield(b, name, w.day) > 1 / 60)) return '60期で回収不可'
+  return full ? '本社数の上限' : '拠点で年1社の順番待ち'
+}
+
 export function audit(save: Save, days: number) {
   const w = save.world
   layOutWorld(w)
@@ -31,6 +55,8 @@ export function audit(save: Save, days: number) {
   const large = new Map<string, number>()
   const capped = new Map<string, number>()
   const queued = new Map<string, number>()
+  const delays = new Map<string, Record<string, number>>()
+  const totals: Record<string, number> = {}
   let fresh: Record<string, unknown>[] = []
   const found: Record<string, unknown>[] = []
   for (let i = 0; i < days; i++) {
@@ -72,6 +98,7 @@ export function audit(save: Save, days: number) {
         large: since(large),
         capped: since(capped),
         queued: since(queued),
+        delays: delays.get(key) ?? {},
       })
     }
     const floor = salesFloor(w)
@@ -85,6 +112,13 @@ export function audit(save: Save, days: number) {
         const ready =
           big && sustainedSales(p, minimum) && entryYield(b, name, w.day) > 1 / 60
         const full = count >= headquartersLimit(b)
+        if (big && p.lots.every((l) => !l.owner)) {
+          const why = obstacle(w, b, name, minimum, full)
+          const row = delays.get(key) ?? {}
+          row[why] = (row[why] ?? 0) + 1
+          delays.set(key, row)
+          totals[why] = (totals[why] ?? 0) + 1
+        } else if (!big) delays.delete(key)
         for (const [map, on] of [
           [large, big],
           [capped, ready && full],
@@ -95,5 +129,5 @@ export function audit(save: Save, days: number) {
       }
     }
   }
-  return { seed: w.seed, year: (w.day - START_DAY) / 365.25, found }
+  return { seed: w.seed, year: (w.day - START_DAY) / 365.25, totals, found }
 }
