@@ -7,6 +7,10 @@
 ## 2027-01-01
 
 - [太陽近傍の航路と表示（#500）](solar-clearance.md)
+- [小規模な植民地の求人賃金を地域で見直す](regional-labor.md)
+- [同じ国・天体の地上企業決算で支店構成を共有](regional-closing.md)
+- [月次生産の工場検索と転記の削減](production-work.md)
+- [地上市場での製品直送照会](commerce-work.md)
 - [開拓先の探索削減](frontier-review.md)
 - [月次の遠隔サービス市場で供給候補と通信計算を再利用](monthly-work.md)
 - [民間移住船の製品混載と別港乗船](mixed-passages.md)

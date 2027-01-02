@@ -19,6 +19,13 @@ export type Register = {
   byName: Branches
   books: Record<string, Business>
   order: string[]
+  // Indexed by the original closing order, including wholly closed estates.
+  firms: {
+    branches: Branch[] | undefined
+    weights: Branch[] | undefined
+    local: boolean
+    plant: boolean
+  }[]
   estates: Record<string, Business>
 }
 const registers = new WeakMap<Base, Register>()

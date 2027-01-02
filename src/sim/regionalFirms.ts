@@ -82,7 +82,6 @@ function combine(
     advanced: number | undefined,
     pit: Business['pit'],
     robots: Business['robots'],
-    poolRobots: boolean | undefined,
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
   let robotUnits = 0,
@@ -170,9 +169,7 @@ function combine(
       robotShare += x.robots.share * weight
       // Factory capacity is computed at the physical sites. Only other
       // employers still need a joint robot account for pooled operation.
-      poolRobots ??= !register.decisions ||
-        (factoryItems(register.order[firm])[0] ?? -1) < firstPlant
-      if (poolRobots) {
+      if (!register.decisions || !register.firms[firm].plant) {
         robots ??= { units: 0, value: 0, share: 0 }
         robots.value += x.robots.value
       }
@@ -321,7 +318,30 @@ function registerBranches(sites: Base[]): Register {
   const books = { ...estates }
   for (const name in byName) books[name] = byName[name][0].shop
   const order = Object.keys(books)
-  return { workplaces, byName, books, order, estates }
+  // Index the ordered site sets only when membership changes. The first
+  // firm in each set will normalize this month's installed capacities.
+  // Later firms read those fresh ratios, never a previous month's values.
+  const positions = new Map<Base, number>()
+  for (let i = 0; i < sites.length; i++) positions.set(sites[i], i)
+  const first = new Map<string, Branch[]>()
+  const firms = order.map((name) => {
+    const branches = byName[name]
+    let weights: Branch[] | undefined
+    if (branches) {
+      const key = branches.length === sites.length
+        ? '*'
+        : branches.map(({ site }) => positions.get(site)).join(',')
+      weights = first.get(key)
+      if (!weights) first.set(key, branches)
+    }
+    return {
+      branches,
+      weights,
+      local: localOnly(name),
+      plant: (factoryItems(name)[0] ?? -1) >= firstPlant,
+    }
+  })
+  return { workplaces, byName, books, order, estates, firms }
 }
 
 // Membership, closure and enumeration order affect both the borrower
@@ -362,7 +382,7 @@ export function prepareRegionalFirms(
   if (!register || !refreshBranches(register, sites)) {
     register = openBranches(market, registerBranches(sites))
   }
-  const { books, order, byName, estates } = register
+  const { books, order, byName, estates, firms } = register
   invalidateWorkplaces(books)
   if (regionalBooks && !engine?.world) {
     if (register.decisions) register.decisions.begin()
@@ -379,20 +399,14 @@ export function prepareRegionalFirms(
       register.pooled = current
       if (current.length > order.length) current.length = order.length
     }
-    // Each site contributes at most one branch per name, in site order.
-    // The first firm covering every site normalizes this month's weights.
-    // Only firms with exactly the same ordered sites can reuse those ratios.
-    let commonWeights: Branch[] | undefined
     for (let i = 0; i < order.length; i++) {
       const name = order[i]
-      const list = byName[name]
+      const { branches: list, weights } = firms[i]
       if (!list) {
         books[name] = layOutBusiness(estates[name])
         continue
       }
-      const complete = list.length === sites.length
-      books[name] = combine(register, i, list, complete ? commonWeights : undefined)
-      if (complete) commonWeights ??= list
+      books[name] = combine(register, i, list, weights)
     }
   }
   market.businesses = books
@@ -587,6 +601,7 @@ export function reviewRegionalFirms(
   const byName = regionalBranches(market)
   const register = branchRegister(market)
   const names = register?.order ?? []
+  const firms = byName ? register!.firms : []
   if (engine?.world && invoices)
     districtBills(
       engine.world,
@@ -599,12 +614,12 @@ export function reviewRegionalFirms(
       dome,
     )
   else
-    for (const name of names) {
-      const branches = byName?.[name]
+    for (let i = 0; i < firms.length; i++) {
+      const { branches } = firms[i]
       if (!branches) continue
       let remaining = 0
       for (const { shop } of branches) remaining += shop.reserves
-      market.businesses![name].reserves = remaining
+      market.businesses![names[i]].reserves = remaining
     }
   const deposits = market.households?.groups.map((g) => g.savings)
   const quarterly = (w.day - START_DAY) % 90 === 0
@@ -622,13 +637,13 @@ export function reviewRegionalFirms(
       reinvestRegion(w, sites, owner)
       return
     }
-    for (let firm = 0; firm < names.length; firm++) {
+    for (let firm = 0; firm < firms.length; firm++) {
       const name = names[firm]
-      const branches = byName?.[name]
+      const { branches, local } = firms[firm]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
       const ids = regionalBooks?.record(branches)
-      if (localOnly(name)) {
+      if (local) {
         // Local investors may have participated in a buyout.
         let previous = 0
         for (const { shop } of branches) previous += shop.reserves

@@ -731,6 +731,7 @@ function clearMarket(
     }
   const searches = new Map<string, number>()
   const candidatesForGround: Candidate[] = []
+  const surfaceEnds: (number[] | undefined)[] = []
   const exhausted = (b: Port) => (searches.get(b.id) ?? 0) >= 2 * available(b)
   const reviewing =
     surveyBook ??
@@ -748,14 +749,31 @@ function clearMarket(
     const bid = orders.at(to).bid(i)
     const candidates = candidatesForGround
     candidates.length = 0
-    for (const quote of direct[i]) {
+    // The first buyer on a body records contiguous runs of local sellers.
+    // Later buyers skip the interior without reordering the other offers.
+    // Ring ports always break a run. Inventory and handling stay live.
+    let start = -1
+    let ends = surfaceEnds[i]
+    const suppliers = direct[i]
+    for (let j = 0; j < suppliers.length; j++) {
+      const quote = suppliers[j]
       const from = quote.from
-      if (from.bodyId === to.bodyId && !from.ring && !to.ring) continue
+      if (from.bodyId === to.bodyId && !from.ring && !to.ring) {
+        if (start < 0) {
+          if (ends?.[j]) j = ends[j]
+          else start = j
+        } else {
+          ends ??= surfaceEnds[i] = []
+          ends[start] = j
+        }
+        continue
+      }
+      start = -1
       if (!from.parked?.length) continue
       const ask = quote.row.ask(i)
+      if (ask >= bid) continue
       const grade = relativeGrade(from, to, i)
-      if (ask >= Math.min(maxLanded * grade, bid) || available(from) <= 0)
-        continue
+      if (ask >= maxLanded * grade || available(from) <= 0) continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
       // spot price is midway between the delivered floor and the buyer's bid.
       const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
