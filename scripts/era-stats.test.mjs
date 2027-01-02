@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { closingTimes, stages } from './era-stats.mjs'
+import { closingTimes, eraVolumes, stages } from './era-stats.mjs'
 
 test('reports the median, nearest ranks and count without modifying the input', () => {
   const times = [8, 1, 7, 3]
@@ -34,4 +34,25 @@ test('partitions daily and sales branches without including the ground market', 
     'postMonthlySales/(self or wrappers)': 1, 'clearMarket/reviewLines': 1,
   })
   assert.equal(counts.groundMarket, 1)
+})
+
+test('separates daily presence from closing rows and resets only the interval', () => {
+  const v = eraVolumes()
+  const city = { population: 1, plots: { iron: { lots: [{}, { owner: 'c' }] } } }
+  const w = { bases: { city, outpost: { unmanned: true, population: 2 } }, ships: {} }
+  v.afterDay(w)
+  v.closing(w)
+  city.status = 'abandoned'
+  w.ships.s = {}
+  v.afterDay(w)
+  v.closing(w)
+  assert.deepEqual(v.take(), {
+    baseDays: 4, inhabitedDays: 1, shipDays: 1, closings: 2,
+    workplaces: 1, lots: 2, privateLots: 1,
+  })
+  v.afterDay(w)
+  assert.deepEqual(v.take(), {
+    baseDays: 2, inhabitedDays: 0, shipDays: 1, closings: 0,
+    workplaces: 0, lots: 0, privateLots: 0,
+  })
 })
