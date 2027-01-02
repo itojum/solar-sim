@@ -14,11 +14,13 @@ function median(values) {
 function check(data) {
   const { schema, settings, env, seeds, pairs } = data
   const { days, years, mode, rounds, together, warmup, aa } = settings
+  const long = years === 200 || years === 50
   if (schema !== 1 || !seeds.length || !env.node || !env.v8 || !env.platform || !env.arch ||
       !seeds.every(s => Number.isInteger(s) && s >= 0 && s <= 0xffffffff) ||
       ![aa, together, settings.allowChanges].every(x => typeof x === 'boolean') ||
-      (together && (years !== 200 || seeds.length !== 1 || rounds !== 1)) ||
-      (years === 200 && !together) || new Set(seeds).size !== seeds.length ||
+      (together && (seeds.length !== 1 || rounds !== 1)) ||
+      (years === 50 && (mode !== 'worker' || settings.allowChanges || settings.scans)) ||
+      long !== together || new Set(seeds).size !== seeds.length ||
       !Number.isInteger(rounds) || rounds < 1 || pairs.length !== seeds.length * rounds ||
       !(years > 0) || days !== Math.round(years * 365.25) ||
       (settings.save ? !Number.isSafeInteger(warmup) || warmup < 0 : warmup !== Math.min(days, 1096)) || env.revisions.length !== 2 ||
@@ -106,6 +108,35 @@ export function summarize(list) {
   return lines.concat('', decision).join('\n')
 }
 
-if (import.meta.main)
-  console.log(summarize(await Promise.all(process.argv.slice(2).map(async f =>
-    JSON.parse(await readFile(f, 'utf8'))))))
+// One concurrent pair per runner. Do not treat different seeds as repeats.
+export function screen(jobs) {
+  const first = jobs[0]
+  const seen = new Set()
+  const ratios = []
+  for (const job of jobs) {
+    check(job)
+    const { settings, env, pairs: [pair] } = job
+    if (settings.years !== 50 || !pair.equal || seen.has(pair.seed) ||
+        !isDeepStrictEqual(first.settings, settings) ||
+        ['node', 'v8', 'platform', 'arch', 'runner', 'revisions', 'run', 'attempt']
+          .some(k => !isDeepStrictEqual(first.env[k], env[k])))
+      throw Error('50年比較の条件、経済一致またはシードを確認してください')
+    seen.add(pair.seed)
+    ratios.push(pair.b.cpuUs / pair.a.cpuUs)
+  }
+  if (!ratios.length) throw Error('比較データなし')
+  const mean = geometricMean(ratios)
+  const faster = ratios.filter(r => r < 0.97).length
+  const decision = first.settings.aa ? '同一版のため判定対象外'
+    : ![2026, 0, 1, 3].every(s => seen.has(s)) || seen.size !== 4 ? '指定4シードが必要'
+    : faster >= 3 && mean < 0.97 ? '200年の比較候補' : '予備条件に届かず'
+  return '50年の総CPU比の幾何平均差 ' + percent(mean) + '、3%超の短縮 ' +
+    faster + '/' + seen.size + '。' + decision + '。'
+}
+
+if (import.meta.main) {
+  const preview = process.argv[2] === '--screen'
+  const jobs = await Promise.all(process.argv.slice(preview ? 3 : 2).map(async f =>
+    JSON.parse(await readFile(f, 'utf8'))))
+  console.log(preview ? screen(jobs) : summarize(jobs))
+}
