@@ -30,3 +30,34 @@ it('外交資料で複数加盟、脱退、加盟候補、台帳のない旧セ�
     renderToStaticMarkup(<OpeningUnions country="jp" id="f-jp" day={0} />),
   ).toBe('')
 })
+
+it('外交資料では二国間の貿易協定も国家連合の条項として表示する', () => {
+  const side = {
+    benefit: 0,
+    balance: 0,
+    stress: 0,
+    share: 0,
+    protected: [16],
+    preferred: [15],
+  }
+  const t = {
+    level: 1,
+    since: 0,
+    periods: 6,
+    waitUntil: 0,
+    reason: '交渉',
+    sides: { f0: side, f1: side },
+  }
+  const html = renderToStaticMarkup(
+    <OpeningUnions
+      country="jp"
+      id="f0"
+      day={3}
+      ledger={{ unions: [], protected: {} }}
+      treaties={{ 'f0|f1': t }}
+    />,
+  )
+  expect(html).toContain('優遇貿易協定・f1')
+  expect(html).toContain('品目別関税軽減')
+  expect(html).toContain('批准済み')
+})

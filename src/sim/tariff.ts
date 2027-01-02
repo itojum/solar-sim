@@ -1,3 +1,4 @@
+import { clauseFactor, tradeAgreement } from './unions'
 import { unionFreeTrade } from './unionLedger'
 import { marketAccess } from './tradeAccess'
 import { negotiate, tiers } from './treaties'
@@ -70,11 +71,11 @@ function concession(
         ? tiers[treaty.level]
         : '通常通商'
   }
-  const side = treaty?.sides[buyer]
-  if (status === '自由貿易協定' && side && !side.protected.includes(item))
-    return 0
-  if (status === '優遇貿易協定' && side?.preferred.includes(item)) return 0.5
-  return 1
+  if (status !== '自由貿易協定' && status !== '優遇貿易協定') return 1
+  const agreement = treaty && tradeAgreement(key, treaty)
+  if (!agreement || treaty.since > w.day) return 1
+  // 二国間協定の先頭は必ず品目別軽減か関税撤廃。相互批准・全域が前提。
+  return clauseFactor(agreement.clauses[0], buyer, item, true)
 }
 export function emergencyDuty(w: World, f: Faction, item: number) {
   return emergencyRate(w, f, item, tariffPartner(w, f))

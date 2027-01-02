@@ -107,8 +107,14 @@ function ratifiedBy(union: Union, clause: UnionClause, members: string[]) {
   return parties
 }
 
-export function eligibleParties(union: Union, clause: UnionClause, day: number) {
-  return active(clause, day) ? ratifiedBy(union, clause, electorate(union, day)) : []
+export function eligibleParties(
+  union: Union,
+  clause: UnionClause,
+  day: number,
+) {
+  return active(clause, day)
+    ? ratifiedBy(union, clause, electorate(union, day))
+    : []
 }
 
 export function applicableClauses(
@@ -293,6 +299,41 @@ export function bilateralUnion(
   }
 }
 
+// 90日ごとの再交渉は Treaty を丸ごと置換する。保存する正本は一つにし、
+// 復元後の最初の照会で当事国ごとの例外品目を再構築する。
+const bilateralViews = new WeakMap<Treaty, { key: string; union: Union }>()
+export function tradeAgreement(key: string, treaty: Treaty) {
+  if (!treaty.level) return
+  const cached = bilateralViews.get(treaty)
+  if (
+    cached?.key === key &&
+    cached.union.level === treaty.level &&
+    cached.union.members[0].since === treaty.since
+  )
+    return cached.union
+  const [a, b] = key.split('|')
+  if (!treaty.sides[a] || !treaty.sides[b]) return
+  const union = bilateralUnion('trade-' + key, a, b, treaty)
+  if (union) bilateralViews.set(treaty, { key, union })
+  return union
+}
+
+export function clauseFactor(
+  c: UnionClause,
+  buyer: string,
+  item: number,
+  protectedItem: boolean,
+) {
+  const side = c.items?.[buyer]
+  if (
+    c.name === '関税撤廃' &&
+    !(side?.protected.includes(item) ?? protectedItem)
+  )
+    return 0
+  if (c.name === '品目別関税軽減' && side?.preferred.includes(item)) return 0.5
+  return 1
+}
+
 // 取引前に売買国・適用域ごとに一度だけ集計。協定変更・満了時には再作成する。
 // 審査済みの禁輸・制裁や緊急関税の処理は既存の通商側が担当する。
 export function tradeConcessions(
@@ -308,14 +349,8 @@ export function tradeConcessions(
   return (item: number, protectedItem: boolean) => {
     let factor = 1
     for (const c of clauses) {
-      const side = c.items?.[buyer]
-      if (
-        c.name === '関税撤廃' &&
-        !(side?.protected.includes(item) ?? protectedItem)
-      )
-        return 0
-      if (c.name === '品目別関税軽減' && side?.preferred.includes(item))
-        factor = 0.5
+      factor = Math.min(factor, clauseFactor(c, buyer, item, protectedItem))
+      if (!factor) break
     }
     return factor
   }
