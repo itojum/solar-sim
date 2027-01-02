@@ -413,7 +413,7 @@ export function reviewFactories(
           target > stock &&
           p.price[i] > cost * 1.1 &&
           b.stock.energy > 0 &&
-          b.damage < 0.65 &&
+          b.damage < 1 &&
           recipe.every(([j]) => p.stock[j] > 0)
         )
           opportunity = true
