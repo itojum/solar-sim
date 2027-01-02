@@ -82,7 +82,12 @@ type Schedule = {
   rates: number[]
 }
 type Importer = { sellers: Map<string, Schedule>; ordinary: number[] }
-let auction: { world: World; importers: Map<string, Importer> } | undefined
+let auction: {
+  world: World
+  importers: Map<string, Importer>
+  // An auction asks for many items of the same pair in a row.
+  last?: { seller: string; buyer: string; row: Schedule }
+} | undefined
 export function withTariffBook(w: World, run: () => void) {
   const previous = auction
   auction = { world: w, importers: new Map() }
@@ -96,6 +101,9 @@ export function withTariffBook(w: World, run: () => void) {
 export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
   if (auction?.world === w) {
+    const last = auction.last
+    if (last && last.seller === seller && last.buyer === buyer)
+      return itemRate(w, buyer, item, last.row.key, last.row.status, last.row.trust, last.row.rates)
     let book = auction.importers.get(buyer)
     if (!book) {
       book = { sellers: new Map(), ordinary: [] }
@@ -115,6 +123,7 @@ export function tariff(w: World, seller: string, buyer: string, item: number) {
       }
       book.sellers.set(seller, row)
     }
+    auction.last = { seller, buyer, row }
     return itemRate(w, buyer, item, row.key, row.status, row.trust, row.rates)
   }
   const key = relationKey(seller, buyer)

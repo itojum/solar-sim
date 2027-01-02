@@ -16,7 +16,7 @@ import { found } from './economy'
 import { manufacture, products, retention } from './products'
 
 function home() {
-  const w = createWorld(51)
+  const w = createWorld(77)
   const b = w.bases.b0
   const f = w.factions[b.ownerId]
   initializePlant(w, b)

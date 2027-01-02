@@ -38,6 +38,7 @@ import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
 import { regionalBooks } from './regionalBooks'
 import { traceOrigins, type Mix } from './origins'
+import { reviewMonths } from './rotation'
 import { receiveResale } from './resale'
 import {
   businessDebt,
@@ -1076,7 +1077,7 @@ export function closeAccounts(w: World, taxes?: TaxAssessment) {
   if (!live) postCpi(w, indices)
   if (live) collectTradePeriod(w)
   else if (trade) finishTradePeriod(w, trade, relief)
-  traceOrigins(w)
+  traceOrigins(w, reviewMonths.origins)
   w.unposted = []
 }
 
