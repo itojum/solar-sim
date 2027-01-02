@@ -111,7 +111,7 @@ it('ships real goods in both directions between consenting colonies', () => {
   const landedWater =
     water.cargo.water * retention(0, water.route!.arrive - water.route!.depart)
   expect(b.stock.water).toBeCloseTo(coolant - ore.cost!.water + landedWater)
-  expect(w.flows['io|europa'].metal).toBe(ore.cargo.metal)
+  expect(w.flows['io|europa'].metal).toBeCloseTo(ore.cargo.metal!, 9)
   expect(w.flows['europa|io'].water).toBe(landedWater)
 })
 

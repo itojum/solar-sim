@@ -1,6 +1,6 @@
 import { Elements } from './Detail'
 import { useCountryComparison } from './CountryComparison'
-import { annualSeries, calendarYear } from '../worker/annual'
+import { annualSeries, calendarYear, fullYear } from '../worker/annual'
 import { techTotal } from './techLimits'
 import { creditAmount } from './credits'
 import { gdpSnapshot } from '../sim/accounts'
@@ -186,9 +186,9 @@ function Statistics({
         : {
             ...displayed,
             annualView: true,
-            series: annualSeries(displayed.series).filter(
-              (s) => calendarYear(s.day) < calendarYear(displayed.world.day),
-            ),
+            series: annualSeries(displayed.series)
+              .filter((s) => calendarYear(s.day) < calendarYear(displayed.world.day))
+              .map(fullYear),
           },
     [displayed, detail],
   )
@@ -808,7 +808,7 @@ function Statistics({
             {showChart && (
               <div className="periodControl">
                 <span
-                  title="当年を除く暦年別の推移です。金額や件数は年内の合計、人数・残高・価格は最終決算時点です。"
+                  title="当年を除く暦年別の推移です。金額や件数は年内の決算（30日ごと、12回か13回）の合計を1年分（365.2425日）に換算した値、人数・残高・価格は最終決算時点の値です。"
                   tabIndex={0}
                 >
                   暦年集計（前年まで）
