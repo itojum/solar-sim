@@ -100,13 +100,22 @@ it('charges only delivered water and scales distress to the uncovered fraction',
   b.meter!.used.fill(0)
   const full = structuredClone(b)
   full.balance.water = -demand
+  const limited = structuredClone(b)
+  const unavailable = structuredClone(full)
+  limited.localLimits!.water = unavailable.localLimits!.water = 0
+  economy(limited, w.day + 1)
+  economy(unavailable, w.day + 1)
   economy(b, w.day + 1)
   economy(full, w.day + 1)
   expect(b.meter!.used[0]).toBeCloseTo(0.9 * demand)
   expect(b.meter!.made[0]).toBeCloseTo(0.9 * demand)
   expect(full.meter!.used[0]).toBe(0)
   expect(full.meter!.made[0]).toBe(0)
-  expect(1000 - b.population).toBeCloseTo((1000 - full.population) / 10, 8)
+  // Collection covers the small shortfall without billing the household.
+  expect(b.population).toBe(1000)
+  expect(full.population).toBeLessThan(1000)
+  expect(full.population).toBeGreaterThan(unavailable.population)
+  expect(1000 - limited.population).toBeCloseTo((1000 - unavailable.population) / 10, 8)
 })
 
 it('meters only residential withdrawals plus operating inputs and separately plans metal orders', () => {
