@@ -475,7 +475,6 @@ export function research(w: World, f: Faction, homes: Base[]) {
   const t = f.project,
     n = nextNode(f, t)!
   if (!effective) return
-  let carried: number | undefined
   if (head && effective && k.rate)
     k.aid = findAid(
       w,
@@ -490,7 +489,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
   f.research += researchSpeed(k) / studyCost(k, n)
   k.partial[n.id] = f.research
   if (f.research >= 1) {
-    const extra = carried ?? (f.research - 1) * studyCost(k, n)
+    const extra = (f.research - 1) * studyCost(k, n)
     complete(w, f, t)
     f.project = selectProject(w, f, homes)
     const next = f.project && nextNode(f, f.project)

@@ -537,13 +537,11 @@ function clearMarket(
     }
     return true
   }
-  let position = 1
   for (const l of due) {
     if (l.item < 5) continue
     const from = w.bases[l.from],
       to = w.bases[l.to],
       item = l.item
-    position += 14
     if (
       open(from) &&
       open(to) &&
@@ -1452,8 +1450,6 @@ function shipOrder(
   const r = lead ? structuredClone(lead.route!) : cargoRoute(w, from, to)
   if (!r) return false
   const days = r.arrive - w.day
-  // A rejected second stop can still reuse the ledger for pricing or
-  // financing. Read all four dispatch fields before evaluating that stop.
   const want = lot(w, order, days, pending, budget)
   let quantity = lead ? Math.min(want, maxQuantity(f, item, hulls[0])) : want
   const filled = loadRatio(productSize(item, want), hulls[0])
@@ -1462,14 +1458,10 @@ function shipOrder(
     if (joined) return joined
   }
   const terms = lead ? order.convoy?.renewal : agreement(w, from, to, item)
-  if (undefined !== undefined) {
-    return false
-  } else {
-    if (!(want > 0)) return false
-    if (lead && order.convoy?.dock && filled > 0.1) return false
-    if (!lead && !sailing && filled < 1 && patience(days) && !urgent(to, item, pending))
-      return { filled, days }
-  }
+  if (!(want > 0)) return false
+  if (lead && order.convoy?.dock && filled > 0.1) return false
+  if (!lead && !sailing && filled < 1 && patience(days) && !urgent(to, item, pending))
+    return { filled, days }
   let plan = roundTrip(w, from, to, r, productSize(item, quantity))
   if (lead) {
     const fuel = lead.cargo.fuel || maxQuantity(f, 4, hulls[0])
