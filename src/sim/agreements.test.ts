@@ -205,14 +205,14 @@ it('preserves renewal order after a reload and the first supplier manifest', () 
   const loaded = JSON.parse(JSON.stringify(w)) as typeof w
   for (const world of [w, loaded]) {
     const a = world.agreements![key]
-    fillLocalOrder(world, a, 1, 10)
+    fillLocalOrder(world, a, 50, 10)
     world.day = a.expires
     dueAgreements(world)
     expect(Object.keys(JSON.parse(JSON.stringify(a))).slice(-2)).toEqual([
       'fulfilledAtRenewal',
       'reprice',
     ])
-    fillLocalOrder(world, a, 1, 10, [{ owner: 'c0', units: 1, cost: 3 }])
+    fillLocalOrder(world, a, 50, 10, [{ owner: 'c0', units: 50, cost: 3 }])
     world.day = a.expires
     dueAgreements(world)
     expect(Object.keys(JSON.parse(JSON.stringify(a))).slice(-2)).toEqual([
@@ -279,4 +279,25 @@ it('reconciles open, expired and missed commodity agreements in batches in Wasm'
   for (const kind of [138, 139, 140]) expect(e.world!.counts[kind]).toBeGreaterThan(0)
   expect(expected.agreements![lineKey(a, b, 20)]).toBeUndefined()
   expect(expected.agreements![lineKey(a, b, 22)].state).toBe('終了')
+})
+
+it('leaves a small share of the monthly demand on the spot market, before and after a contract', () => {
+  const { w, a, b, i, terms } = pair()
+  const second = i + 1
+  b.plant!.used[second] = 1000 // a fifth of use, 200, counts as demand
+  b.plant!.made[second] = 1000
+  const open = (quantity: number) =>
+    placeOrder(w, a, b, second, quantity, 20, 'spot')
+  expect(open(9.9)).toBeUndefined()
+  expect(w.agreements![lineKey(a, b, second)]).toBeUndefined()
+  expect(open(10)).toBeDefined()
+  // A running contract keeps its terms until it expires.
+  b.plant!.used[i] = b.plant!.made[i] = 1e6
+  w.day = terms.next
+  dueAgreements(w)
+  expect(terms.state).toBe('有効')
+  w.day = terms.expires
+  dueAgreements(w)
+  expect(terms.state).toBe('終了')
+  expect(terms.reason).toContain('都度取引')
 })

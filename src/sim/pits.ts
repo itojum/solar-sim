@@ -35,7 +35,6 @@ export function growPit(
   name: string,
   room: number,
   netback: number,
-  months = 1,
 ) {
   const p = b.plant,
     f = w.factions[b.ownerId],
@@ -92,7 +91,7 @@ export function growPit(
   if (!(payback * (margin + Math.min(0, trend) / lines) >= perLine * price))
     return
   const added = Math.min(
-    months * lines * (repeat ? 1 / 6 : pace),
+    lines * (repeat ? 1 / 6 : pace),
     (room - rated) / output,
     (share * p.stock[material]) / perLine,
   )

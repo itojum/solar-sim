@@ -20,7 +20,7 @@ import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewMonths, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
 import { buyForExport } from './warehouse'
-import { reviewExports } from './exports'
+import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
 import { creditMonth, type LoanBatch } from './credit'
@@ -286,7 +286,7 @@ function closeMonth(w: World, cycle: number) {
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle, loans)
-      reviewExports(w, orders)
+      surveyExports(w, orders)
       buyForExport(w)
     })
     updateBilateralTrade(w)

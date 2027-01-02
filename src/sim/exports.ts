@@ -7,13 +7,12 @@ import { shortlist, marketLimit } from './shortlist'
 import { lastComponent, surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
-import { clamp, resources, START_DAY } from './core'
+import { clamp, resources } from './core'
 import { facilityName, firstFactory, firstPlant } from './factories'
 import { installed } from './industry'
 import { diggingAt, raw } from './ore'
 import { depletion, open, type Port } from './portQuotes'
 import { normal, products, siteRestriction } from './products'
-import { reviewMonths } from './rotation'
 import { canExport } from './stability'
 import { separation } from './strategy'
 import { tariff } from './tariff'
@@ -125,23 +124,8 @@ function countAfloat(w: World) {
   return incoming
 }
 
-// Distant buyers are surveyed at every other closing. Between surveys the mines
-// work from the last result, but a closed port must lose its inquiries at once.
-export function reviewExports(w: World, book?: OrderBook) {
-  const months = reviewMonths.exports
-  if (Math.round((w.day - START_DAY) / 30) % months === 0)
-    return surveyExports(w, book, months)
-  for (const b of baseIndex(w).all) {
-    const p = b.plant
-    if (!p || open(b)) continue
-    if (p.prospects) p.prospects = undefined
-    p.inquiries?.fill(0)
-    p.netback?.fill(0)
-  }
-}
-
 // Run after the market has cleared. Next month's production reads the result.
-export function surveyExports(w: World, book = new OrderBook(), months = 1) {
+export function surveyExports(w: World, book = new OrderBook()) {
   const incoming = countAfloat(w)
   const rows: PortOrders[] = []
   for (const b of baseIndex(w).all) {
@@ -342,7 +326,7 @@ export function surveyExports(w: World, book = new OrderBook(), months = 1) {
       }
       // Basic facilities are enlarged as public works instead.
       if (room > 0 && i >= firstPlant)
-        growPit(w, from, i, name, room, value / room, months)
+        growPit(w, from, i, name, room, value / room)
     }
   }
   if (ledger && plans.length) {
@@ -368,6 +352,6 @@ export function surveyExports(w: World, book = new OrderBook(), months = 1) {
         growth.push({ from, item, name, room, price: result[offset + 13] })
     }
     for (const { from, item, name, room, price } of growth)
-      growPit(w, from, item, name, room, price, months)
+      growPit(w, from, item, name, room, price)
   }
 }
