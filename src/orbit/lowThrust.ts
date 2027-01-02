@@ -15,8 +15,6 @@ import { Memo } from './cache'
 export const solarExclusionAU = 0.3
 export type Knot = { t: number; p: Vec3; v: Vec3 }
 export type Cruise = {
-  // Routes saved by the discontinued Zig engine.
-  solver?: 'zig'
   level: number
   samples: Knot[]
   closest: number
@@ -286,17 +284,12 @@ export function verifyCruise(r: Route) {
   )
     return false
   const check = reference(r.from, r.to, r.depart, days, c.level)
-  // Older saves may hold flights solved by the discontinued Zig engine.
-  // Its trig and log are not bit-identical. Keep exact checks for the rest.
-  const matches = (a: number, b: number) =>
-    a === b ||
-    (c.solver === 'zig' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)))
   if (
     !check ||
-    !matches(check.dv, r.dv) ||
-    !matches(check.cruise!.fuel, c.fuel) ||
-    !matches(check.cruise!.closest, c.closest) ||
-    !matches(check.cruise!.peakPower, c.peakPower) ||
+    check.dv !== r.dv ||
+    check.cruise!.fuel !== c.fuel ||
+    check.cruise!.closest !== c.closest ||
+    check.cruise!.peakPower !== c.peakPower ||
     delta(r.r1, check.r1) > 1e-12 ||
     delta(r.v1, check.v1) > 1e-12
   )

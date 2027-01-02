@@ -197,8 +197,8 @@ function generation() {
 }
 let recent = generation()
 let previous = generation()
-// Repeated same-day quotes share the last result per origin, destination
-// and solver. A lower TS budget can only remove candidates. If it still
+// Repeated same-day quotes share the last result per origin and
+// destination. A lower budget can only remove candidates. If it still
 // covers the winning route, the winner (including the tie-break) is fixed.
 type Quote = { day: number; limit: number; best: Route | null }
 const plans = new Memo<Quote>(4096)
