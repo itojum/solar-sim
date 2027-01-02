@@ -8,10 +8,10 @@ it('rejects a one-period windfall, protects two payrolls and resets after a gap'
   b.plots = { 製鋼所: p }
   b.businesses = {
     製鋼所: {
-      reserves: 50,
+      reserves: 89,
       profit: 20,
       capacity: 100,
-      payroll: 11,
+      payroll: 30,
       revenue: 50,
       losses: 0,
       reason: '',
@@ -26,7 +26,7 @@ it('rejects a one-period windfall, protects two payrolls and resets after a gap'
     trackEntry(p, i * 30)
     expect(entryYield(b, '製鋼所', i * 30)).toBe(0)
   }
-  b.businesses.製鋼所.reserves = 53
+  b.businesses.製鋼所.reserves = 91
   expect(entryYield(b, '製鋼所', 1080)).toBeGreaterThan(0)
   trackEntry(p, 1140)
   expect(entryYield(b, '製鋼所', 1140)).toBe(0)
