@@ -61,3 +61,8 @@ it('leaves exceptional orders and thin markets untouched', () => {
   buyers.sites[0].received = 0
   expect(clear(1, ordinary, free, fail, fail)).toBe(false)
 })
+
+it('preserves full price comparisons when each seller represents a different nation', () => {
+  const clear = nationalMarket([ports('a', 8, -10), ...Array.from({ length: 8 }, (_, i) => ports(String(i), 1, 2))])!
+  expect(clear(1, ordinary, free, open, () => true)).toBe(false)
+})

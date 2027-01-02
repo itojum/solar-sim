@@ -52,7 +52,7 @@ it.each([false, true])('prices port deliveries before direct flights (national m
 
   const expected = run(structuredClone(w))
   if (national) {
-    expect(expected.flights.length).toBeGreaterThan(3)
+    expect(expected.flights.length).toBe(48)
     expect(new Set(expected.flights.map(([id, item]) => id + item)).size).toBe(expected.flights.length)
     expect(Object.values(expected.ground!.flows).some(f => f.exports[15] > 0)).toBe(true)
   } else expect(expected.flights.length).toBe(48)
@@ -65,6 +65,6 @@ it.each([false, true])('prices port deliveries before direct flights (national m
   const sizes = calls.mock.calls
     .filter(([id]) => id === 238)
     .map(([, words]) => (words - 1) / 11)
-  expect(sizes).toEqual(national ? Array(48).fill(1) : [24 * 24, 24 * 24])
+  expect(sizes).toEqual(national ? [] : [24 * 24, 24 * 24])
   expect(engine.world!.counts[22]).toBe(0)
 })

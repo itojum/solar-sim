@@ -58,6 +58,16 @@ export function nationalMarket(book: Region[]) {
     }
     // Avoid the national auction when there is little to consolidate.
     if (buys * sells < 64) return false
+    // A two-cursor sweep needs at most B + S - 1 inspections per
+    // national pair. Require at least a third fewer than the full grid
+    // before giving up the ordinary auction's wider choice of suppliers.
+    let buyers = 0, sellers = 0
+    for (const n of nations) {
+      if (n.bids.length) buyers++
+      if (n.asks.length) sellers++
+    }
+    const visits = buys * sellers + sells * buyers - buyers * sellers
+    if (3 * visits > 2 * buys * sells) return false
     open()
     for (const n of nations) {
       n.bids.sort((a, b) => b.bid - a.bid)

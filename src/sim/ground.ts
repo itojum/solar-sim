@@ -487,7 +487,7 @@ function quote(
   i: number,
   reuse: Quote | undefined,
   terms?: Agreement,
-  ordinaryOnly = false,
+  mode?: 'ordinary' | 'national',
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -498,7 +498,7 @@ function quote(
     (!supply.nextLot && (from === to || from.id === order.resale?.outlet))
   )
     return
-  const manual = !ordinaryOnly && manualReceipt(order.depot, i)
+  const manual = !mode && manualReceipt(order.depot, i)
   if (!(order.depot.received > 0 || (manual && order.depot.manualRoom > 0))) return
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
@@ -523,7 +523,7 @@ function quote(
     return
   const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
-  if (wasm?.world) {
+  if (wasm?.world && mode !== 'national') {
     // A second attempt at ordinary handling depends on the first sale.
     const values = retryQuote(supply, order, freight, grade, yieldRatio, duty, terms, days)
     if (!values[0]) return
@@ -1323,7 +1323,7 @@ export function groundMarket(
     // delivery date. Keep the remaining order, escrow and contract cap.
     const left = (terms?.quantity ?? Infinity) - (before - order.columns.left[order.id])
     if (!(left > 0)) return sold
-    const regular = quote(retries, w, supply, order, i, regularQuote, terms, true)
+    const regular = quote(retries, w, supply, order, i, regularQuote, terms, 'ordinary')
     if (!regular) return sold
     regularQuote = regular
     return settle(i, regular, supply, order, terms, false, left) || sold
@@ -1336,6 +1336,7 @@ export function groundMarket(
     terms: Agreement | undefined,
     manual: boolean,
     contractLimit = terms?.quantity ?? Infinity,
+    mode?: 'national',
   ) {
     const mass = products[i].mass
     const { columns: buy, id: buyerId } = order
@@ -1347,7 +1348,9 @@ export function groundMarket(
       from = seller.b,
       to = buyer.b
     if (terms && !supply.checked) checkSupply(w, supply, i, 'opening')
-    if (sales) {
+    // The next national lot depends on this invoice. Use the shared
+    // scalar path instead of a separate Wasm batch per physical port.
+    if (sales && mode !== 'national') {
       const { result, offer, transfer, funding } = sales.quote(
         i, q, supply, order, manual, !!terms, contractLimit, settlement,
       )
@@ -1747,7 +1750,7 @@ export function groundMarket(
       (from, to) => tariff(w, from, to, i),
       () => { for (const region of book) openRegion(region, i) },
       (seller, order, limit) => {
-        const q = quote(nextPrice, w, seller, order, i, nationalQuote)
+        const q = quote(nextPrice, w, seller, order, i, nationalQuote, undefined, 'national')
         if (!q) return false
         nationalQuote = q
         if (order.next++ === 0 && shipping) {
@@ -1757,11 +1760,7 @@ export function groundMarket(
         }
         if (!(order.columns.left[order.id] > 0) || !eligible(order, i, q)) return true
         if (seller.checked !== phase) checkSupply(w, seller, i, phase)
-        if (sales) {
-          bids[0] = q
-          sales.prepare(i, bids, 1, manualReceipt, settlement)
-        }
-        settle(i, q, seller, order, undefined, false, limit)
+        settle(i, q, seller, order, undefined, false, limit, 'national')
         return true
       },
     )) return
