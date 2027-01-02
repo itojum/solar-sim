@@ -208,3 +208,47 @@ test('ground contract counters follow the chosen index including skipped entries
     assert.equal(counts.groundRoutes, 2)
   }
 })
+
+test('site diagnostics separate shared work, count one site per closing and follow tier changes', () => {
+  let t = 0
+  const p = closingProfile(() => t)
+  const a = { id: 'a', population: 18000, economyTier: 'colony', kind: 'colony' }
+  const b = { id: 'b', population: 100000, economyTier: 'city', kind: 'city' }
+  const mine = { id: 'm', population: 0, unmanned: true }
+  const area = [a, b]
+  for (let i = 0; i < 2; i++) {
+    p.mark('production')
+    const record = (who, key, elapsed) => {
+      p.sites.begin(who, key)
+      t += elapsed
+      p.sites.end()
+    }
+    record(a, 'employment', 2)
+    record(b, 'finance', 1)
+    record([mine], 'production', 3)
+    record(area, 'firms', 5)
+    record(a, 'finance', 1)
+    t += 4
+    for (const k of ['services','households','institutions','commerce','exports','accounts','finance','people','policy','end']) p.mark(k)
+    a.population = 110000
+    a.economyTier = 'city'
+  }
+  const closings = p.result(2)
+  const { direct, shared, groups, measured, other } = closings.sites
+  assert.equal(direct[0].months, 2)
+  assert.equal(direct[0].total, 6)
+  assert.equal(shared[0].firms, 10)
+  assert.equal(groups.tier.mixed.total, 5)
+  assert.equal(groups.tier['shared-city'].total, 5)
+  assert.equal(groups.population.under20k.total, 3)
+  assert.equal(groups.kind.mine.production, 6)
+  assert.equal(measured, 24)
+  assert.equal(other, 8)
+  for (const g of Object.values(groups))
+    assert.equal(Object.values(g).reduce((s, d) => s + d.total, 0), measured)
+  const sample = { closings, wallUs: 40000 }
+  assert.match(closingReport(0, 1, [sample, sample]), /無人鉱山 .*15.00%/)
+  p.sites.begin(a, 'finance')
+  assert.throws(() => p.sites.begin(a, 'finance'), /重複/)
+  assert.throws(() => p.result(2), /不正/)
+})
