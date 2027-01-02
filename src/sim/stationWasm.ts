@@ -1,3 +1,4 @@
+import { transferCultures, syncCultures } from './cultureLedger'
 import { efficiencyGrade } from '../data/efficiency'
 import { resources as demand } from '../data/economy.json'
 import { boost } from '../orbit/drive'
@@ -145,6 +146,10 @@ export function stationFerries(
     // Finish reading the ledger before that machinery can reuse Wasm memory.
     const changed: Base[] = []
     for (const { b, home, leaving, joining } of rotations) {
+      transferCultures(b, home, leaving)
+      transferCultures(home, b, joining)
+      syncCultures(w, b)
+      syncCultures(w, home)
       directMigration(w, b, home, leaving)
       directMigration(w, home, b, joining)
       changed.push(b,home)

@@ -62,6 +62,9 @@ it('keeps direct and descendant populations distinct and defers empty comparison
   expect(nation.direct.get('european')).toBe(10)
   expect(nation.branches.find((b) => b.id === 'european')?.people).toBe(100)
   expect(cultureDistance(nation, profile([]))).toBeUndefined()
+  const legacy = profile([{ unrecorded: 5, british: 2 }])
+  expect(legacy.total).toBe(7)
+  expect(cultureDistance(nation, legacy)).toBeUndefined()
 })
 
 it('sums branch differences symmetrically and only caps the final distance', () => {

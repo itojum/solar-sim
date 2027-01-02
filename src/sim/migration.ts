@@ -1,3 +1,4 @@
+import { transferCultures, syncCultures } from './cultureLedger'
 import { resettle } from './scheduleWasm'
 import { residentBook } from './migrationWallets'
 import { engine } from '../wasm/engine'
@@ -176,7 +177,7 @@ export function crossBorder(
 export function move(w: World, a: Base, b: Base, n: number) {
   const group: Pick<
     Ship,
-    'kind' | 'passengers' | 'credentials' | 'originId' | 'travel'
+    'kind' | 'passengers' | 'credentials' | 'originId' | 'travel' | 'passengerCultures'
   > = { kind: 'cargo', passengers: n, originId: a.id, travel: 'migration' }
   boardSkills(a, group)
   if (a.households && b.households) {
@@ -197,6 +198,8 @@ export function move(w: World, a: Base, b: Base, n: number) {
   if (a.demography) a.demography.outgoing += n
   if (b.demography) b.demography.incoming += n
   landSkills(w, b, group)
+  syncCultures(w, a)
+  syncCultures(w, b)
 }
 // Freeze opportunities for one month. Process the strongest destinations
 // first so nobody travels twice. Reserve capacity immediately for each move.
@@ -345,8 +348,10 @@ function relocate(
   distress: number,
   changed: Set<Base>,
 ) {
-  if (engine?.world) directMigration(w, a, b, n)
-  else move(w, a, b, n)
+  if (engine?.world) {
+    transferCultures(a, b, n)
+    directMigration(w, a, b, n)
+  } else move(w, a, b, n)
   if (a.demography) a.demography.groundMove = { to: b.id, people: n, cause }
   changed.add(a)
   changed.add(b)

@@ -169,6 +169,7 @@ export function layOutInstitutions(x: Institutions): Institutions {
 
 type BaseTail = Pick<
   Full<Base>,
+  | 'cultures'
   | 'production'
   | 'blockade'
   | 'capacity'
@@ -317,6 +318,7 @@ export function layOutBase(x: Base): Base {
     identity: NaN,
   }
   const full = head as typeof head & BaseTail as Full<Base>
+  full.cultures = x.cultures
   full.production = NaN
   full.blockade = x.blockade
   full.capacity = NaN

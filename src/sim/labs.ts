@@ -1,3 +1,4 @@
+import { boardCultures, landCultures } from './cultureLedger'
 import * as branchFacts from './branchFacts'
 import { academyFields } from './shapes'
 import { workplaces } from './workplaces'
@@ -346,8 +347,9 @@ export function settleAcademy(b: Base, automationStudies = 1) {
 // Tourists take their qualifications on board too, but do not teach at a stop.
 export function boardSkills(
   b: Base,
-  s: Pick<Ship, 'kind' | 'passengers' | 'credentials' | 'pensionYears'>,
+  s: Pick<Ship, 'kind' | 'passengers' | 'credentials' | 'pensionYears' | 'passengerCultures'>,
 ) {
+  boardCultures(b, s)
   boardPension(b, s)
   if (!s.passengers || !b.academy) return
   const a = b.academy
@@ -383,10 +385,11 @@ export function landSkills(
   b: Base,
   s: Pick<
     Ship,
-    'originId' | 'travel' | 'credentials' | 'pensionYears' | 'passengers'
+    'originId' | 'travel' | 'credentials' | 'pensionYears' | 'passengers' | 'passengerCultures'
   >,
   founded = false,
 ) {
+  landCultures(b, s)
   landPension(b, s)
   const manifest = s.credentials
   if (!manifest) return

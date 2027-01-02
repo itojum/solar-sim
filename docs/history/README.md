@@ -8,6 +8,7 @@
 
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)
 - [地球25か国の初期加盟と条項の判定](earth-treaties.md)
+- [地球25か国の文化人口の保存と移動](earth-culture.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
 - [レコードの内部レイアウトを揃えて決算を軽減](record-layouts.md)
 - [観察レンズと詳細・統計の整理](observation-lenses.md)

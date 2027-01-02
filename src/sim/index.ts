@@ -1,3 +1,4 @@
+import { openCultures, syncCultures } from './cultureLedger'
 import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
@@ -108,6 +109,7 @@ function initialize(
   calibrateOpening(w, rehearsal, cold ? step : undefined)
   for (const b of Object.values(w.bases)) closeOccupations(b)
   closeIncomeAccounts(w)
+  if (w.scenario === 'countries') openCultures(w)
   return w
 }
 function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {
@@ -293,6 +295,7 @@ export function step(w: World) {
       const b = bases[i]
       utilities.prepare(bases, i, day, wars)
       if (utilities.apply(b, day) && slot) emergencies.push(b)
+      if (b.cultures) syncCultures(w, b)
       if (b.shipOrders?.length) (yards ??= []).push(b)
     }
     for (const b of emergencies) refresh(b, w.factions[b.ownerId])
@@ -305,6 +308,7 @@ export function step(w: World) {
       const b = bases[i]
       const attacked = targets ? targets.has(b.id) : target === b.id
       if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
+      if (b.cultures) syncCultures(w, b)
       if (b.shipOrders?.length) (yards ??= []).push(b)
     }
   }

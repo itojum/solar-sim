@@ -1,3 +1,4 @@
+import { syncCultures } from './cultureLedger'
 import { withdrawal } from './returnStudy'
 import { foodCover } from './spoilage'
 import { localTech } from './localTech'
@@ -281,6 +282,7 @@ export function abandon(w: World, b: Base, reason: string, evacuated = 0) {
     b.normalFood =
     b.normalEnergy =
       0
+  syncCultures(w, b)
   b.energyDelta = b.foodDelta = 0
   b.balance = empty()
   b.stock = empty()
