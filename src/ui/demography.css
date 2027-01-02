@@ -198,3 +198,44 @@
   color: #74dffb;
   font-variant-numeric: tabular-nums;
 }
+.cultureTree {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--an-stroke);
+}
+.cultureTree table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.cultureTree th,
+.cultureTree td {
+  text-align: right;
+  white-space: nowrap;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--an-stroke);
+}
+.cultureTree th:first-child {
+  text-align: left;
+}
+.cultureTree tbody th {
+  font-weight: 500;
+}
+.cultureTree th span {
+  color: var(--an-muted);
+}
+.cultureShare {
+  display: grid;
+  grid-template-columns: minmax(48px, 1fr) 68px;
+  align-items: center;
+  gap: 8px;
+}
+.cultureShare span,
+.cultureShare i {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: #223a50;
+}
+.cultureShare i {
+  background: #4fdbc6;
+}
