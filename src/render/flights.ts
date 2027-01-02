@@ -1,4 +1,3 @@
-import { loadRatio } from '../sim/freighter'
 import { parentOf } from '../data/moons'
 import {
   isLocal,
@@ -233,7 +232,6 @@ export function routes(
   visible: boolean,
   day = w.day,
   cache?: FlightProjectionCache,
-  trade = false,
 ) {
   const markers: {
     x: number
@@ -269,12 +267,8 @@ export function routes(
       heading = Math.atan2(last[1] - first[1], last[0] - first[0])
       ;[x, y] = pending ? parked(r.from, day, project, relative) : here
       c.globalAlpha = focus || hot ? 1 : tracked ? 0.28 : pending ? 0.35 : 0.9
-      const width =
-        trade && ship.freighter
-          ? 1 + Math.min(1, loadRatio(ship.freighter, ship.freighter)) * 3
-          : 2
       if (focus) stroke(c, points, 0, points.length - 1, '#030c1e', 6, view)
-      stroke(c, points, 0, index, color, focus ? 3.4 : width, view)
+      stroke(c, points, 0, index, color, focus ? 3.4 : 2, view)
       // Starting a dash pattern at a moving ship shifts every dash on every
       // frame. A dim continuous course remains stable through pan and zoom.
       const opacity = c.globalAlpha
@@ -285,7 +279,7 @@ export function routes(
         index,
         points.length - 1,
         color,
-        focus ? 1.8 : width * 0.575,
+        focus ? 1.8 : 1.15,
         view,
       )
       c.globalAlpha = opacity

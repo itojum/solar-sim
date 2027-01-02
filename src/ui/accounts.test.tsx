@@ -519,6 +519,26 @@ test('reports agreements by actual endpoint or contracting nation and allows the
   expect(regionalAgreements(world, 'base', c.id)).toHaveLength(0)
   expect(regionalAgreements(world, 'nation', b.ownerId)).toHaveLength(3)
   expect(regionalAgreements(world, 'body', a.bodyId)).toHaveLength(3)
+  const multiple = {
+    ...world,
+    deals: [],
+    agreements: {
+      ...world.agreements,
+      d: { ...agreement, to: c.id, buyer: c.ownerId },
+      domestic: { ...agreement, buyer: a.ownerId },
+    },
+  }
+  for (const [scope, id] of [
+    ['base', a.id],
+    ['nation', a.ownerId],
+  ] as const) {
+    const result = partners(multiple, scope, id)
+    expect(result.totals.map(([key]) => key)).toEqual([b.ownerId, c.ownerId])
+    expect(result.contracts.get(b.ownerId)).toEqual(
+      new Set(['有効', '保留', '終了']),
+    )
+    expect(result.recent).toEqual([])
+  }
   const render = (externalTradeSummary = false) =>
     renderToStaticMarkup(
       <Accounts

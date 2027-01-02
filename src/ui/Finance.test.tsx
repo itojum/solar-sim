@@ -69,9 +69,7 @@ it('draws annual government receipts and spending separately, including a safe f
     '社会保障',
   ])
     expect(html).toContain(label)
-  expect(html).toContain('budgetTrack')
-  expect(html).not.toContain('stroke-dasharray')
-  expect(html).not.toContain('>0.0%<')
+  expect(html).toContain('stroke-dasharray')
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
 })
 it('separates current government accounts from their time series in credits', () => {
@@ -146,7 +144,7 @@ it('shows product-level evidence, external customs coordination and final partne
     '37.5%',
     '平均内需の120%を生産可能',
     '原則1回で最大3ポイント',
-    '貿易のある国',
+    '相手国別の取引と協定',
   ])
     expect(html).toContain(label)
   // Nations without any trade stay off the list.

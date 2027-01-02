@@ -512,7 +512,7 @@ export function BasePopulation({ save, base }: Subject) {
         continue
       samples.push({ day: s.day, population })
     }
-    if (!save.annualView || !samples.length)
+    if (!save.annualView)
       samples.push({
         day: save.world.day,
         population: Math.round(base.population),

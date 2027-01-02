@@ -1,6 +1,4 @@
 import { Elements } from './Detail'
-import { Sections } from './Sections'
-import { countryLimit } from './countryLimit'
 import { useCountryComparison } from './CountryComparison'
 import { annualSeries, calendarYear } from '../worker/annual'
 import { techTotal } from './techLimits'
@@ -188,11 +186,12 @@ function Statistics({
         : {
             ...displayed,
             annualView: true,
-            series: annualSeries(displayed.series, displayed.world.day),
+            series: annualSeries(displayed.series, displayed.world.day).filter(
+              (s) => calendarYear(s.day) < calendarYear(displayed.world.day),
+            ),
           },
     [displayed, detail],
   )
-  const latest = save.series.at(-1)
   const w = save.world
   // A window longer than the record would draw the same chart as the whole.
   const recorded = w.day - (liveSave.series[0]?.day ?? w.day)
@@ -354,32 +353,12 @@ function Statistics({
               w={w}
               years={years}
               enabled={showChart}
+              end={period.series.at(-1)?.day}
               subject={global ? undefined : id}
               jump={jump}
             >
               {page === current.page && openPart === partOf(current) && (
                 <Brief signals={signals} />
-              )}
-              {showChart && (
-                <details className="annualNote">
-                  <summary>暦年集計</summary>
-                  暦年別 ・{' '}
-                  {latest?.annual &&
-                  calendarYear(latest.day) === calendarYear(w.day) ? (
-                    <>
-                      {calendarYear(w.day)}年は
-                      {date(latest.annual.first)}〜{date(latest.day)}
-                      の決算{latest.annual.count}期分
-                      {!latest.annual.complete && '（途中集計）'}
-                    </>
-                  ) : (
-                    '今年は決算前です。'
-                  )}{' '}
-                  金額や件数は年内の合計、人数・残高・価格は最終決算時点です。
-                  {period.series.some(
-                    (s) => s.annual?.legacy || s.annual?.legacyFlows,
-                  ) && '旧記録で年計を復元できない指標は表示を省きます。'}
-                </details>
               )}
               {(page === '研究・設備推移' ||
                 page === '人口動態' ||
@@ -676,19 +655,6 @@ function Statistics({
             )
           })}
         </nav>
-        {!detail && (
-          <Combo
-            aria-label="統計の項目"
-            value={page}
-            onChange={(e) => open(e.target.value)}
-          >
-            {groups.map(({ name, tabs }) => (
-              <option key={name} value={tabs[0].page}>
-                {pageName(name)}
-              </option>
-            ))}
-          </Combo>
-        )}
         {isSubject(section) && (
           <button
             className="an-action goToStatistics"
@@ -705,28 +671,26 @@ function Statistics({
         )}
       </div>
       <div className={detail ? 'analysisBody' : 'analysisBody graphBody'}>
-        {detail && (
-          <div className="an analysisNav">
-            <nav
-              aria-label={
-                (detail ? labels[section] + 'の詳細' : section) + 'の項目'
-              }
-            >
-              {groups.map(({ name, tabs }) => (
-                <button
-                  key={name}
-                  data-page={tabs[0].page}
-                  aria-pressed={name === topic?.name}
-                  onClick={() => {
-                    if (name !== topic?.name) open(tabs[0].page, tabs[0].part)
-                  }}
-                >
-                  {pageName(name)}
-                </button>
-              ))}
-            </nav>
-          </div>
-        )}
+        <div className="an analysisNav">
+          <nav
+            aria-label={
+              (detail ? labels[section] + 'の詳細' : section) + 'の項目'
+            }
+          >
+            {groups.map(({ name, tabs }) => (
+              <button
+                key={name}
+                data-page={tabs[0].page}
+                aria-pressed={name === topic?.name}
+                onClick={() => {
+                  if (name !== topic?.name) open(tabs[0].page, tabs[0].part)
+                }}
+              >
+                {pageName(name)}
+              </button>
+            ))}
+          </nav>
+        </div>
         <div className="analysisMain">
           <header className="an subjectBar">
             <div className="subjectName">
@@ -747,7 +711,6 @@ function Statistics({
               {national && (
                 <Combo
                   aria-label={detail ? '詳細を表示する国' : '統計を表示する国'}
-                  searchLimit={page === '人口' ? countryLimit(w) : undefined}
                   closedLabel="国を変更"
                   value={nation}
                   onChange={(e) => go({ nation: e.target.value })}
@@ -844,7 +807,12 @@ function Statistics({
             )}
             {showChart && (
               <div className="periodControl">
-                <span>グラフ期間</span>
+                <span
+                  title="当年を除く暦年別の推移です。金額や件数は年内の合計、人数・残高・価格は最終決算時点です。"
+                  tabIndex={0}
+                >
+                  暦年集計（前年まで）
+                </span>
                 <div className="an-switch" role="group" aria-label="グラフ期間">
                   {[10, 50, 0].map((y) => (
                     <button
@@ -867,6 +835,24 @@ function Statistics({
               </div>
             )}
           </header>
+          {topic && topic.tabs.length > 1 && (
+            <nav className="subTabs" aria-label={topic.name + 'の表示'}>
+              {topic.tabs.map((t) => {
+                const now = t.page === page && t.part === openPart
+                return (
+                  <button
+                    key={t.page + '/' + (t.part ?? '')}
+                    data-page={t.page}
+                    data-part={t.part}
+                    aria-pressed={now}
+                    onClick={() => now || open(t.page, t.part)}
+                  >
+                    {t.name}
+                  </button>
+                )
+              })}
+            </nav>
+          )}
           <p className="srOnly" role="status">
             {announce}
           </p>
@@ -875,22 +861,9 @@ function Statistics({
             className={
               detail ? 'analysisContent detailContent' : 'analysisContent'
             }
-            key={[section, detail ? topic?.name : page, id].join(':')}
+            key={[section, page, openPart, id].join(':')}
           >
-            <div className="an">
-              {detail && topic && topic.tabs.length > 1 ? (
-                <Sections
-                  key={topic.name + id}
-                  tabs={topic.tabs}
-                  page={page}
-                  part={openPart}
-                  open={open}
-                  render={renderPage}
-                />
-              ) : (
-                renderPage(page, openPart)
-              )}
-            </div>
+            <div className="an">{renderPage(page, openPart)}</div>
           </div>
         </div>
       </div>
@@ -907,7 +880,7 @@ function samples(save: Save, factions: Faction[]) {
     if (prev && s.day <= prev.day) rows.push({ ...s, day: prev.day + 0.00001 })
     else rows.push(s)
   }
-  if (!rows.length || (!save.annualView && rows.at(-1)!.day < world.day))
+  if (!save.annualView && (!rows.length || rows.at(-1)!.day < world.day))
     rows.push({
       day: world.day,
       gdp: gdpSnapshot(world),
@@ -941,7 +914,7 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
   const last = rows.length - 1,
     selected =
       cursor != null && cursor >= start && cursor <= last ? cursor : last
-  const hasSpan = save.world.day > rows[0].day
+  const hasSpan = rows.length > 1
   const { days, lines } = useMemo(
     () => ({
       days: rows.slice(start).map((s) => s.day),
@@ -1063,7 +1036,7 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
                     {f.id === nation ? <em>選択中</em> : '×'}
                     <b title={n?.toLocaleString('ja-JP')}>
                       {n == null
-                        ? rows[selected].day < f.founded
+                        ? rows[selected] && rows[selected].day < f.founded
                           ? '建国前'
                           : '記録なし'
                         : format(n)}

@@ -134,7 +134,7 @@ it('separates the controlled treasury and tariff views without repeating navigat
     Object.values(world.factions),
   )
   expect(duties).toContain(partners[0].name)
-  expect(duties).toContain('相手国の次のページ')
+  expect(duties).toContain(partners[4].name)
 })
 
 it('distinguishes the overlord from customs unions on the diplomatic page', () => {

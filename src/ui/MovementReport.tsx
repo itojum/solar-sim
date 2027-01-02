@@ -19,7 +19,7 @@ export function MovementReport({
   id: string
   years: number
 }) {
-  const today = calendarYear(w.day)
+  const lastYear = calendarYear(w.day) - 1
   const [start, setStart] = useState(0),
     [end, setEnd] = useState(0),
     [mode, setMode] = useState(''),
@@ -27,12 +27,12 @@ export function MovementReport({
   const first =
     start ||
     (years
-      ? Math.max(calendarYear(START_DAY), today - years + 1)
+      ? Math.max(calendarYear(START_DAY), lastYear - years + 1)
       : calendarYear(START_DAY))
-  const last = Math.max(first, end || today)
+  const last = Math.max(first, end || lastYear)
   const choices = Array.from(
-    { length: today - calendarYear(START_DAY) + 1 },
-    (_, i) => today - i,
+    { length: lastYear - calendarYear(START_DAY) + 1 },
+    (_, i) => lastYear - i,
   )
   const { ground, space, ships, routes } = useMemo(
     () => movementReport(w, scope, id, first, last),
@@ -48,6 +48,8 @@ export function MovementReport({
     '移住経路',
     [first, last, mode, host].join('|'),
   )
+  if (!choices.length)
+    return <p className="an-note">移住統計は翌年から表示します。</p>
   const h = w.movementHistory
   const nation = (key: string) => w.factions[key]?.name ?? (key || '不明')
   const legacy = !h || h.since > START_DAY
@@ -73,7 +75,7 @@ export function MovementReport({
           value={end}
           onChange={(e) => setEnd(Number(e.target.value))}
         >
-          <option value={0}>現在まで</option>
+          <option value={0}>前年まで</option>
           {choices.map((y) => (
             <option key={y} value={y} disabled={y < first}>
               {y}年まで
@@ -81,7 +83,7 @@ export function MovementReport({
           ))}
         </Combo>
         <span>
-          {first}年〜{last === today ? date(w.day) : last + '年末'} ・ 延べ人数
+          {first}年〜{last}年末 ・ 延べ人数
         </span>
       </div>
       {legacy && (

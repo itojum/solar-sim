@@ -70,6 +70,7 @@ it('reports a rolling twelve closes, retains sales after withdrawal and avoids n
   expect(companyRows(w)[0].values.sales).toBe(360)
   const html = renderToStaticMarkup(<CompanyRanking w={w} />)
   expect(html).toContain(f.identity!.name)
+  expect(html).toMatch(/<thead>.*売上高.*営業損益.*推定純損益.*<\/thead>/)
   expect(html).not.toMatch(/NaN|undefined|Infinity/)
 })
 

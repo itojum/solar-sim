@@ -163,9 +163,7 @@ function Trend({
             ? '前年と比較できる決算が2回分そろうと推移を表示します。'
             : trade
               ? '貿易の記録が2回分そろうと推移を表示します。'
-              : points.length
-                ? '次の集計以降、名目・実質GDPの推移を表示します。'
-                : '30日間の生産と取引を集計した後にGDPを表示します。'
+              : '前年までの記録が2年分そろうと名目・実質GDPの推移を表示します。'
       }
     />
   )
@@ -1442,16 +1440,14 @@ function Transactions({
   id: string
 }) {
   const money = cash(w.usdPerCr)
-  const { totals, recent } = partners(w, scope, id)
+  const { totals, recent, contracts } = partners(w, scope, id)
   const name = (key: string) => w.factions[key]?.name ?? key
   const nations = usePages(
     [...totals].sort((a, b) => name(a[0]).localeCompare(name(b[0]), 'ja')),
     '取引相手国',
-    '',
-    countryLimit(w),
   )
   const list = usePages(recent, '取引')
-  if (!recent.length)
+  if (!totals.length)
     return (
       <Part name={scope === 'nation' ? '取引' : ['相手国', '取引']}>
         <p className="an-note">直近の国際取引に該当する記録はありません。</p>
@@ -1467,6 +1463,7 @@ function Transactions({
               <thead>
                 <tr>
                   <th>取引相手国</th>
+                  <th>供給契約</th>
                   <th>販売額</th>
                   <th>購入額</th>
                   <th>差額</th>
@@ -1483,6 +1480,9 @@ function Transactions({
                         {name(key)}
                       </button>
                     </td>
+                    <td>
+                      {Array.from(contracts.get(key) ?? []).join('・') || '―'}
+                    </td>
                     <td>{money(t.sales)}</td>
                     <td>{money(t.orders)}</td>
                     <td>{money(t.sales - t.orders)}</td>
@@ -1494,8 +1494,11 @@ function Transactions({
         </Part>
       )}
       <Part name="取引">
+        {!recent.length && (
+          <p className="an-note">直近の国際取引に該当する記録はありません。</p>
+        )}
         {list.pager}
-        <div className="an-scroll acctItems">
+        <div className="an-scroll acctItems" hidden={!recent.length}>
           <table>
             <thead>
               <tr>
@@ -1939,22 +1942,6 @@ export function Accounts({
                       ? a.real / residents(active)!
                       : undefined,
                   ) + ' Cr',
-                ],
-                [
-                  'サービス業の名目GDP比',
-                  percent(
-                    a && a.gdp > 0 && a.services != null
-                      ? a.services / a.gdp
-                      : undefined,
-                  ),
-                ],
-                [
-                  'うち情報通信・金融・教育研究の名目GDP比',
-                  percent(
-                    a && a.gdp > 0 && a.knowledge != null
-                      ? a.knowledge / a.gdp
-                      : undefined,
-                  ),
                 ],
                 ['対外依存度', percent(tradeRatio(a))],
                 [

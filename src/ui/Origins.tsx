@@ -1,4 +1,3 @@
-import { countryLimit } from './countryLimit'
 import { useMemo, useState } from 'react'
 import type { Base, World } from '../sim/types'
 import { consumedFrom } from '../sim/origins'
@@ -83,26 +82,11 @@ export function Origins({
     ...r,
     rank: i + 1,
   }))
-  const limit = countryLimit(world)
-  const { rows: shown, pager } = usePages(
-    ranked,
-    '生産国',
-    item,
-    Math.max(1, limit - (nation ? 1 : 0)),
-  )
   const own = nation ? world.factions[nation] : undefined
-  const listed =
-    own && shown.length < limit && !shown.some((r) => r.f.id === own.id)
-      ? [
-          ...shown,
-          ranked.find((r) => r.f.id === own.id) ?? {
-            f: own,
-            qty: 0,
-            share: 0,
-            via: [],
-          },
-        ]
-      : shown
+  if (own && !ranked.some((r) => r.f.id === own.id))
+    ranked.push({ f: own, qty: 0, share: 0, via: [] })
+  const { rows: listed, pager } = usePages(ranked, '生産国', item)
+  const ownRank = ranked.find((r) => r.f.id === nation)?.rank
   let pos = 0
   const slice = (color: string, share: number) => {
     const start = pos
@@ -163,6 +147,9 @@ export function Origins({
           </div>
           <div className="producerRows originRows">
             {pager}
+            {ownRank && !listed.some((r) => r.f.id === nation) && (
+              <small>自国の順位 {ownRank}位</small>
+            )}
             {rest > 1e-10 && <small>ページ外の国 {pct(rest)}</small>}
             <table>
               <thead>
@@ -195,6 +182,8 @@ export function Origins({
                     </tr>
                   )
                 })}
+              </tbody>
+              <tfoot>
                 {unknown > 0 && (
                   <tr>
                     <td>―</td>
@@ -204,7 +193,7 @@ export function Origins({
                     <td>―</td>
                   </tr>
                 )}
-              </tbody>
+              </tfoot>
             </table>
           </div>
           {ranked.some((r) => routes(r).length > 0) && (

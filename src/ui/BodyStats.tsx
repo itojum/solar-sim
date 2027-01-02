@@ -59,7 +59,7 @@ function Population({ save, body }: { save: Save; body: string }) {
   }, [rows])
   const [ids, setIds] = useState([body])
   const [index, select] = useState<number>()
-  const value = rows[index ?? rows.length - 1] ?? rows.at(-1)!
+  const value = rows[index ?? rows.length - 1] ?? rows.at(-1)
   const { days, lines } = useMemo(
     () => ({
       days: rows.map((r) => r.day),
@@ -134,7 +134,11 @@ function Population({ save, body }: { save: Save; body: string }) {
           format={headcount}
           integer
           onHover={select}
-          waiting="現在の居住人口を表示しています。次の人口記録から推移を確認できます。"
+          waiting={
+            save.annualView
+              ? '前年までの記録が2点そろうと推移を表示します。'
+              : '現在の居住人口を表示しています。次の人口記録から推移を確認できます。'
+          }
           legend={
             <div className="bs-series" aria-label="比較中の天体">
               {ids.map((id, i) => (
@@ -150,7 +154,11 @@ function Population({ save, body }: { save: Save; body: string }) {
                 >
                   <i style={{ backgroundColor: ink(i) }} />
                   {names[id]}
-                  <b>{exact(value.population[id] ?? 0)}人</b>
+                  <b>
+                    {value
+                      ? exact(value.population[id] ?? 0) + '人'
+                      : '記録なし'}
+                  </b>
                   {ids.length > 1 && <X size={15} />}
                 </button>
               ))}
@@ -161,6 +169,7 @@ function Population({ save, body }: { save: Save; body: string }) {
       <small>
         軌道上の拠点を含む居住者を集計。訪問者と船内の乗客は含みません。
         {historyGap &&
+          rows.length > 0 &&
           '旧セーブの天体別記録は' + date(rows[0].day) + 'からです。'}
       </small>
     </section>
