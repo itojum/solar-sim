@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 
+- [旧セーブの互換コードの削除](save-compat-removal.md)
 - [一時データの再利用による計算削減](ported-savings.md)
 - [Zig・Wasm版の削除](wasm-removal.md)
 - [200年時点の負荷削減と見送った間引き](late-game-cadence.md)

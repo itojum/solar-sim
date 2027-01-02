@@ -26,7 +26,6 @@ import { migrate } from './migration'
 import { serveStations } from './station'
 import { closeDemography } from './demography'
 import names from '../data/civilizations.json'
-import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
 import { observeEconomy, traceMovement } from './observation'
 import { reviewRecovery } from './industrialPolicy'
@@ -104,7 +103,6 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
   const w: World = {
     day: START_DAY,
     seed,
-    researchSteps: stepsPerTier,
     randomNations,
     rngState: seed >>> 0,
     factions: {},
@@ -119,11 +117,6 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
     commands: [],
     serial: 0,
     activePeople: [],
-    kits: true,
-    plants: true,
-    exportsPaid: true,
-    cargoBooks: true,
-    pantries: true,
     extraction: openDeposits(),
     // Reserve the ledgers that otherwise extend World during the first
     // closings. Undefined entries remain absent from JSON until first use.

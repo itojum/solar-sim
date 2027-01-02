@@ -117,10 +117,6 @@ it('scales a small colony by its own economy and population', () => {
   closeBudget(w)
   expect(s.budget!.tribute).toBeGreaterThan(0)
   expect(s.budget!.investmentIncome).toBeCloseTo(4)
-  const legacy = captureClosing(w)
-  delete legacy.transfersf1
-  const avg = averagedWorld(w, summarize([legacy, captureClosing(w)]))
-  expect(avg.factions.f1.budget!.investmentIncome).toBeCloseTo(2)
 })
 it('keeps projects funded when creditors can roll the maturing debt', () => {
   const { w, p } = fixture()

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { depreciate } from './capital'
+import { bookPit, depreciate } from './capital'
 import { creditMonth, openBank } from './credit'
 import { START_DAY } from './core'
 import { surveyExports } from './exports'
@@ -86,7 +86,7 @@ it('opens a pit for orders from abroad and pays for all of it', () => {
   expect((before - bank.cash - funds()) / x.pit!.value).toBeCloseTo(1, 4)
   expect(bank.book.some((l) => l.pit && l.name === mine)).toBe(true)
   // At most a 24th in a month, recorded exactly once in the common equipment pool.
-  expect(plantLines(town, x)).toBeLessThanOrEqual(1 + 1 / 24 + 1e-9)
+  expect(plantLines(x)).toBeLessThanOrEqual(1 + 1 / 24 + 1e-9)
   expect(x.expansion).toBeCloseTo(x.pit!.units / installed(town))
   expect(f.id).toBe(town.ownerId)
 })
@@ -115,12 +115,12 @@ it('opens no pit where the city digs cheaply or the mine is not busy', () => {
 it('works a pit with the same staffing as other lines and wears it out', () => {
   const { town, x } = pair(15)
   const base = laborEfficiency(town, mine)
-  x.pit = { units: 2 * town.industry!, value: 1000 }
+  bookPit(town, x, 2 * town.industry!, 1000)
   expect(laborEfficiency(town, mine) / base).toBeGreaterThan(2)
-  expect(plantLines(town, x)).toBeCloseTo(3, 9)
+  expect(plantLines(x)).toBeCloseTo(3, 9)
   depreciate(town)
   expect(x.pit!.value).toBeCloseTo(981.75, 6)
-  expect(plantLines(town, x)).toBeCloseTo(1 + 2 * 0.98175, 9)
+  expect(plantLines(x)).toBeCloseTo(1 + 2 * 0.98175, 9)
   x.state = '閉鎖'
   depreciate(town)
   expect(x.pit).toBeUndefined()
@@ -128,7 +128,7 @@ it('works a pit with the same staffing as other lines and wears it out', () => {
 
 it('loses the unpaid part of a pit when its loan fails', () => {
   const { w, town, x, bank } = pair(15)
-  x.pit = { units: 2, value: 1000 }
+  bookPit(town, x, 2, 1000)
   bank.loans = 400
   bank.book.push({
     name: mine,
@@ -169,10 +169,10 @@ it('scales a busy export pit against recent paid purchases, never a stale agreem
   surveyExports(w)
   surveyExports(expired)
   const other = expired.bases[town.id]
-  const size = plantLines(town, x)
+  const size = plantLines(x)
   expect(size).toBeGreaterThan(1 + 1 / 24)
   expect(size).toBeLessThanOrEqual(1 + 1 / 6 + 1e-9)
-  expect(plantLines(other, other.businesses![mine])).toBeCloseTo(1 + 1 / 24)
+  expect(plantLines(other.businesses![mine])).toBeCloseTo(1 + 1 / 24)
 })
 
 it('reduces nominal inquiry capacity with ore quality without discounting actual capacity twice', () => {
@@ -208,24 +208,4 @@ it('does not spend customer deposits on export equipment', () => {
   expect(x.pit!.value).toBeGreaterThan(0)
   expect(x.reserves).toBe(1e8)
   expect(town.plant.stock[material]).toBeLessThan(1e12)
-})
-
-it('converts an old pit only once across JSON saves, without charging for it again', () => {
-  const { town, x } = pair(15)
-  x.pit = { units: 2 * installed(town), value: 1000 }
-  delete town.capital
-  const old = JSON.parse(JSON.stringify(town)) as Port
-  expect(plantLines(old, old.businesses![mine])).toBeCloseTo(3)
-  depreciate(old)
-  expect(old.capital!.pending).toBe(0)
-  const resumed = JSON.parse(JSON.stringify(old)) as Port
-  depreciate(old)
-  depreciate(resumed)
-  const shop = resumed.businesses![mine]
-  expect(plantLines(resumed, shop)).toBeCloseTo(
-    plantLines(old, old.businesses![mine]),
-  )
-  expect(plantLines(resumed, shop)).toBeLessThan(3)
-  expect(shop.pit!.value).toBeCloseTo(500 * (plantLines(resumed, shop) - 1))
-  expect(resumed.capital!.pending).toBe(0)
 })

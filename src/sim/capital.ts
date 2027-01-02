@@ -1,6 +1,6 @@
 import * as branchFacts from './branchFacts'
 import { workplaces } from './workplaces'
-import { pitShare, plantLines } from './pitLines'
+import { plantLines } from './pitLines'
 import { netYield } from './housing'
 import { wearRobots } from './robots'
 import { extension } from './basicCatalog'
@@ -51,7 +51,6 @@ export function install(
   increment: number,
   service = false,
 ) {
-  poolLegacyPit(b, x)
   const a = ledger(b)
   addEquipment(x, amount, increment, service)
   a.stock += amount
@@ -75,13 +74,6 @@ function addEquipment(
   c.digital += amount * (service ? 0.4 : 0.1)
   c.transport += amount * (service ? 0.1 : 0.15)
   x.expansion = (x.expansion ?? 0) + lines
-}
-
-// This is a transfer of opening balances, never a second investment.
-function poolLegacyPit(b: Base, x: Business) {
-  if (!x.pit || x.pit.pooled) return
-  addEquipment(x, x.pit.value, pitShare(b, x))
-  x.pit.pooled = true
 }
 
 // Opening structures and machines are valued once at 18 periods of activity.
@@ -120,7 +112,7 @@ export function replacement(b: Base, x: Business, amount: number) {
     // A replacement budget covers the entire installed plant. Adding a fixed
     // fraction of the original works on every order rewards oversized sites.
     Math.min(extension, net / Math.max(1, x.originalBase ?? 0)) /
-      plantLines(b, x),
+      plantLines(x),
   )
   a.pending = pending
 }
@@ -132,7 +124,7 @@ export function bookPit(b: Base, x: Business, units: number, value: number) {
     b.industry ?? (b.unmanned ? 100 : b.population / 1000),
   )
   install(b, x, value, units / scale)
-  const pit = (x.pit ??= { units: 0, value: 0, pooled: true })
+  const pit = (x.pit ??= { units: 0, value: 0 })
   pit.units += units
   pit.value += value
 }
@@ -151,7 +143,6 @@ export function depreciate(b: Base) {
   a.depreciation = loss
   a.legacyStock = a.legacyWear = 0
   for (const { name: key, shop: x } of workplaces(b.businesses)) {
-    poolLegacyPit(b, x)
     const c = x.capital
     if (x.state !== '閉鎖') seedBook(x)
     const aged = wearRobots(x, wear, shock)

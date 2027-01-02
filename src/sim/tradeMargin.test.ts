@@ -1,10 +1,9 @@
-import { baseRent } from './housing'
 import { expect, it } from 'vitest'
 import { bookSale, closeAccounts } from './accounts'
 import { settleContract } from './commerce'
 import { chainOf, realPrices, tradeIndex } from './chain'
 import { relationKey } from './core'
-import { createWorld, step } from './index'
+import { createWorld } from './index'
 import { bookMargins, tradeMargins } from './tradeMargin'
 import { consumerIndex } from './cpi'
 import type { Ship } from './types'
@@ -72,7 +71,7 @@ it('moves the haulage fee from the seller to the carrier without adding to the w
   )
 })
 
-it('books lost cargo as a loss, including contracts from older saves', () => {
+it('books lost cargo as a loss', () => {
   const { w, a, b, before, gdp } = pair()
   const contract = {
     item: 21,
@@ -91,20 +90,6 @@ it('books lost cargo as a loss, including contracts from older saves', () => {
   closeAccounts(w)
   expect(gdp(a.ownerId) - before[0]).toBeCloseTo(-60 * annual, 3)
   expect(gdp(b.ownerId)).toBeCloseTo(before[1], 3)
-})
-
-it('extends the chain of an older save at the opening price level', () => {
-  const w = createWorld(77)
-  for (let i = 0; i < 400; i++) step(w)
-  const c = w.chain!
-  for (const list of [c.price, c.volume, c.value]) list.length = tradeIndex
-  expect(realPrices(w).trade).toBeCloseTo(1)
-  expect(realPrices(w).infrastructure).toBeCloseTo(0.004, 6)
-  expect(realPrices(w).housing).toBeCloseTo(baseRent, 8)
-  expect(chainOf(w).volume).toHaveLength(tradeIndex + 3)
-  for (let i = 0; i < 30; i++) step(w)
-  for (const f of Object.values(w.factions))
-    expect(Number.isFinite(f.accounts!.real)).toBe(true)
 })
 
 it('posts third-party haulage once and resets the aggregate columns on reclose', () => {

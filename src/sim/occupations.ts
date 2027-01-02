@@ -82,7 +82,8 @@ export function schoolYear(b: Base) {
   if (!lessons?.need) return
   const access = Math.min(1, lessons.served / lessons.need)
   // Replace only the entering cohort, not the qualifications of incumbents.
-  // The 15–19 census bin covers five years. Older saves have four young bins.
+  // The 15–19 census bin covers five years. Before the first
+  // mortality review only the four broad groups exist.
   const d = b.demography
   const entrants = ((d?.ages?.[3] ?? (d?.young ?? 0) / 4) * b.population) / 5
   const turnover = Math.min(1, entrants / Math.max(1, b.labor?.force ?? 0))

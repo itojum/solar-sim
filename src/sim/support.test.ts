@@ -3,7 +3,6 @@ import { createWorld, intervene, resources } from './index'
 import { YEAR, techs } from './core'
 import { economy, found, refresh } from './economy'
 import { habitatLimit } from './habitat'
-import { migrateSettlements } from './migrate'
 import { supportLimits } from './support'
 import { updateColony } from './stability'
 import { operateFacilities } from './facilities'
@@ -24,7 +23,7 @@ function colony() {
   for (const r of resources) b.stock[r] = b.reserves[r]
   return { w, b, f }
 }
-it('does not turn an oversized legacy population or factory into new farmland, water or power', () => {
+it('does not turn an oversized population or factory into new farmland, water or power', () => {
   const { w, b, f } = colony()
   const limits = supportLimits(b, f)
   const people = 3e12
@@ -32,7 +31,7 @@ it('does not turn an oversized legacy population or factory into new farmland, w
   b.capacity = people * 1.5
   b.industry = people / 100
   delete b.localLimits
-  migrateSettlements(w)
+  refresh(b, f)
   expect(b.population).toBe(people)
   expect(supportLimits(b, f)).toEqual(limits)
   for (const r of resources) b.stock[r] = b.reserves[r]

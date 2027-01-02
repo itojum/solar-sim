@@ -1,6 +1,3 @@
-import { upgradeResearchSave } from './researchSave'
-import { solarExclusionAU } from '../orbit'
-import { renewBookings } from './migrate'
 import { layOutWorld } from './shapes'
 import {
   createWorld,
@@ -17,7 +14,7 @@ import { warningTracker } from './longRunWarnings'
 import { worldCpi } from './cpi'
 import { livingStandard } from './living'
 import { recordClosing, recordSample } from '../worker/series'
-import type { Save } from '../worker/types'
+import { saveVersion, type Save } from '../worker/types'
 
 // 画面を使わずに長期の歴史を計算し、期間ごとの統計と異常を返す。
 // `npm run simulate`（scripts/simulate.mjs）から使う。
@@ -117,11 +114,7 @@ export function simulate(
 ) {
   const resumed = typeof start === 'number' ? undefined : start
   const w = resumed?.world ?? createWorld(start as number)
-  if (resumed) {
-    layOutWorld(w)
-    upgradeResearchSave(w, resumed.version)
-    renewBookings(w, resumed.solarExclusionAU)
-  }
+  if (resumed) layOutWorld(w)
   const seed = w.seed
   let series = resumed?.series ?? []
   const closings = resumed?.closings ?? []
@@ -229,10 +222,7 @@ export function simulate(
           (totals[name + '.' + type] ?? 0) + list[type]
     saved = store?.(
       {
-        version: 3,
-        solarExclusionAU,
-        preserveAccounts: true,
-        techFields: techs.length,
+        version: saveVersion,
         fraction: 0,
         world: w,
         series,

@@ -262,17 +262,3 @@ export function calibrateOpening(
   setConsumerBase(w)
   postCpi(w)
 }
-// A saved world may be centuries old or affected by player actions. Rebuild
-// the opening benchmark from its original seed, never from today's production.
-export function restoreCalibration(w: World, create: (seed: number) => World) {
-  const calibrated = w.usdPerCr && w.usdPerCr > 0 && Number.isFinite(w.usdPerCr)
-  if (calibrated && w.cpiBase && w.serviceBasePrices) return
-  const opening = create(w.seed)
-  w.serviceBasePrices ??= opening.serviceBasePrices
-  if (!w.cpiBase) setConsumerBase(w, opening.cpiBase)
-  if (calibrated) return
-  w.usdPerCr = opening.usdPerCr
-  if (w.accountsDay === undefined && w.day < START_DAY + 30)
-    openingAccounts(w, opening)
-  return opening
-}

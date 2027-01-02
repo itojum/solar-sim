@@ -180,7 +180,7 @@ export type Business = {
   robots?: { units: number; value: number; share: number }
   expansion?: number
   // Pits opened for export: standard lines as in Base.industry, and book value.
-  pit?: { units: number; value: number; pooled?: boolean }
+  pit?: { units: number; value: number }
   hours?: number
   disbursed?: number
   arrears?: number
@@ -276,8 +276,8 @@ export type Base = {
     searching?: number
     growers?: number
     contractedWorkers?: number
-    // Display only. Null if the averaging window includes a legacy closing.
-    periodFarmWorkers?: number | null
+    // Display only.
+    periodFarmWorkers?: number
     paidWorkers?: number
     force: number
     employed: number
@@ -458,7 +458,7 @@ export type Ship = {
   fundUnits?: (Record<string, number> | null)[]
   savings?: number[]
   fare?: number
-  // Who paid that fare. Absent on ships of older saves.
+  // Who paid that fare.
   fareShares?: import('./fareShares').Shares
   berths?: number
   travel?: 'migration' | 'tour' | 'return'
@@ -493,7 +493,7 @@ export type Person = {
   lifespan: number
 }
 export type War = {
-  prewarDamage?: number
+  prewarDamage: number
   attacker: Id
   defender: Id
   targetId: Id
@@ -566,7 +566,6 @@ export type World = {
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
   regionalPolicy?: import('./regionalPolicy').RegionalPolicy
-  researchSteps?: number
   priority?: Record<string, import('./companyContracts').Priority>
   orbitCompanies?: boolean
   companyPriority?: boolean
@@ -603,16 +602,6 @@ export type World = {
   deals?: Deal[]
   unposted?: Deal[]
   sectorRates?: number[]
-  // Set once older colonies have received building material for a kiln.
-  kits?: boolean
-  // Every product has a plant of its own.
-  plants?: boolean
-  // Merchants are paid for exports that no local maker booked.
-  exportsPaid?: boolean
-  // Makers keep goods at sea in their books. Older saves are converted once.
-  cargoBooks?: boolean
-  // Food keeps for a year and the surplus of older saves is sorted out.
-  pantries?: boolean
   // Output of each mined product since mining began, by body, in game units.
   extraction?: Record<string, number[]>
   // Initial body-wide estimate and cumulative output for each worked district.

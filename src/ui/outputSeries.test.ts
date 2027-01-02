@@ -24,7 +24,7 @@ it('attributes production to the owner at closing, even when a base changes hand
       output: [['b', 'f1', 'moon', [0, 0]]],
     },
   ]
-  const rows = annualSeries(samples, START_DAY + 390)
+  const rows = annualSeries(samples)
   expect(outputSeries(rows, 1, '世界全体', ['world'])).toEqual([[14, 0]])
   expect(outputSeries(rows, 1, '国別', ['f0', 'f1'])).toEqual([
     [7, null],
@@ -39,11 +39,11 @@ it('attributes production to the owner at closing, even when a base changes hand
     [2, 0],
   ])
   expect(outputSeries(rows, 0, '世界全体', ['world'])).toEqual([[3, 0]])
-  expect(annualSeries(rows, START_DAY + 390)).toEqual(rows)
+  expect(annualSeries(rows)).toEqual(rows)
   expect(samples[0].output![0][3]).toEqual([1, 7])
   delete samples[0].output
-  const legacy = annualSeries(samples, START_DAY + 390)
-  expect(outputSeries(legacy, 1, '世界全体', ['world'])).toEqual([[null, 0]])
+  const gap = annualSeries(samples)
+  expect(outputSeries(gap, 1, '世界全体', ['world'])).toEqual([[null, 0]])
 })
 
 it('persists the actual output of all products through save, reload and year compaction', () => {
@@ -87,8 +87,8 @@ it('carries year-to-date amounts across commands and a reload without moving pas
   ])
   expect(series[0].output!.find((r) => r[0] === b.id)![3][0]).toBe(5)
   delete series[0].output
-  const legacy = recordClosing(w, series, [])
-  expect(legacy.at(-1)!.output).toBeUndefined()
+  const gap = recordClosing(w, series, [])
+  expect(gap.at(-1)!.output).toBeUndefined()
   w.day = w.accountsDay = START_DAY + 390
-  expect(recordClosing(w, legacy, []).at(-1)!.output).toBeDefined()
+  expect(recordClosing(w, gap, []).at(-1)!.output).toBeDefined()
 })
