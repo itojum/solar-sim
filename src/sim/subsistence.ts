@@ -1,4 +1,5 @@
 import { resources } from '../data/economy.json'
+import { surfaceWater } from './weather'
 import { pantry } from './spoilage'
 import type { Base } from './types'
 
@@ -6,15 +7,20 @@ import type { Base } from './types'
 // residents at standard consumption. Commercial farms have first use of land.
 const yieldPerWorker = (1.5 * resources.food.demand) / 1000
 function spare(b: Base, commercial: number) {
-  if (
-    b.unmanned ||
-    b.kind !== 'city' ||
-    b.bodyId !== 'earth' ||
-    b.status === 'abandoned' ||
-    b.stock.water <= 0
-  )
-    return 0
-  return Math.max(0, (b.localLimits?.food ?? 0) - Math.max(0, commercial))
+  const land = Math.max(0, (b.localLimits?.food ?? 0) - Math.max(0, commercial))
+  return land * surfaceWater(b)
+}
+
+// Hand collection covers only immediate domestic use. Reserve the catchment
+// already used by the waterworks, including industrial demand in the balance.
+export function collectedWater(b: Base, shortage: number, need: number) {
+  if (!b.localLimits) return 0
+  const water = surfaceWater(b)
+  if (!water) return 0
+  const pumped = Math.max(0, b.balance.water + need + (b.industrialInputs?.water ?? 0))
+  const catchment = Math.max(0, b.localLimits.water - pumped)
+  const share = water * (0.25 + 0.25 * b.weather.precipitation)
+  return Math.min(shortage, need * share, catchment * share)
 }
 
 // Release plots before hiring. These workers can accept paid offers without
@@ -59,7 +65,7 @@ export function harvest(b: Base, need: number) {
   if (!n || !b.meter) return 0
   const units = Math.min(
     need,
-    n * yieldPerWorker,
+    n * yieldPerWorker * (b.stock.water > 0 ? 1 : 0.5 + 0.5 * b.weather.precipitation),
     spare(b, b.normalFood + b.foodDelta),
   )
   b.meter.homeFood = (b.meter.homeFood ?? 0) + units

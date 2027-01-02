@@ -8,7 +8,7 @@ import type { Contract } from './commerce'
 import type { Market, TradeQuote } from './market'
 import type { Route } from '../orbit'
 import data from '../data/economy.json'
-// Keep the existing boolean API (false = regions, true = random nations).
+// true = random nations on the ten-region map. Otherwise the 25 countries.
 export type OpeningMode = boolean | 'countries'
 export type Id = string
 export type Resource = keyof typeof data.resources
