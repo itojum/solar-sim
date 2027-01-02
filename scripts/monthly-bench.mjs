@@ -91,7 +91,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
     branchRows: 0,
     checks: 0,
   }
-  const enabled = mode === 'worker'
+  const enabled = mode === 'worker' && !sim.single
   const economy = []
   const session = enabled ? await connect(sim, bundle, counts, observe?.traffic) : undefined
   const controller = mode === 'wasm' ? null : session?.controller ?? new sim.Monthly()
@@ -166,7 +166,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
     }
     pause()
     if (session?.invalidPacket) throw session.invalidPacket
-    if (controller && (session?.stopped || !counts.ready || !counts.reused))
+    if (controller && !sim.single && (session?.stopped || !counts.ready || !counts.reused))
       throw Error(
         '月次Workerの結果を利用できませんでした ' + JSON.stringify(counts),
       )

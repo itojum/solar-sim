@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import { normal, processRecipe, products } from './products'
+import { reviewMethods } from './methods'
 import { learnCluster, replacementDesk, compileMethod } from './process'
 
 it('uses the installed machinery, preserving a strict input dependency order', () => {
@@ -80,6 +81,45 @@ it('learning by doing rewards local suppliers, then decays when production stops
   made[15] = 0
   train()
   expect(gear.cluster).toBeLessThan(network)
+})
+
+it('bounds the cluster, lets a stopped incumbent fade and a newcomer catch up', () => {
+  const w = createWorld(2026)
+  for (let day = 0; day < 30; day++) step(w)
+  const b = w.bases.b0
+  const name = '製鋼所'
+  const gear = b.equipment![name]
+  const made = b.plant!.made
+  const run = (from: number, closings: number, output: number) => {
+    gear.cluster = from
+    made[15] = output
+    made[7] = output
+    for (let k = 0; k < closings; k++)
+      learnCluster(b, name, 15, normal[15], products, 1500)
+    return gear.cluster
+  }
+  const busy = 2 * 1.25 * normal[15] * 1500
+  // Any initial state converges to the same bounded level, whoever owns it.
+  const mature = run(1, 1200, busy)
+  expect(mature).toBeLessThanOrEqual(1)
+  expect(mature).toBeGreaterThan(0.9)
+  expect(run(0, 1200, busy)).toBeCloseTo(mature, 6)
+  // A newcomer reaches nine tenths of the incumbent within 66 closings.
+  expect(run(0, 66, busy) / mature).toBeGreaterThan(0.9)
+  // Idling for the same time forfeits more than three fifths of the lead.
+  expect(run(mature, 66, 0) / mature).toBeLessThan(0.4)
+  // The incumbent's head start shrinks while both keep producing.
+  expect(run(0.8, 24, busy) - run(0.2, 24, busy)).toBeLessThan(0.3)
+})
+
+it('forgets the cluster of a closed plant', () => {
+  const w = createWorld(2026)
+  for (let day = 0; day < 30; day++) step(w)
+  const b = w.bases.b0
+  b.equipment!.製鋼所.cluster = 0.9
+  b.businesses!.製鋼所.state = '閉鎖'
+  reviewMethods(w, b, w.factions[b.ownerId])
+  expect(b.equipment!.製鋼所).toBeUndefined()
 })
 
 it('settles routine equipment renewal only for delivered goods, across all buyers', () => {

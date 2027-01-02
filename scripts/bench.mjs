@@ -24,6 +24,7 @@ import {
   statisticsReport,
   profileReport,
 } from './bench-stats.mjs'
+import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -182,6 +183,7 @@ async function measure(bundle) {
       closes: globalThis.__closes,
       residency: engine?.resident?.stats,
       peakRssKiB: process.resourceUsage().maxRSS,
+      single: sim.single,
       ...timing,
       offset,
       closings: phaseTimes,
@@ -501,6 +503,25 @@ async function reply(child) {
 
 async function bundleStep(dir, outDir, wasm = false, probe = false, plugins = []) {
   const { build } = await import('vite')
+  const entry = wasm ? 'src/wasm/bench.ts' : 'src/worker/monthlyBench.ts'
+  if (!wasm && !existsSync(join(dir, entry))) {
+    // Revisions before the monthly worker have no bench entry. Run their
+    // daily step as it was, on one thread.
+    const single = `
+export * from '/src/sim/index.ts'
+export const exportWorld = (world) => world
+export const single = true
+export class Monthly {
+  advance(_, run) { run() }
+  stop() {}
+}`
+    console.log('月次Workerのない版のため、1スレッドの日次進行で測る: ' + dir)
+    plugins = [...plugins, {
+      name: 'single',
+      resolveId: (id) => id.endsWith(entry) ? '\0single' : undefined,
+      load: (id) => id === '\0single' ? single : undefined,
+    }]
+  }
   await build({
     root: dir,
     plugins: probe ? [residentProbe()] : plugins,
@@ -508,7 +529,7 @@ async function bundleStep(dir, outDir, wasm = false, probe = false, plugins = []
     logLevel: 'error',
     publicDir: false,
     build: {
-      ssr: wasm ? 'src/wasm/bench.ts' : 'src/worker/monthlyBench.ts',
+      ssr: entry,
       sourcemap: 'hidden',
       outDir,
       rollupOptions: { output: { entryFileNames: 'sim.mjs' } },

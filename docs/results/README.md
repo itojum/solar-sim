@@ -2,6 +2,7 @@
 
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
+- [画面とWorkerの通信量・停止の応答時間（#452）](screen-traffic.md)
 - [月次Workerでの地域別集約（#452）](monthly-worker-regions.md)
 - [雇用集中と新設企業の比較](benchmark-employment.md)
 - [国別比較の表示数](country-comparisons.md)

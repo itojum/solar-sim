@@ -2,7 +2,11 @@
 
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
+- [成立しなかった取引と早めの発注（#507）](lost-trade.md)
+- [企業の余剰利益を賞与・追加配当で還元する案の比較（#508）](profit-sharing.md)
+- [輸出契約への貿易金融の要否（#509）](trade-finance.md)
 - [人口別の本社数上限の維持・緩和・撤廃（#421）](headquarters.md)
+- [月次決算の参照時点・順序とエンジンの分担（#452）](closing-order.md)
 - [月次処理の負荷と当月依存の調査（#452・第8段階）](monthly-soa.md)
 - [独立後の相互補給（#216・比較試作）](aid-study.md)
 - [移民と生活経験による自治志向の比較（#218）](autonomy-study.md)
@@ -16,6 +20,7 @@
 - [長期試験の人口集計（#327）](long-run-population.md)
 - [地域再編前の企業順位と長期成長](market-investigation.md)
 - [商社の赤字と輸入延滞の追跡（#197）](merchant-audit197.md)
+- [生産実績で育つ得意産業の比較（#510）](industry-advantage.md)
 - [採掘場への投資・参入と移住（#339 #340）](mine-study.md)
 - [宇宙鉱業の生産減を切り分ける](mining-diagnosis.md)
 - [現金の流れの監査](money-audit.md)
