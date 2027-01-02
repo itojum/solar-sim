@@ -5,7 +5,7 @@ import type { Save } from './types'
 it('joins only new events, replaces amended samples and resets thinned series', () => {
   const sample = (day: number) => ({ day, data: {} })
   const old: Save = {
-    version: 1,
+    version: 4,
     world: createWorld(2026),
     series: [sample(10), sample(20), sample(30)],
   }
@@ -26,7 +26,7 @@ it('joins only new events, replaces amended samples and resets thinned series', 
 })
 it('sends averages once per closing and restores the cached report for live changes', () => {
   const old: Save = {
-    version: 1,
+    version: 4,
     world: createWorld(2026),
     series: [],
     average: { count: 1, mean: { a: [20] } },

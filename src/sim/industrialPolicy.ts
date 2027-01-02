@@ -367,7 +367,7 @@ export function reviewFactories(
     const items = factoryItems(name)
     const sales = sellOutput(b, name, items, branches, true)
     const scale = sales.scale
-    const lines = plantLines(b, shop)
+    const lines = plantLines(shop)
     let fixed = 0,
       materials = 0,
       batch = 0,

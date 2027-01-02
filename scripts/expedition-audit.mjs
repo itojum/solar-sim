@@ -25,7 +25,7 @@ const { output } = await build({
         if (id.endsWith('/sim/index.ts'))
           return (
             code +
-            "\nexport {layOutWorld} from './shapes'\nexport {upgradeResearchSave} from './researchSave'"
+            "\nexport {layOutWorld} from './shapes'"
           )
         if (id.endsWith('/sim/logistics.ts')) {
           code = inject(
@@ -120,13 +120,12 @@ const { output } = await build({
   },
 })
 if (output.length !== 1) throw Error('unexpected chunks')
-const { step, layOutWorld, upgradeResearchSave } = await import(
+const { step, layOutWorld } = await import(
   'data:text/javascript;base64,' +
     Buffer.from(output[0].code).toString('base64')
 )
-const { world: w, version } = JSON.parse(gunzipSync(readFileSync(path)))
+const { world: w } = JSON.parse(gunzipSync(readFileSync(path)))
 layOutWorld(w)
-upgradeResearchSave(w, version)
 if (mode === 'parts')
   for (const b of Object.values(w.bases))
     if (b.bodyId === 'earth' && b.plant && b.status !== 'abandoned') {

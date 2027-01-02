@@ -6,7 +6,7 @@ import { launch, transfer, arrivals } from './logistics'
 import { checkVoyages } from './voyage'
 import { assignFreighter, roundTrip } from './haul'
 import { advanceYards, beginOverhaul, canBuild } from './shipyard'
-import { fillDepot, migrateDocks } from './depot'
+import { fillDepot } from './depot'
 import { load } from './shipCosts'
 
 const size = { mass: 20, volume: 20 }
@@ -97,7 +97,6 @@ it('consumes paid materials and a shared slip to upgrade an older engine without
   h.usage!.days = 480
   f.tech.propulsion = 3
   if (b.equipment?.造船所) b.equipment.造船所.levels.propulsion = 3
-  migrateDocks(w)
   expect(h.engine).toBe(1)
   expect(beginOverhaul(w, b, size, 12, 0.08)).toBe(true)
   expect(canBuild(b, 22)).toBe(false)

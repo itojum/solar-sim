@@ -119,7 +119,7 @@ export function rebuildSurplus(
 export function factoryUpkeep(b: Base, name: string) {
   const x = b.businesses?.[name]
   return (
-    0.15 * plantSize(name) * plantLines(b, x) * (0.3 + 0.7 * (x?.rate ?? 1))
+    0.15 * plantSize(name) * plantLines(x) * (0.3 + 0.7 * (x?.rate ?? 1))
   )
 }
 // The total adds factories first. Invoices apportion equipment first, so
@@ -141,7 +141,7 @@ export function maintenanceUnits(b: Base, weights?: number[]) {
   if (!b.unmanned) {
     units += homeUpkeep * (b.habitat?.level ?? 0) * upkeepFactor(v, v?.dome)
     // Idle rooms still require heat, pressure checks and coolant. Bound the
-    // ratio so legacy saves with very large nominal capacities remain usable.
+    // ratio so sites with very large nominal capacities remain usable.
     units +=
       Math.min(5, b.capacity / Math.max(1, b.population)) *
       upkeepFactor(v, v?.housing)
@@ -487,7 +487,7 @@ export function operateFacilities(
       }
     }
     const limit = habitatLimit(b, f)
-    // Legacy cities and newly conquered ports may exceed their engineering
+    // Cities and newly conquered ports may exceed their engineering
     // envelope. Mothball vacant rooms only. Occupants are never deleted here.
     if (b.capacity > limit) {
       const occupied = Math.ceil(b.population + (b.visitors ?? 0))

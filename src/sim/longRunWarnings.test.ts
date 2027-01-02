@@ -102,7 +102,7 @@ it('reports a warning at closing without increasing problems', () => {
   }
   const rows: Row[] = []
   expect(
-    simulate({ version: 3, world, series: [] }, 1 / YEAR, 1, (row) =>
+    simulate({ version: 4, world, series: [] }, 1 / YEAR, 1, (row) =>
       rows.push(row),
     ),
   ).toBe(0)

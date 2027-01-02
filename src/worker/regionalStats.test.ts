@@ -100,7 +100,7 @@ it('sends site ledgers only with the requested region and refreshes averages on 
   }
   const closings: Closing[] = []
   const series = recordClosing(world, [], closings)
-  const save: Save = { world, series, average: summarize(closings), version: 3 }
+  const save: Save = { world, series, average: summarize(closings), version: 4 }
   const hidden = analysisPacket(save).save
   expect(hidden.world.ground).toBeUndefined()
   expect(

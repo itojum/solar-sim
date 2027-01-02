@@ -337,7 +337,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       home = w.bases[s.passengerHomeId ?? s.originId!]
     if (!route) {
       if (s.evacuation) {
-        // This also releases old saves waiting for an unfundable return.
+        // This also releases ships waiting for an unfundable return.
         if ((w.day - START_DAY) % 30 === 0) divert(w, s)
         continue
       }
