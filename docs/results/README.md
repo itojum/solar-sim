@@ -3,6 +3,7 @@
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
 - [国と都市の増加による計算時間](earth-nation-cost.md)
+- [地球25か国で増えた処理の内訳](earth-breakdown.md)
 - [地球25か国と10地域の負荷比較](earth-comparison.md)
 - [地球25か国の初期経済](earth-opening.md)
 - [画面とWorkerの通信量・停止の応答時間（#452）](screen-traffic.md)
