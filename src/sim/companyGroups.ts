@@ -32,89 +32,67 @@ export function groupRoot(w: World, f: Company) {
   }
 }
 
-// Before a full takeover, see whether a dividend claim alone can pay for
-// the rescue. No assets or liabilities leave the operating company.
 export function reviewGroups(w: World, live: Company[], annual: boolean) {
-  let buyers: Map<string, Company[]> | undefined
   for (const f of live) {
     if (f.closed) continue
     const link = membership(f)
     const home = w.bases[f.home]
-    if (link) {
-      const parent = w.companies?.[link.parent]
-      if (
-        !parent ||
-        parent.closed ||
-        (link.equity && f.stake?.holder !== parent.id)
-      ) {
-        f.group = null
-        note(w, f, home, '提携終了によりグループから独立')
-        continue
-      }
-      if (
-        !annual ||
-        w.day - link.since < 5 * 360 ||
-        f.debt ||
-        f.reports?.flows.length !== 12 ||
-        !f.reports.flows.every((row) => row[2] > 0)
-      )
-        continue
-      const price = link.equity ? f.stake!.paid : 0
-      if (companyBudget(f) < price + f.capital * 0.25) continue
-      if (link.equity) {
-        if (!allowed(w, parent, home) || parent.invested < price) continue
-        f.cash -= price
-        parent.cash += price
-        parent.invested -= price
-        delete f.stake
-        note(w, parent, home, (f.identity?.name ?? f.id) + 'の持分を売却')
-      }
+    if (!link) continue
+    const parent = w.companies?.[link.parent]
+    if (
+      !parent ||
+      parent.closed ||
+      (link.equity && f.stake?.holder !== parent.id)
+    ) {
       f.group = null
-      note(w, f, home, (price ? '持分を買い戻し、' : '') + 'グループから独立')
+      note(w, f, home, '提携終了によりグループから独立')
       continue
     }
     if (
-      f.stake ||
-      f.overdue ||
-      f.defaulted ||
-      !f.branches.some((r) => r.losses >= 6)
+      !annual ||
+      w.day - link.since < 5 * 360 ||
+      f.debt ||
+      f.reports?.flows.length !== 12 ||
+      !f.reports.flows.every((row) => row[2] > 0)
     )
       continue
-    const flows = f.reports?.flows
-    const price = f.capital * 0.1
-    if (
-      !flows ||
-      flows.length !== 12 ||
-      !(price > 0) ||
-      flows.reduce((sum, row) => sum + row[2], 0) * 0.1 * 10 <= price
-    )
-      continue
-    if (!buyers) {
-      buyers = new Map()
-      for (const buyer of live) {
-        if (!(companyBudget(buyer) > 0)) continue
-        const list = buyers.get(buyer.country) ?? []
-        list.push(buyer)
-        buyers.set(buyer.country, list)
-      }
+    const price = link.equity ? f.stake!.paid : 0
+    if (companyBudget(f) < price + f.capital * 0.25) continue
+    if (link.equity) {
+      if (!allowed(w, parent, home) || parent.invested < price) continue
+      f.cash -= price
+      parent.cash += price
+      parent.invested -= price
+      delete f.stake
+      note(w, parent, home, (f.identity?.name ?? f.id) + 'の持分を売却')
     }
-    for (const buyer of buyers.get(f.country) ?? []) {
-      if (
-        companyBudget(buyer) < price ||
-        groupRoot(w, buyer) === f ||
-        !subscribeCompany(w, buyer, f, price)
-      )
-        continue
-      f.group = { parent: buyer.id, since: w.day, equity: true }
-      note(
-        w,
-        f,
-        home,
-        (buyer.identity?.name ?? buyer.id) + 'の出資を受けグループに参加',
-      )
-      break
-    }
+    f.group = null
+    note(w, f, home, (price ? '持分を買い戻し、' : '') + 'グループから独立')
   }
+}
+
+// Only substitute an equity deal for an already funded, admissible takeover.
+export function retainCompany(w: World, f: Company, buyer: Company) {
+  const flows = f.reports?.flows
+  const price = f.capital * 0.1
+  if (
+    membership(f) ||
+    !flows ||
+    flows.length !== 12 ||
+    !(price > 0) ||
+    flows.reduce((sum, row) => sum + row[2], 0) * 0.1 * 10 <= price ||
+    groupRoot(w, buyer) === f ||
+    !subscribeCompany(w, buyer, f, price)
+  )
+    return false
+  f.group = { parent: buyer.id, since: w.day, equity: true }
+  note(
+    w,
+    f,
+    w.bases[f.home],
+    (buyer.identity?.name ?? buyer.id) + 'の出資を受けグループに参加',
+  )
+  return true
 }
 
 // Ground orders are pooled by site. Derive input interests from active

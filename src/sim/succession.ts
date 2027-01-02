@@ -1,3 +1,4 @@
+import { retainCompany } from './companyGroups'
 import * as branchFacts from './branchFacts'
 import { postCash, cooperativeOwner } from './branchCash'
 import { allowed, note, type Company } from './companies'
@@ -127,6 +128,7 @@ export function transferCompany(
     distributed: number
   },
 ) {
+  if (retainCompany(w, target, buyer)) return true
   const home = w.bases[target.home],
     origin = home.businesses![target.specialty]
   for (const r of target.branches) {

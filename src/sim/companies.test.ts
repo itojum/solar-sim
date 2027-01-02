@@ -945,8 +945,12 @@ it('keeps a viable company in a group and funds its later buyback from free cash
   f.branches[0].losses = 6
   f.reports = { day: w.day, workers: 10, specialtySales: 100, interest: 0,
     flows: Array.from({length: 12}, () => [100, 20, 10, 0]) }
-  reviewGroups(w, live, false)
+  const { testEngine } = await import('../test/wasm')
+  const { acquireBusinesses } = await import('./reorganizationWasm')
+  const wasm = structuredClone(w)
+  acquireBusinesses(testEngine().world!, wasm, Object.values(wasm.companies!))
   reviewSuccession(w, live)
+  expect(wasm.companies).toEqual(w.companies)
   expect(f.closed).toBeUndefined()
   expect(f.branches).toHaveLength(1)
   expect(f.stake?.holder).toBe(buyer.id)
