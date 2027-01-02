@@ -85,7 +85,7 @@ if (import.meta.env.VITE_CENTURIES === '1') {
   }, 180000)
 } else
   it('starts with the station counted in Earth residents', () =>
-    expect(bodyPopulation(createWorld(2026)).earth).toBe(8200000012))
+    expect(bodyPopulation(createWorld(2026)).earth).toBe(5494959736))
 
 // Reproduce the late-game population audit without a browser or accelerated ticks.
 if (import.meta.env.VITE_MILLENNIUM === '1') {

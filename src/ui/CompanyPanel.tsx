@@ -1,3 +1,4 @@
+import { plotsText } from '../sim/plotRecords'
 import { groupRoot } from '../sim/companyGroups'
 import { completeValues, companyKeys, companyAxes, companyPosition } from '../sim/companyValues'
 import type { Base, World } from '../sim/types'
@@ -34,7 +35,7 @@ export function CompanyPanel({
               {f
                 ? (f.identity?.name ?? f.specialty + '社') + ' ' + f.id
                 : '組合'}
-              　{l.units * 10}% {l.stopped ? '停止中' : ''} {l.method && !l.stopped ? '・' + l.method : ''}
+              　{Number((l.units * 10).toPrecision(3))}% {l.stopped ? '停止中' : ''} {l.method && !l.stopped ? '・' + l.method : ''}
             </strong>
             {(f || (p.item >= 15 && p.lots.length > 1)) && (
               <div className="traitList">
@@ -160,10 +161,9 @@ export function CompanyPanel({
                         ' ' +
                         r.name +
                         ' ' +
-                        (world.bases[r.base]?.plots?.[r.name]?.lots.find(
+                        plotsText(world.bases[r.base]?.plots?.[r.name]?.lots.find(
                           (v) => v.owner === f.id,
-                        )?.units ?? 0) +
-                        '区画',
+                        )?.units ?? 0),
                     )
                     .join(' ／ ')}
                 </p>

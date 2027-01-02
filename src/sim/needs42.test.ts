@@ -87,10 +87,14 @@ it('trains replacement operators on the job without creating workers or research
   const b = site()
   const a = b.academy!
   const before = { ...a }
-  b.stock.energy = 0
+  // No power was delivered in the closing, nor is any left.
+  const used = b.plant!.used[2]
+  b.stock.energy = b.plant!.used[2] = 0
   apprenticeships(b)
   expect(a).toEqual(before)
-  b.stock.energy = 1
+  // Shifts that used up the last of the power have still trained people.
+  expect(used).toBeGreaterThan(0)
+  b.plant!.used[2] = used
   apprenticeships(b)
   expect(a.skilled).toBeGreaterThan(before.skilled)
   expect(a.engineers).toBeGreaterThan(before.engineers)
