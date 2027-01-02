@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Combo } from './Combo'
 import { earthUnions, type UnionScope } from '../data/earthUnions'
 import type { UnionLedger } from '../sim/unionLedger'
-import { electorate, eligibleParties } from '../sim/unions'
+import { electorate, eligibleParties, tradeAgreement } from '../sim/unions'
 import { unionClauses } from '../data/unionClauses'
 
 function coverage(scope: UnionScope) {
@@ -26,13 +26,29 @@ type Props = {
   id: string
   day: number
   ledger?: UnionLedger
+  treaties?: World['treaties']
   factions?: World['factions']
 }
 
-export function OpeningUnions({ country, id, day, ledger, factions }: Props) {
+export function OpeningUnions({
+  country,
+  id,
+  day,
+  ledger,
+  factions,
+  treaties,
+}: Props) {
   const [choice, setChoice] = useState('')
   if (!ledger) return null
-  const entries = ledger.unions.flatMap((u) => {
+  const agreements = [...ledger.unions]
+  if (treaties)
+    for (const key in treaties) {
+      const treaty = treaties[key]
+      if (!treaty.level || !treaty.sides[id]) continue
+      const agreement = tradeAgreement(key, treaty)
+      if (agreement) agreements.push(agreement)
+    }
+  const entries = agreements.flatMap((u) => {
     const members = electorate(u, day)
     if (members.length < 2 || !members.includes(id)) return []
     const clauses = u.clauses.filter((c) =>
@@ -48,7 +64,7 @@ export function OpeningUnions({ country, id, day, ledger, factions }: Props) {
   if (!entries.length) return null
   const selected = entries.find((e) => e.u.id === choice)?.u ?? entries[0].u
   const label = (u: typeof selected) =>
-    u.id.startsWith('truce-')
+    u.id.startsWith('truce-') || u.id.startsWith('trade-')
       ? u.name +
         '・' +
         u.members
@@ -80,12 +96,11 @@ export function OpeningUnions({ country, id, day, ledger, factions }: Props) {
                 <td>Lv.{u.level}</td>
                 <td>
                   {clauses.some(
-                    (c) =>
-                      c.name === '関税撤廃' &&
-                      c.scope.kind === 'all' &&
-                      !c.items,
+                    (c) => c.name === '関税撤廃' && c.scope.kind === 'all',
                   )
-                    ? '保護品目を除く'
+                    ? u.id.startsWith('trade-') && u.level === 3
+                      ? '全品目'
+                      : '保護品目を除く'
                     : '対象外'}
                 </td>
                 <td>{peace ? coverage(peace.scope) : '対象外'}</td>
@@ -151,7 +166,7 @@ export function OpeningUnions({ country, id, day, ledger, factions }: Props) {
         </table>
       </div>
       <p>
-        批准は規約上の状態です。共同防衛の自動参戦や共通対外税率は未実施です。
+        批准は規約上の状態です。共同防衛の自動参戦や多国間の共通対外税率は未実施です。
       </p>
       {ledger.mediations
         ?.filter(

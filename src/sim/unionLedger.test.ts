@@ -112,3 +112,38 @@ it('四半期の保護品目、緊急関税、制裁、禁輸を維持する', (
   w.relations[key] = -50
   expect(tariff(w, 'f0', 'f1', 15)).toBe(Infinity)
 })
+
+it('交渉ごとの協定と復元した協定は同じ注文を一度だけ減免する', () => {
+  const { w, key } = fixture()
+  const side = {
+    benefit: 0,
+    balance: 0,
+    stress: 0,
+    share: 0,
+    protected: [16],
+    preferred: [15],
+  }
+  const t = {
+    level: 1,
+    since: w.day,
+    periods: 6,
+    waitUntil: 0,
+    reason: '交渉',
+    sides: { f0: side, f1: { ...side, preferred: [16] } },
+  }
+  const rate = ordinaryTariff(w, w.factions.f0, 15)
+  w.treaties = { [key]: t }
+  expect(tariff(w, 'f1', 'f0', 15)).toBe(rate / 2)
+  expect(tariff(w, 'f0', 'f1', 15)).toBe(ordinaryTariff(w, w.factions.f1, 15))
+  w.treaties = { [key]: { ...t, level: 2 } }
+  for (const v of [w, JSON.parse(JSON.stringify(w))]) {
+    withTariffBook(v, () => {
+      expect(tariff(v, 'f1', 'f0', 15)).toBe(0)
+      expect(tariff(v, 'f1', 'f0', 16)).toBe(
+        ordinaryTariff(v, v.factions.f0, 16),
+      )
+    })
+  }
+  w.treaties = { [key]: { ...t, level: 0 } }
+  expect(tariff(w, 'f1', 'f0', 15)).toBe(rate)
+})

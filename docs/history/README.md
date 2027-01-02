@@ -5,6 +5,7 @@
 ファイルが現在の名前で初めて登場した日付でまとめています。
 
 ## 2027-01-02
+- [二国間協定の条項と基本税率](earth-trade-ledger.md)
 - [遠征先での調停と局地停戦](earth-armistice.md)
 - [戦争ごとの戦域と遠征命令](earth-war-orders.md)
 
