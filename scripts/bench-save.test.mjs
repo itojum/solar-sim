@@ -300,3 +300,22 @@ test('times investment lists once per investor after injecting visit counts', ()
   assert.throws(() => p.result(0), /未完了/)
   assert.throws(() => closingPlugin().transform(input + input, id), /境界/)
 })
+
+test('日次診断は複数国の処理を加算し、決算との重複や計測漏れを防ぐ', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const path = '/src/sim/index.ts'
+  const code = closingPlugin().transform(await readFile('.' + path, 'utf8'), path)
+  assert.equal(code.match(/__benchClosing\?\.daily\(/g).length, 12)
+  let time = 0
+  const p = closingProfile(() => time++)
+  for (const key of ['start', 'economy', 'voyages', 'closing', 'schedule',
+    'research', 'sites', 'schedule', 'research', 'sites', 'schedule', 'end'])
+    p.daily(key)
+  const { daily } = p.result(0, 1)
+  assert.deepEqual(daily.sites, { calls: 2, ms: 2 })
+  assert.equal(Object.values(daily).reduce((sum, r) => sum + r.ms, 0), 11)
+  assert.throws(() => p.result(0, 2), /日数/)
+  assert.throws(() => p.daily('end'), /順序/)
+  p.daily('start')
+  assert.throws(() => p.result(0, 1), /日数/)
+})
