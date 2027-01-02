@@ -109,6 +109,8 @@ npm run -s bench -- --base . --aa --from saves/seed0-1.json.gz \
 
 |分野|JSONキー|1件の単位|
 |---|---|---|
+|地上|groundPorts / groundStocks|需給準備で調べた港 / 販売可能量を調べた港|
+|地上|groundRoutes / groundOffers|契約索引の候補 / 競売で買い注文ごとに調べた売り手候補|
 |交易|resourcePorts|資源交易で調べた相手拠点|
 |交易|productDirect / productOffers|製品の直送候補 / 売り手の短縮リストから調べた提示|
 |移住|localTargets|同一天体の出発地ごとに比較した移住先|

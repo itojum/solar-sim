@@ -8,6 +8,7 @@ import {
   type Funding,
   type GroundIndex,
 } from './groundIndex'
+import { bodyHub } from './groundHub'
 import { groundLots } from './groundLots'
 import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
@@ -209,6 +210,8 @@ export function groundArrivals(w: World) {
 }
 
 export type Depot = {
+  deferBid?: boolean
+  deferAsk?: boolean
   funding: Funding
   remaining: number[]
   resale?: Map<number, ResaleBid>
@@ -665,7 +668,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
   for (const site of region.sites) {
     const order = site.order
     if (
-      order && order.columns.left[order.id] > 0 &&
+      !site.deferBid && order && order.columns.left[order.id] > 0 &&
       (site.received > 0 || (site.manualRoom > 0 && manualReceipt(site, i)))
     ) {
       if (site.offer) separate = false
@@ -692,7 +695,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
       }
     }
     const offer = site.offer
-    if (!offer || !(offer.columns.left[offer.id] > 0 && site.sent > 0)) continue
+    if (site.deferAsk || !offer || !(offer.columns.left[offer.id] > 0 && site.sent > 0)) continue
     let head: Supply | undefined
     for (let j = firstSale; i >= 5 && j < sellers.length; j++) {
       const prior = sellers[j]
@@ -1215,6 +1218,7 @@ export function groundMarket(
   }
   // Only two or more surface ports can trade by land. Singletons still
   // contribute to demand, industrial losses and ship orders.
+  const hubs = new Map<Region[], ReturnType<typeof bodyHub>>()
   const markets: { book: Region[]; demand: Uint8Array }[] = []
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
@@ -1229,6 +1233,7 @@ export function groundMarket(
     // another body cannot use these offers, even under a fixed contract.
     const demand = new Uint8Array(products.length)
     markets.push({ book, demand })
+    hubs.set(book, bodyHub(book))
     book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
     for (const region of book) {
       for (const depot of region.sites) {
@@ -1514,7 +1519,7 @@ export function groundMarket(
     const owners =
       transfer ? shipped : days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
     if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
-    else if (!order.resale) {
+    else if (!order.resale && !grouped) {
       // A spot shipment can only attach to a newly opened agreement.
       terms = placeOrder(
         w,
@@ -1692,8 +1697,10 @@ export function groundMarket(
     }
   }
 
+  let grouped = false
   let phase: Inspection = 'opening'
   function clearSpot(i: number, book: Region[]) {
+    grouped = hubs.get(book)?.(products[i].mass, Math.floor(w.day / 30), d => manualReceipt(d, i)) ?? false
     const orders = ordersForItem,
       sellers = sellersForItem
     let separate = true
@@ -1791,6 +1798,7 @@ export function groundMarket(
       // Keep recording industrial gaps even on surfaces without any bids.
       if (lots) lots(i)
       else for (const { book, demand } of markets) prepareLots(nextLot, w, book, i, demand[i])
+      grouped = false
       settlement = 0
       if (clearing.index) clearing.index.visit(i, clearing.ports, fillContract)
       else if (clearing.due[i].length) fillContracts(i, clearing.due[i])
