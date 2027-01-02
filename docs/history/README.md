@@ -6,6 +6,7 @@
 
 ## 2027-01-02
 
+- [レコードの内部レイアウトを揃えて決算を軽減](record-layouts.md)
 - [年次の企業投資の候補探索を計測](investment-time.md)
 - [拠点規模別に月次処理を計測](site-cost.md)
 - [企業グループへの参加・調達・独立](company-groups.md)
