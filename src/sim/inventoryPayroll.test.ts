@@ -133,6 +133,7 @@ it('attributes regional loans to the actual borrower and blocks another claim fo
         books: market.businesses!,
         workplaces: [],
         order: [],
+        firms: [],
         estates: {},
       })
     }
