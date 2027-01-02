@@ -1,3 +1,4 @@
+import { initialCultures } from '../data/cultures'
 import { Combo } from './Combo'
 import { useState } from 'react'
 import {
@@ -56,6 +57,10 @@ const effects: Record<Command['kind'], string> = {
     '空き住居の範囲で最大15%の人口が流入。放棄された拠点では復旧を開始します。',
   insight:
     '指定した分野で次世代の設計を発見します。実証・導入には人材と設備が必要です。習得済みなら重点研究を促進します。',
+  startCommonEducation:
+    '複数の有力な文化が近い祖先を持ち、20年共存すると、各文化の年1%が共通の親文化へ移ります。',
+  stopCommonEducation:
+    '親文化への移行を止め、共存年数の記録をリセットします。すでに移った住民の文化は変わりません。',
   suspendResearch:
     '研究費を20年間停止します。維持予算の不足が続くと、技術の一部を失います。',
   restoreResearch:
@@ -88,7 +93,20 @@ export function Intervention({
     [person, setPerson] = useState(''),
     [tech, setTech] = useState<Tech>('propulsion'),
     [resource, setResource] = useState<Resource>('water')
-  const kind = actions[section][index][0],
+  const education = w.commonEducation?.[f]
+  const parent =
+    education?.candidate &&
+    initialCultures.find((c) => c.id === education.candidate?.parent)
+  const choices =
+    section === 1 && w.scenario === 'countries'
+      ? [
+          ...actions[1],
+          education
+            ? (['stopCommonEducation', '共通教育を停止'] as const)
+            : (['startCommonEducation', '共通教育を開始'] as const),
+        ]
+      : actions[section]
+  const kind = choices[index][0],
     target =
       section === 0
         ? b
@@ -130,7 +148,7 @@ export function Intervention({
       </div>
       <div className="form">
         <div className="choices">
-          {actions[section].map(([, v], i) => (
+          {choices.map(([, v], i) => (
             <button
               key={v}
               className={index === i ? 'picked' : ''}
@@ -220,6 +238,17 @@ export function Intervention({
               ))}
             </Combo>
           </label>
+        )}
+        {section === 1 && education && (
+          <p>
+            共通教育を実施中。
+            {parent && education.candidate
+              ? parent.name +
+                '文化への移行条件を満たした年数　' +
+                education.candidate.years +
+                ' / 20年'
+              : '次の年度末に移行条件を確認します。'}
+          </p>
         )}
         <p>{effects[kind]}</p>
         {section === 1 && (

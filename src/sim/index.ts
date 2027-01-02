@@ -1,4 +1,5 @@
 import { openUnionLedger } from './unionLedger'
+import { reviewParentCultures } from './parentCulture'
 import { openCultures, syncCultures } from './cultureLedger'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
@@ -330,6 +331,7 @@ function closeMonth(w: World, cycle: number) {
   reviewSovereignty(w)
   dissolveStates(w)
   generations(w)
+  if (w.commonEducation) reviewParentCultures(w)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {
