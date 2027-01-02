@@ -689,6 +689,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
   const { rows, pager } = usePages(others, '相手国', f.id)
   // One line for the pacts that exist; six cards of zeros say nothing.
   const pacts = [
+    '域内自由貿易',
     '自由貿易協定',
     '関税同盟',
     '優遇貿易協定',
@@ -775,10 +776,15 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
         </table>
       </div>
       {w.scenario === 'countries' && f.countryId && (
-        <OpeningUnions country={f.countryId} />
+        <OpeningUnions
+          country={f.countryId}
+          ledger={w.unionLedger}
+          id={f.id}
+          day={w.day}
+        />
       )}
       <Note title="外交関係と技術交流の見方">
-        外交関係は−100から＋100の範囲です。中央の目盛りは中立を表します。通商協定があり関係が＋50以上で共同研究、自由貿易以上で＋72以上なら防衛研究も対象になります。
+        外交関係は−100から＋100の範囲です。中央の目盛りは中立を表します。二国間の通商協定があり関係が＋50以上で共同研究、自由貿易以上で＋72以上なら防衛研究も対象になります。
       </Note>
       <Recent
         title="最近の外交"

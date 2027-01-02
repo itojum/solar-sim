@@ -1,3 +1,4 @@
+import { openUnionLedger } from './unionLedger'
 import { openCultures, syncCultures } from './cultureLedger'
 import { worldLedgers } from './shapes'
 import { regionalBooks } from './regionalBooks'
@@ -105,7 +106,10 @@ function initialize(
   calibrateOpening(w, rehearsal, cold ? step : undefined)
   for (const b of Object.values(w.bases)) closeOccupations(b)
   closeIncomeAccounts(w)
-  if (w.scenario === 'countries') openCultures(w)
+  if (w.scenario === 'countries') {
+    openCultures(w)
+    openUnionLedger(w)
+  }
   return w
 }
 function openingWorld(seed: number, cold: boolean, mode: OpeningMode) {

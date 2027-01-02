@@ -10,7 +10,7 @@
 - [地球25か国を既定の開始条件にする](earth-default.md)
 - [日次進行と決算の計測範囲](earth-day-profile.md)
 - [相手国への脅威度と防衛方針の判定](earth-threat.md)
-- [地球25か国の初期加盟と条項の判定](earth-treaties.md)
+- [地球25か国の連合台帳・条項と域内自由貿易](earth-treaties.md)
 - [地球25か国の文化人口の保存と移動](earth-culture.md)
 - [地球25か国の新規開始と文化・外交事件の基礎計算](earth-opening.md)
 - [暦年の統計を決算回数によらず1年分に換算](annual-scaling.md)

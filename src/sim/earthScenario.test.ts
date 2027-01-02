@@ -1,3 +1,4 @@
+import { restoreUnionLedger } from './unionLedger'
 import { expect, it } from 'vitest'
 import { restoreCultures } from './cultureLedger'
 import { countryEquipment } from '../data/countryEquipment'
@@ -11,6 +12,8 @@ it.each([2026, 0])(
     const w = createWorld(seed, 'countries')
     const bases = Object.values(w.bases)
     expect(w.scenario).toBe('countries')
+    expect(w.unionLedger!.unions).toHaveLength(9)
+    expect(w.unionLedger!.unions[0].members).toHaveLength(25)
     expect(Object.keys(w.factions)).toHaveLength(25)
     expect(bases).toHaveLength(59)
     expect(bases.reduce((sum, b) => sum + b.population, 0)).toBe(5_494_959_736)
@@ -54,6 +57,8 @@ it.each([2026, 0])(
     const loaded = JSON.parse(JSON.stringify(w)) as typeof w
     layOutWorld(loaded)
     restoreCultures(loaded)
+    restoreUnionLedger(loaded)
+    expect(loaded.unionLedger).toEqual(w.unionLedger)
     expect(loaded.factions.f0.countryId).toBe('us')
     expect(loaded.bases.b0.cityId).toBe('us-washington')
     expect(loaded.usdPerCr).toBe(w.usdPerCr)

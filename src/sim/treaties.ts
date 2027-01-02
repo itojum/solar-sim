@@ -1,3 +1,4 @@
+import { updateUnionProtection } from './unionLedger'
 import { record, relationKey } from './core'
 import { products } from './products'
 import { packTrade } from './tradeRows'
@@ -112,6 +113,7 @@ export function negotiate(
 ) {
   if (w.treatyDay === w.day) return
   w.treatyDay = w.day
+  if (w.unionLedger) updateUnionProtection(w.unionLedger, profiles)
   const flows: Record<string, Record<string, Basket>> = {},
     totals: Record<string, { value: number }> = {}
   const coverage: Record<string, number> = {}

@@ -1,3 +1,4 @@
+import { restoreUnionLedger } from '../sim/unionLedger'
 import { restoreCultures } from '../sim/cultureLedger'
 import { overview } from './overview'
 import { exportShop, exportWorld } from '../sim/branchLedger'
@@ -136,6 +137,7 @@ function frame(candidate?: World, fraction = credit, history = series) {
           lightweight(a),
         ]),
       ),
+    unionLedger: undefined,
     treaties: undefined,
     deals: undefined,
     ground: undefined,
@@ -282,6 +284,7 @@ function prepare(seed: number, save?: Save, mode: OpeningMode = false) {
     )
       throw new Error('unsupported save')
     layOutWorld(w)
+    restoreUnionLedger(w)
     restoreCultures(w)
   }
   const closings = save?.closings?.slice(-12) ?? []

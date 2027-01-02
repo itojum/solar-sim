@@ -1,14 +1,32 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
+import { earthCountries } from '../data/earthCountries'
+import { createEarthUnions } from '../sim/unions'
 import { OpeningUnions } from './OpeningUnions'
 
-it('外交資料で複数加盟と加盟候補を区別する', () => {
-  const japan = renderToStaticMarkup(<OpeningUnions country="jp" />)
+it('外交資料で複数加盟、脱退、加盟候補、台帳のない旧セーブを区別する', () => {
+  const ids = new Map(earthCountries.map((c) => [c.id, 'f-' + c.id]))
+  const ledger = { unions: createEarthUnions(ids, 0), protected: {} }
+  const render = (country: string, day = 0) =>
+    renderToStaticMarkup(
+      <OpeningUnions
+        country={country}
+        ledger={ledger}
+        id={ids.get(country)!}
+        day={day}
+      />,
+    )
+  const japan = render('jp')
   expect(japan).toContain('国際連合')
   expect(japan).toContain('RCEP')
   expect(japan).toContain('CPTPP')
-  const turkey = renderToStaticMarkup(<OpeningUnions country="tr" />)
-  expect(turkey).toContain('未加盟')
-  expect(turkey).not.toContain('共通対外税率')
-  expect(renderToStaticMarkup(<OpeningUnions country="unknown" />)).toBe('')
+  ledger.unions
+    .find((u) => u.id === 'RCEP')!
+    .members.find((m) => m.country === 'f-jp')!.until = 1
+  expect(render('jp', 1)).not.toContain('RCEP')
+  expect(render('jp', 1)).toContain('CPTPP')
+  expect(render('tr')).toContain('未加盟')
+  expect(
+    renderToStaticMarkup(<OpeningUnions country="jp" id="f-jp" day={0} />),
+  ).toBe('')
 })

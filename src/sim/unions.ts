@@ -67,7 +67,7 @@ export function createEarthUnions(
 function active(term: Term, day: number) {
   return term.since <= day && (term.until === undefined || day < term.until)
 }
-function electorate(union: Union, day: number) {
+export function electorate(union: Union, day: number) {
   return union.members.filter((m) => active(m, day)).map((m) => m.country)
 }
 
@@ -107,6 +107,10 @@ function ratifiedBy(union: Union, clause: UnionClause, members: string[]) {
   return parties
 }
 
+export function eligibleParties(union: Union, clause: UnionClause, day: number) {
+  return active(clause, day) ? ratifiedBy(union, clause, electorate(union, day)) : []
+}
+
 export function applicableClauses(
   union: Union,
   day: number,
@@ -141,6 +145,8 @@ export function validateUnions(unions: Union[], day: number) {
     const members = electorate(union, day)
     if (members.length !== new Set(members).size)
       throw new Error('加盟の重複 ' + union.id)
+    // 最後の相手国が離脱した協定も履歴として読めるようにする。
+    if (members.length < 2) continue
     for (const clause of union.clauses) {
       if (!active(clause, day)) continue
       const parties = ratifiedBy(union, clause, members)
